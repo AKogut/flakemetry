@@ -91,5 +91,22 @@ You can overrule it. Quarantining or releasing a test by hand — from the test 
 give it back. A decision the next run silently reverses would be worse than no control at
 all, so the automation steps aside rather than arguing.
 
-The full model is documented in the
-[Flaky Scoring wiki page](https://github.com/AKogut/flakemetry/wiki/Flaky-Scoring).
+## The signals behind the number
+
+The score is a weighted blend of six signals, computed over a test's most recent 500 executions:
+
+| Signal | Weight | Reads as |
+| --- | --- | --- |
+| Same commit, different result | 0.40 | The code did not change and the outcome did |
+| Time-decayed instability | 0.20 | The Beta-Binomial estimate, with a 14-day half-life |
+| Flip rate | 0.15 | How often the verdict changes from one execution to the next |
+| Pass on rerun | 0.10 | Failed, then passed on a retry in the same run |
+| Entropy | 0.10 | How mixed passes and failures are overall |
+| Failing alone | 0.05 | The only failure in its run, which points at the test rather than the environment |
+
+Every score is stamped with the model version that produced it, so a change in the numbers can
+be traced to a change in the model. The weights, and why a statistical model was chosen over a
+trained classifier, are recorded in
+[ADR-0003](https://github.com/AKogut/flakemetry/blob/main/docs/adr/0003-explainable-flaky-scoring.md);
+the code is
+[`packages/core/src/scoring.ts`](https://github.com/AKogut/flakemetry/blob/main/packages/core/src/scoring.ts).

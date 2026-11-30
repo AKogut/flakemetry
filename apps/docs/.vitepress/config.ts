@@ -56,6 +56,7 @@ export default defineConfigWithTheme<ThemeConfig>({
       { text: 'Concepts', link: '/concepts/test-identity' },
       { text: 'Reference', link: '/reference/configuration' },
       { text: 'Contributing', link: '/contributing/development' },
+      { text: 'Engineering', link: '/engineering/' },
       { text: 'Roadmap', link: 'https://github.com/users/AKogut/projects/14' },
       ...versionNav(version, snapshots, site),
     ],
@@ -116,6 +117,18 @@ export default defineConfigWithTheme<ThemeConfig>({
         {
           text: 'Contributing',
           items: [{ text: 'Development guide', link: '/contributing/development' }],
+        },
+      ],
+      '/engineering/': [
+        {
+          text: 'Engineering',
+          items: [
+            { text: 'Engineering notes', link: '/engineering/' },
+            {
+              text: 'Decision records',
+              link: 'https://github.com/AKogut/flakemetry/tree/main/docs/adr',
+            },
+          ],
         },
       ],
     },

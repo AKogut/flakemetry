@@ -324,6 +324,18 @@ label {
   font-variant-numeric: tabular-nums;
 }
 
+.score-badge[data-band='below'] {
+  color: var(--text);
+}
+
+.score-badge[data-band='approaching'] {
+  color: var(--flaky);
+}
+
+.score-badge[data-band='reached'] {
+  color: var(--fail);
+}
+
 .reasons {
   list-style: none;
   margin: 0;

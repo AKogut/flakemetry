@@ -1,6 +1,6 @@
 # Architecture
 
-Flakemetry is a layered, event-driven platform with one governing constraint: **ingestion never blocks CI** (ADR-0004). This document is the code-adjacent architecture reference; deeper product context lives in the [wiki](https://github.com/AKogut/flakemetry/wiki).
+Flakemetry is a layered, event-driven platform with one governing constraint: **ingestion never blocks CI** (ADR-0004). This document is the code-adjacent architecture reference. The defects and decisions that shaped it are in the [engineering notes](https://akogut.github.io/flakemetry/engineering/), and the product vision of July 2026 is kept as a design document in the [wiki](https://github.com/AKogut/flakemetry/wiki/Product-Vision).
 
 ## System overview
 
@@ -58,6 +58,11 @@ Dependency direction is strictly downward: apps depend on packages, packages dep
 | Explainable statistical flaky scoring, no black-box ML | [ADR-0003](https://github.com/AKogut/flakemetry/blob/main/docs/adr/0003-explainable-flaky-scoring.md) |
 | Async ingestion: 202 + durable Postgres queue | [ADR-0004](https://github.com/AKogut/flakemetry/blob/main/docs/adr/0004-async-ingestion-202-queue.md) |
 | Executions and spans stay in Postgres; no columnar store | [ADR-0005](https://github.com/AKogut/flakemetry/blob/main/docs/adr/0005-executions-stay-in-postgres.md) |
+| Error clustering by token overlap over a GIN index, not pgvector | [ADR-0006](https://github.com/AKogut/flakemetry/blob/main/docs/adr/0006-lexical-error-clustering.md) |
+| Cost of flakiness: measured CI time, assumed rates | [ADR-0007](https://github.com/AKogut/flakemetry/blob/main/docs/adr/0007-measured-cost-of-flakiness.md) |
+| Badges on their own read-only token, stored in the clear, rotatable | [ADR-0008](https://github.com/AKogut/flakemetry/blob/main/docs/adr/0008-read-only-badge-tokens.md) |
+| Throughput gated on round trips, not wall clock | [ADR-0009](https://github.com/AKogut/flakemetry/blob/main/docs/adr/0009-throughput-gated-on-round-trips.md) |
+| Sign-in through an identity provider, never a password | [ADR-0010](https://github.com/AKogut/flakemetry/blob/main/docs/adr/0010-sign-in-through-an-identity-provider.md) |
 
 New load-bearing decisions require a new ADR from [the template](https://github.com/AKogut/flakemetry/blob/main/docs/adr/template.md); superseded decisions are marked, never deleted.
 

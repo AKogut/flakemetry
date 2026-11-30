@@ -1,12 +1,16 @@
-import type { FlakyTrend, ReasonCode } from '@flakemetry/contracts'
+import { type FlakyTrend, type ReasonCode, type ScoreBand, scoreBand } from '@flakemetry/contracts'
 
-export const scoreTone = (score: number): string =>
-  score >= 0.8 ? 'var(--fail)' : score >= 0.4 ? 'var(--flaky)' : 'var(--pass)'
+const BAND_TITLE: Record<ScoreBand, (threshold: string) => string> = {
+  below: (threshold) => `Below half of the quarantine bar, ${threshold}`,
+  approaching: (threshold) => `Approaching the quarantine bar, ${threshold}`,
+  reached: (threshold) => `At or above the quarantine bar, ${threshold}`,
+}
 
-export const ScoreBadge = ({ score }: { score: number | null }) => {
+export const ScoreBadge = ({ score, threshold }: { score: number | null; threshold: number }) => {
   if (score == null) return <span className="muted">—</span>
+  const band = scoreBand(score, threshold)
   return (
-    <span className="score-badge" style={{ color: scoreTone(score) }}>
+    <span className="score-badge" data-band={band} title={BAND_TITLE[band](threshold.toFixed(2))}>
       {score.toFixed(2)}
     </span>
   )

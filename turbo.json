@@ -20,7 +20,8 @@
     "lint": {},
     "test": {
       "dependsOn": ["^build", "@flakemetry/db#db:generate"],
-      "env": ["DATABASE_URL", "REQUIRE_DB"]
+      "env": ["DATABASE_URL", "REQUIRE_DB"],
+      "outputs": ["coverage/**"]
     },
     "dev": {
       "cache": false,

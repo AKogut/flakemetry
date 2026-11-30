@@ -59,7 +59,7 @@ else ships inside the Docker images.
 | `packages/storage` | Object store for artifacts (S3, MinIO, in-memory) | no |
 | `packages/eslint-config` | Shared lint rules | no |
 | `packages/tsconfig` | Shared TypeScript presets | no |
-| `packages/build-config` | Shared tsdown build presets; published packages are checked with publint and arethetypeswrong | no |
+| `packages/build-config` | Shared tsdown build presets, and the coverage settings every Vitest config uses; published packages are checked with publint and arethetypeswrong | no |
 
 A test run travels like this:
 
@@ -118,6 +118,40 @@ deliberate: that is how interference between suites shows up.
 **Checks that run the real thing** live in `.github/workflows`: `stack` runs the README
 quickstart, `reporters` runs every reporter inside its real runner against a live API and
 worker, `backup` destroys and restores the database, and `e2e` runs nightly.
+
+## Coverage
+
+CI measures coverage on the Node 24 leg, for every package and with the database tests, and
+writes a table per package to the job summary of every pull request and every `main` run. That
+leg runs the whole suite on pull requests too, rather than only the affected packages, so a
+pull request sees the same table `main` does. The coverage badge is the total line figure of
+the latest `main` run, kept as a Shields endpoint on the `badges` branch. Coverage is reported,
+not gated: there is no threshold, so there is nothing to tune the number towards.
+
+To measure the same way on your machine:
+
+```bash
+DATABASE_URL="postgresql://flakemetry:flakemetry@localhost:5432/flakemetry?schema=public" \
+  REQUIRE_DB=1 pnpm test:coverage
+pnpm coverage:summary
+```
+
+`pnpm coverage:summary` prints the table CI writes, and fails when a package with a Vitest
+suite left no summary behind. Each package also writes an HTML report to
+`coverage/index.html`. For a single package, run
+`pnpm --filter @flakemetry/core test --coverage`.
+
+**What counts.** Every source file under each package's `src`, and the code that runs from
+outside it: the database seeder (`packages/db/prisma/seed.ts`) and the public demo's scripts.
+A file no test imports counts as 0%, not as absent. Left out of the denominator: tests and
+everything beside them in `__tests__`, build output (`dist`), and the Prisma client, which is
+generated into `node_modules`. Configuration files and the queries benchmark sit outside
+`src` and are not measured. There is no other generated source in the tree to leave out.
+
+A package counts only what its own tests reach: query code that the API tests exercise does
+not raise the figure for `packages/queries`. The settings live in one place, `coverage()` in
+`packages/build-config/vitest.js`, and a new package's `vitest.config.ts` takes them from
+there.
 
 ## Changes that cross packages
 
