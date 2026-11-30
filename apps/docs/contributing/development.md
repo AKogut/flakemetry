@@ -66,8 +66,10 @@ A test run travels like this:
 
 1. A reporter records the run with the SDK and sends it: OTLP to `/v1/traces`, or JSON to
    `/v1/ingest`. The SDK never fails the test run over a delivery problem.
-2. `apps/api/src/app.ts` authenticates the token, validates against `contracts`, enqueues
-   the batch in Postgres and answers `202`.
+2. `apps/api/src/routes/ingest.ts` authenticates the token, validates against `contracts`,
+   enqueues the batch in Postgres and answers `202`. `apps/api/src/app.ts` builds the server
+   and puts the rate limits in front of every authenticated route; each area of the API
+   registers its routes from its own module in `apps/api/src/routes/`.
 3. `apps/worker/src/processor.ts` takes the batch (`FOR UPDATE SKIP LOCKED`), resolves each
    test's identity, stores executions, scores, updates rollups, and hands failures to
    `rca.ts`.
