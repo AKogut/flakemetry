@@ -36,6 +36,7 @@
     "vitest": "^5.1.1"
   },
   "dependencies": {
+    "@fastify/rate-limit": "^11.3.0",
     "@flakemetry/contracts": "workspace:*",
     "@flakemetry/db": "workspace:*",
     "@flakemetry/plugin-host": "workspace:*",

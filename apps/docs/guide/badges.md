@@ -70,7 +70,9 @@ the same grey **unknown** pill with a `200`.
 Responses carry `Cache-Control: public, max-age=300` and an `ETag`, and the metrics come from
 counts and a rollup aggregate rather than raw executions — so a README on a busy repository
 cannot put pressure on the queries the dashboard depends on. Requests are also rate-limited
-per badge token.
+per badge token. They are not limited per address, as the API's other routes are, because
+GitHub fetches every README's badges through its image proxy from a handful of addresses, and
+a limit per address would ration every reader of every README together.
 
 ## Public instances
 

@@ -38,7 +38,7 @@ const referencing = [
 ]
 
 const ingestRoutes = [
-  ...read('apps/api/src/app.ts').matchAll(/app\.post\('(\/v1\/(?:ingest[^']*|traces))'/g),
+  ...read('apps/api/src/routes/ingest.ts').matchAll(/app\.post\('(\/v1\/(?:ingest[^']*|traces))'/g),
 ].map((match) => match[1]!)
 
 describe('the reference dashboards and alerts', () => {

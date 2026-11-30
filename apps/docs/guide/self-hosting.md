@@ -71,6 +71,19 @@ fallback to the development password. Its
 the OAuth app, backups, and why the object store needs a public hostname even for traffic
 that never leaves the machine.
 
+### Behind a proxy
+
+The ingestion API limits failed tokens and requests per client address, so it has to know
+the client's address. Clients that connect to it directly, as in the quickstart, need nothing.
+Behind a reverse proxy, a load balancer or an ingress controller, every connection comes from
+the proxy, and `FLAKEMETRY_TRUST_PROXY` tells the API which peers to believe when they name
+the client in `X-Forwarded-For`. `deploy/compose` sets it for Caddy, and the Helm chart sets it
+for an ingress controller through `api.trustProxy`. Left unset behind a proxy, all clients
+share the proxy's address and one bad token locks out everyone for a minute. Set where clients
+can reach the API directly, it lets a client claim any address and slip both limits. The
+[Configuration reference](/reference/configuration#rate-limits-and-the-client-address) has the
+values it takes and the limits themselves.
+
 ### Verify an image before you run it
 
 Every push to `main` publishes `ghcr.io/akogut/flakemetry-api`, `-worker`, `-web` and

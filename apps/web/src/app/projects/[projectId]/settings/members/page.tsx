@@ -1,7 +1,7 @@
 import { getPrismaClient } from '@flakemetry/db'
 import { listInvitations, listMembers, listTeams, MEMBER_ROLES } from '@flakemetry/queries'
-import { cookies, headers } from 'next/headers'
 
+import { InviteMemberForm } from '@/components/invite-member-form'
 import {
   grantProjectAccess,
   revokeProjectAccess,
@@ -10,24 +10,16 @@ import {
 } from '@/lib/actions/access'
 import {
   cancelInvitation,
-  inviteMember,
   removeMemberFromWorkspace,
   updateMemberRole,
 } from '@/lib/actions/members'
 import { requireUser } from '@/lib/session'
 import { requireProjectAccess } from '@/lib/tenant'
-import { NEW_INVITE_COOKIE } from '@/lib/token-cookie'
 
 const prisma = getPrismaClient()
 
 const formatDate = (date: Date): string =>
   new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', year: 'numeric' }).format(date)
-
-const inviteUrl = async (token: string): Promise<string> => {
-  const host = (await headers()).get('host') ?? 'localhost:3000'
-  const protocol = host.startsWith('localhost') || host.startsWith('127.') ? 'http' : 'https'
-  return `${protocol}://${host}/invite/${token}`
-}
 
 export default async function MembersPage({ params }: { params: Promise<{ projectId: string }> }) {
   const { projectId } = await params
@@ -44,7 +36,6 @@ export default async function MembersPage({ params }: { params: Promise<{ projec
     listTeams(prisma, project.orgId),
   ])
 
-  const created = (await cookies()).get(NEW_INVITE_COOKIE)?.value ?? null
   const canManage = project.orgRole === 'owner' || project.orgRole === 'admin'
   const isOwner = project.orgRole === 'owner'
   const grantByUser = new Map(
@@ -75,41 +66,12 @@ export default async function MembersPage({ params }: { params: Promise<{ projec
         owners, admins and the people or teams granted access below.
       </p>
 
-      {created ? (
-        <div className="card" style={{ marginBottom: '1.25rem', borderColor: 'var(--accent)' }}>
-          <strong>Send this link — it is shown only once.</strong>
-          <div className="token-value mono">{await inviteUrl(created)}</div>
-          <div className="muted" style={{ fontSize: '0.85rem' }}>
-            Whoever opens it joins the workspace, so treat it like a password. It expires in seven
-            days and can be cancelled below.
-          </div>
-        </div>
-      ) : null}
-
       {canManage ? (
-        <div className="card" style={{ marginBottom: '1.25rem' }}>
-          <form action={inviteMember} style={{ display: 'flex', gap: '0.75rem' }}>
-            <input type="hidden" name="projectId" value={projectId} />
-            <input name="email" type="email" placeholder="teammate@acme.com" required />
-            <select name="role" defaultValue="member" aria-label="Role to invite as">
-              {MEMBER_ROLES.filter((role) => isOwner || role === 'member' || role === 'viewer').map(
-                (role) => (
-                  <option key={role} value={role}>
-                    {role}
-                  </option>
-                ),
-              )}
-            </select>
-            <button className="btn" type="submit" style={{ whiteSpace: 'nowrap' }}>
-              Invite
-            </button>
-          </form>
-          {isOwner ? null : (
-            <p className="muted" style={{ fontSize: '0.85rem', marginBottom: 0 }}>
-              Only the owner can invite another admin or owner.
-            </p>
-          )}
-        </div>
+        <InviteMemberForm
+          projectId={projectId}
+          roles={MEMBER_ROLES.filter((role) => isOwner || role === 'member' || role === 'viewer')}
+          isOwner={isOwner}
+        />
       ) : null}
 
       <div className="card" style={{ marginBottom: '1.25rem' }}>
