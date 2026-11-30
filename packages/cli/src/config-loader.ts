@@ -1,8 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 
-import type { FlakemetryConfig } from '@flakemetry/contracts'
-import { configFromEnv, mergeConfigLayers } from '@flakemetry/contracts'
+import type { ConfigKeyWithoutEffect, FlakemetryConfig } from '@flakemetry/contracts'
+import { configFromEnv, configKeysWithoutEffect, mergeConfigLayers } from '@flakemetry/contracts'
 import { parse } from 'yaml'
 
 const CONFIG_FILENAMES = ['flakemetry.yml', 'flakemetry.yaml']
@@ -25,6 +25,7 @@ export const loadFileConfig = (path: string): unknown => parse(readFileSync(path
 export interface ResolvedConfig {
   config: FlakemetryConfig
   configPath: string | null
+  withoutEffect: ConfigKeyWithoutEffect[]
 }
 
 export const resolveConfig = (
@@ -34,7 +35,37 @@ export const resolveConfig = (
   const configPath = findConfigFile(cwd)
   const fileConfig = configPath ? loadFileConfig(configPath) : undefined
   const config = mergeConfigLayers(fileConfig, configFromEnv(env))
-  return { config, configPath }
+  return { config, configPath, withoutEffect: configKeysWithoutEffect(fileConfig) }
+}
+
+export interface KeysWithoutEffect {
+  configPath: string | null
+  keys: ConfigKeyWithoutEffect[]
+}
+
+export const findKeysWithoutEffect = (cwd: string): KeysWithoutEffect => {
+  try {
+    const configPath = findConfigFile(cwd)
+    if (!configPath) return { configPath: null, keys: [] }
+    return { configPath, keys: configKeysWithoutEffect(loadFileConfig(configPath)) }
+  } catch {
+    return { configPath: null, keys: [] }
+  }
+}
+
+export const inForce = (config: FlakemetryConfig) => ({
+  endpoint: config.endpoint ?? null,
+  notifications: config.notifications,
+})
+
+export const describeKeysWithoutEffect = ({
+  configPath,
+  keys,
+}: KeysWithoutEffect): string | null => {
+  if (keys.length === 0) return null
+  const file = configPath ? basename(configPath) : 'flakemetry.yml'
+  const lines = keys.map((entry) => `  ${entry.key} — ${entry.instead}`)
+  return [`these keys in ${file} take no effect:`, ...lines].join('\n')
 }
 
 export interface ConfigAttempt {

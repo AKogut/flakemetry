@@ -70,6 +70,7 @@ export const xcresultCommand: CommandModule = {
           file: string,
           options: { endpoint?: string; token?: string; failOnError?: boolean },
         ) => {
+          context.noticeKeysWithoutEffect()
           const endpoint =
             options.endpoint ??
             context.env.FLAKEMETRY_ENDPOINT ??

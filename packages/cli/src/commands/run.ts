@@ -151,6 +151,7 @@ export const runCommand: CommandModule = {
           if (attempt.error) {
             process.stderr.write(`flakemetry: ignoring the config — ${attempt.error}\n`)
           }
+          context.noticeKeysWithoutEffect()
 
           const result = await runWrapped({
             command,
