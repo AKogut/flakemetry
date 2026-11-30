@@ -1,4 +1,4 @@
-import { createProject } from '@/lib/actions'
+import { createProject } from '@/lib/actions/projects'
 import { requireUser } from '@/lib/session'
 import { listAccessibleProjects } from '@/lib/tenant'
 

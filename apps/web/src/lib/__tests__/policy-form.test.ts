@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest'
 const web = resolve(dirname(fileURLToPath(import.meta.url)), '../../..')
 const read = (path: string): string => readFileSync(join(web, path), 'utf8')
 
-const actions = read('src/lib/actions.ts')
+const actions = read('src/lib/actions/policy.ts')
 const page = read('src/app/projects/[projectId]/settings/policy/page.tsx')
 
 const policyAction = actions.slice(

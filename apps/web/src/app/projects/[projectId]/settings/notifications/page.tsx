@@ -1,6 +1,6 @@
 import { getPrismaClient } from '@flakemetry/db'
 
-import { createNotificationChannel, deleteNotificationChannel } from '@/lib/actions'
+import { createNotificationChannel, deleteNotificationChannel } from '@/lib/actions/notifications'
 import { NOTIFY_EVENTS } from '@/lib/notify-events'
 import { requireUser } from '@/lib/session'
 import { requireProjectAccess } from '@/lib/tenant'

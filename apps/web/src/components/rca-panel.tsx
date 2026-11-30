@@ -1,6 +1,6 @@
 import type { RcaGetResult } from '@flakemetry/contracts'
 
-import { submitRcaFeedback } from '@/lib/actions'
+import { submitRcaFeedback } from '@/lib/actions/rca'
 
 const percent = (value: number): string => `${Math.round(value * 100)}%`
 
