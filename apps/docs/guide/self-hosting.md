@@ -71,6 +71,31 @@ fallback to the development password. Its
 the OAuth app, backups, and why the object store needs a public hostname even for traffic
 that never leaves the machine.
 
+### Verify an image before you run it
+
+Every push to `main` publishes `ghcr.io/akogut/flakemetry-api`, `-worker`, `-web` and
+`-migrate` for `linux/amd64` and `linux/arm64`, tagged `latest` and with the full commit sha.
+Each image is built by the [`images`](https://github.com/AKogut/flakemetry/blob/main/.github/workflows/images.yml)
+workflow and carries a signed build provenance attestation, so you can check that the image
+you pull was built from this repository by that workflow:
+
+```bash
+gh attestation verify oci://ghcr.io/akogut/flakemetry-api:latest --owner AKogut
+```
+
+Use the tag you deploy in place of `latest`, and repeat for `worker`, `web` and `migrate`.
+The command exits non-zero when the image has no attestation from a workflow in an `AKogut`
+repository. To accept only this repository's image workflow, add
+`--signer-workflow AKogut/flakemetry/.github/workflows/images.yml`.
+
+Each image also carries an SPDX SBOM and BuildKit's own SLSA provenance for each
+architecture:
+
+```bash
+docker buildx imagetools inspect ghcr.io/akogut/flakemetry-api:latest --format '{{ json .SBOM }}'
+docker buildx imagetools inspect ghcr.io/akogut/flakemetry-api:latest --format '{{ json .Provenance }}'
+```
+
 ### Many hosts
 
 For a horizontally scaled hosted environment there is a **Helm chart** in
