@@ -20,7 +20,7 @@ Flakemetry records every test execution as an OpenTelemetry span, keeps its hist
 
 [![Flakemetry on the real history of public test suites](docs/demo.gif)](https://akogut.github.io/flakemetry/demo/)
 
-<div align="center"><sub>Recorded from the live demo on 4 November 2026 · <a href="https://akogut.github.io/flakemetry/demo/"><b>open it as it is today</b></a> · <a href="https://akogut.github.io/flakemetry/flakemetry-demo.mp4">one-minute walkthrough</a> · <a href="examples/public-demo/README.md">how the demo is built</a></sub></div>
+<div align="center"><sub>Recorded from the live demo on 29 November 2026 · <a href="https://akogut.github.io/flakemetry/demo/"><b>open it as it is today</b></a> · <a href="https://akogut.github.io/flakemetry/flakemetry-demo.mp4">one-minute walkthrough</a> · <a href="examples/public-demo/README.md">how the demo is built</a></sub></div>
 
 ## What it found on real suites
 
