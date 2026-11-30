@@ -25,6 +25,7 @@
     "@flakemetry/sdk": "workspace:*",
     "@flakemetry/tsconfig": "workspace:*",
     "@types/node": "^22.20.5",
+    "@vitest/coverage-v8": "^5.1.1",
     "tsx": "^4.23.13",
     "vitest": "^5.1.1"
   },

@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url'
 
+import { coverage } from '@flakemetry/build-config/vitest'
 import { defineConfig } from 'vitest/config'
 
 const base = process.env.DATABASE_URL
@@ -16,5 +17,6 @@ export default defineConfig({
     fileParallelism: false,
     globalSetup: ['./test/global-setup.ts'],
     env: base ? { DATABASE_URL: withSchema(base) } : {},
+    coverage: coverage(),
   },
 })
