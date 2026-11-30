@@ -97,6 +97,18 @@ describe('createOpenAiCompatibleProvider', () => {
     expect(JSON.parse(init.body).max_tokens).toBe(300)
   })
 
+  it('trims any run of trailing slashes in time linear in the endpoint', async () => {
+    const fetchImpl = answering(200, COMPLETION)
+    const endpoint = `http://host${'/'.repeat(200_000)}v1${'/'.repeat(5)}`
+    const started = performance.now()
+    const provider = createOpenAiCompatibleProvider({ model: 'm', endpoint, fetchImpl })
+    const elapsed = performance.now() - started
+
+    await provider.complete({ system: 's', prompt: 'p' })
+    expect(callOf(fetchImpl)[0].endsWith('/v1/chat/completions')).toBe(true)
+    expect(elapsed).toBeLessThan(250)
+  })
+
   it('counts no tokens when the server reports no usage', async () => {
     const fetchImpl = answering(200, { choices: [{ message: { content: null } }] })
     const result = await createOpenAiCompatibleProvider({ model: 'm', fetchImpl }).complete({

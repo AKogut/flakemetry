@@ -35,11 +35,17 @@ const errorDetail = async (response: Response): Promise<string> => {
   }
 }
 
+const trimTrailingSlashes = (value: string): string => {
+  let end = value.length
+  while (end > 0 && value[end - 1] === '/') end -= 1
+  return value.slice(0, end)
+}
+
 export const createOpenAiCompatibleProvider = (
   options: OpenAiCompatibleProviderOptions,
 ): LlmProvider => {
   const model = options.model
-  const endpoint = (options.endpoint ?? DEFAULT_OPENAI_ENDPOINT).replace(/\/+$/, '')
+  const endpoint = trimTrailingSlashes(options.endpoint ?? DEFAULT_OPENAI_ENDPOINT)
   const timeoutMs = options.timeoutMs ?? DEFAULT_OPENAI_TIMEOUT_MS
   const fetchImpl = options.fetchImpl ?? globalThis.fetch
 
