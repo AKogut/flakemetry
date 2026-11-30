@@ -36,7 +36,20 @@ const FAILED_THAT_NIGHT = [
   { testIdentityId: 'c', errorMessage: 'AssertionError: expected undefined to be defined' },
 ]
 
-const fakePrisma = ({ runCount = 3, first = FIRST, last = LAST, outage = OUTAGE } = {}) => ({
+const scoreRow = (score, title) => ({
+  score,
+  reasonCodes: [{ code: 'PASS_ON_RERUN' }],
+  identity: { title, params: null, fingerprint: `sha256:${title.padEnd(16, '0')}` },
+})
+
+const fakePrisma = ({
+  runCount = 3,
+  first = FIRST,
+  last = LAST,
+  outage = OUTAGE,
+  scores = [],
+  policy = null,
+} = {}) => ({
   run: {
     count: async () => runCount,
     findFirst: async ({ orderBy }) => {
@@ -56,7 +69,8 @@ const fakePrisma = ({ runCount = 3, first = FIRST, last = LAST, outage = OUTAGE 
     findMany: async () => FAILED_THAT_NIGHT,
   },
   testIdentity: { count: async () => 1, findMany: async () => [] },
-  flakyScore: { findMany: async () => [] },
+  flakyScore: { findMany: async ({ where }) => (where.projectId === 'mobile' ? scores : []) },
+  projectPolicy: { findUnique: async () => policy },
 })
 
 const text = (html) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
@@ -119,6 +133,32 @@ describe('renderOverview', () => {
     expect(rowOf(html, 'Cancelled before it finished')).toEqual(['0', '1', '0', '0'])
     expect(rowOf(html, 'Went red')).toEqual(['0', '1', '0', '0'])
     expect(text(html)).toContain('A cancelled job was stopped before it finished')
+  })
+
+  it('marks a score against the project bar and never as healthy', async () => {
+    const scores = [scoreRow(0.9, 'over'), scoreRow(0.45, 'near'), scoreRow(0.29, 'below')]
+    const html = await renderOverview(fakePrisma({ scores }), PROJECTS)
+
+    expect(html).toContain('<span class="score-badge" data-band="reached">0.90</span>')
+    expect(html).toContain('<span class="score-badge" data-band="approaching">0.45</span>')
+    expect(html).toContain('<span class="score-badge" data-band="below">0.29</span>')
+  })
+
+  it('reads the bar from the project policy', async () => {
+    const html = await renderOverview(
+      fakePrisma({ scores: [scoreRow(0.29, 'below')], policy: { flakyThreshold: 0.3 } }),
+      PROJECTS,
+    )
+
+    expect(html).toContain('<span class="score-badge" data-band="approaching">0.29</span>')
+  })
+
+  it('links back to the docs and the repository from the top of the page', async () => {
+    const html = await renderOverview(fakePrisma(), PROJECTS)
+    const header = /<header class="overview-header">([\s\S]*?)<\/header>/.exec(html)[1]
+
+    expect(header).toContain('<a href="https://akogut.github.io/flakemetry/">Docs</a>')
+    expect(header).toContain('<a href="https://github.com/AKogut/flakemetry">GitHub</a>')
   })
 
   it('does not count the suites in its description', async () => {

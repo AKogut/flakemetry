@@ -57,8 +57,10 @@ describe('what a visitor can reach', () => {
     expect(cost).toMatch(/canChangeRates \? \(\s*<>\s*<a href=\{`\$\{base\}\/settings\/policy`\}/)
   })
 
-  it('does not promise a visitor an analysis that a read-only view cannot produce', () => {
-    expect(source(join(PROJECT, 'tests/[testId]/page.tsx'))).toContain('readOnly={!isMember}')
+  it('shows the analysis block only where a report exists', () => {
+    const page = source(join(PROJECT, 'tests/[testId]/page.tsx'))
+    expect(page).toMatch(/\{rcaReport \? \(\s*<div[^>]*>\s*<RcaPanel report=\{rcaReport\}/)
+    expect(page).toMatch(/\{selected \? \(\s*<div[^>]*>\s*<FailurePanel failure=\{selected\} \/>/)
   })
 
   it('renders no form on a read page outside the test page, where controls are guarded', () => {
