@@ -4,8 +4,19 @@ import { resolveObjectStore } from '@flakemetry/storage'
 
 import { buildApp } from './app'
 import { initSelfTelemetry, observeQueueDepth } from './telemetry'
+import { parseTrustProxy, type TrustProxy } from './trust-proxy'
 
 export type { AppRouter } from './app'
+
+let trustProxy: TrustProxy
+try {
+  trustProxy = parseTrustProxy(process.env.FLAKEMETRY_TRUST_PROXY)
+} catch (error) {
+  process.stderr.write(
+    `api failed to start: ${error instanceof Error ? error.message : String(error)}\n`,
+  )
+  process.exit(1)
+}
 
 const port = Number(process.env.PORT ?? 4000)
 const host = process.env.HOST ?? '0.0.0.0'
@@ -42,6 +53,7 @@ const app = buildApp({
     redact: ['req.headers.authorization'],
   },
   maxQueueDepth,
+  trustProxy,
 })
 
 let shuttingDown = false

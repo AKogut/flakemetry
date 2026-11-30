@@ -575,7 +575,7 @@
     {
       "type": "timeseries",
       "title": "Refused before enqueue",
-      "description": "Requests refused by the per-project rate limiter (429) and by queue backpressure (503).",
+      "description": "Requests refused by the per-project rate limit (429), by the per-address limits on failed tokens and on requests (429), and by queue backpressure (503).",
       "id": 10,
       "datasource": {
         "type": "prometheus",
@@ -593,9 +593,29 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(rate(flakemetry_ingest_rate_limited_total[5m])) or vector(0)",
-          "legendFormat": "rate limited",
+          "expr": "sum(rate(flakemetry_ingest_rate_limited_total{limit=\"\"}[5m])) or vector(0)",
+          "legendFormat": "rate limited, per project",
           "refId": "A",
+          "range": true
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum(rate(flakemetry_ingest_rate_limited_total{limit=\"failed_auth\"}[5m])) or vector(0)",
+          "legendFormat": "rate limited, failed tokens per address",
+          "refId": "C",
+          "range": true
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum(rate(flakemetry_ingest_rate_limited_total{limit=\"address\"}[5m])) or vector(0)",
+          "legendFormat": "rate limited, per address",
+          "refId": "D",
           "range": true
         },
         {

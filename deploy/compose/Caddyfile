@@ -10,6 +10,9 @@
 	reverse_proxy web:3000
 }
 
+# reverse_proxy drops the X-Forwarded-For a client sends and sets it to the client's
+# address, which is what the api's FLAKEMETRY_TRUST_PROXY relies on. Put a CDN in front and
+# both have to trust it: trusted_proxies here, and its ranges in FLAKEMETRY_TRUST_PROXY.
 {$API_DOMAIN} {
 	encode zstd gzip
 	reverse_proxy api:4000
