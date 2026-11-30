@@ -2,7 +2,7 @@
 
 *Andrii Kohut · November 2026*
 
-One of my test suites went red on 1 night out of 64. On 17 of the other 63, a test failed and a retry saved it. The job was green, the report was green, and nobody would ever have known.
+One of my test suites went red on 4 of its 93 runs. On 23 of the 87 it reported green, a test had failed and only a retry saved it. The job was green, the report was green, and nobody would ever have known.
 
 That suite is XCUITest, running against a mobile app I maintain. For months I thought it was the most reliable of the four runners on that app. It looks that way if a run is a report: one document, one verdict, thrown away when the next one arrives.
 
@@ -14,7 +14,7 @@ So I built [Flakemetry](https://github.com/AKogut/flakemetry), which models ever
 
 All of this ran for weeks against tests I had written for the tool itself. Every one of those tests passed.
 
-**It threw away three quarters of the data, and said "uploaded".** Every job of a GitHub Actions matrix shares a run id, and I had built the idempotency key from it. The server read the second browser as a re-delivery of the first. Of 254 real batches, it stored 54. The API answered `202`, and the CLI printed `uploaded 17 execution(s)`.
+**It threw away four fifths of the data, and said "uploaded".** Every job of a GitHub Actions matrix shares a run id, and I had built the idempotency key from it. The server read the second browser as a re-delivery of the first. Of 254 real batches, it stored 54. The API answered `202`, and the CLI printed `uploaded`.
 
 **It called a regression a flake.** A test that always fails on WebKit and always passes on Chromium has different results on one commit, which is the strongest flakiness signal the model has. It scored 0.7997 against a quarantine threshold of 0.8. One tick from quarantining a real bug.
 
@@ -28,18 +28,20 @@ None of these showed up in unit tests, because none of them are unit-shaped. The
 
 ## What the telemetry shows
 
-The [live demo](https://akogut.github.io/flakemetry/demo/) runs on three public suites and is rebuilt every night from their CI artifacts. Nothing in it is seeded.
+The [live demo](https://akogut.github.io/flakemetry/demo/) runs on four public suites, Flakemetry's own among them, and is rebuilt every night from their CI artifacts. Nothing in it is seeded.
 
-The same catalogue of mobile test cases runs through Appium on Android and iOS, XCUITest and Espresso. Between August and November:
+The same catalogue of mobile test cases runs through Appium on Android and iOS, XCUITest and Espresso. From August to the build of 29 November:
 
 | | Appium Android | Appium iOS | XCUITest | Espresso |
 | --- | ---: | ---: | ---: | ---: |
-| Runs | 64 | 64 | 64 | 64 |
-| Went red | 10 | 3 | 1 | 8 |
-| of which no test ran | 9 | 2 | 1 | 4 |
-| Green only because a retry rescued it | 0 | 3 | 17 | 0 |
+| Runs | 95 | 96 | 93 | 93 |
+| Went red | 16 | 9 | 4 | 12 |
+| of which no test ran | 11 | 4 | 3 | 5 |
+| of which most of the suite failed together | 2 | 0 | 0 | 3 |
+| Cancelled before it finished | 1 | 2 | 2 | 0 |
+| Green only because a retry rescued it | 1 | 5 | 23 | 0 |
 
-Read the top row alone and XCUITest wins easily. Read the bottom row and it is carrying the most hidden instability of the four. Most of Appium Android's red nights never reached a test at all: they were the emulator or the driver, not the app and not the tests. Those are different problems with different owners, and a red badge cannot tell them apart.
+Read the red row alone and XCUITest wins easily. Read the bottom row and it is carrying the most hidden instability of the four. Most of Appium Android's red runs never reached a test at all: they were the emulator or the driver, not the app and not the tests. Those are different problems with different owners, and a red badge cannot tell them apart.
 
 ## Why spans
 
