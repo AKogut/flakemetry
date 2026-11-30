@@ -4,16 +4,16 @@ import { TOKEN_SCOPES } from '@flakemetry/contracts'
 import { generateToken, getPrismaClient, hashToken } from '@flakemetry/db'
 import { canManage, recordAudit } from '@flakemetry/queries'
 import { revalidatePath } from 'next/cache'
-import { cookies } from 'next/headers'
-import { redirect } from 'next/navigation'
 
 import { requireUser } from '../session'
 import { requireProjectAccess } from '../tenant'
-import { NEW_TOKEN_COOKIE } from '../token-cookie'
 
 const prisma = getPrismaClient()
 
-export const createIngestToken = async (formData: FormData): Promise<void> => {
+export const createIngestToken = async (
+  _previous: string | null,
+  formData: FormData,
+): Promise<string | null> => {
   const user = await requireUser()
   const projectId = String(formData.get('projectId') ?? '')
   const name = String(formData.get('name') ?? '').trim() || 'ci'
@@ -45,17 +45,8 @@ export const createIngestToken = async (formData: FormData): Promise<void> => {
     details: { name, scopes: token.scopes },
   })
 
-  const store = await cookies()
-  store.set(NEW_TOKEN_COOKIE, raw, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'lax',
-    path: `/projects/${projectId}/settings/tokens`,
-    maxAge: 120,
-  })
-
   revalidatePath(`/projects/${projectId}/settings/tokens`)
-  redirect(`/projects/${projectId}/settings/tokens?created=1`)
+  return raw
 }
 
 export const revokeIngestToken = async (formData: FormData): Promise<void> => {
