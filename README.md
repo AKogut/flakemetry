@@ -9,6 +9,8 @@
 Flakemetry records every test execution as an OpenTelemetry span, keeps its history across runs, branches and refactors, and tells you which tests have stopped being trustworthy, why, and whether they are getting worse.
 
 [![ci](https://github.com/AKogut/flakemetry/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/AKogut/flakemetry/actions/workflows/ci.yml?query=branch%3Amain)
+[![Coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/AKogut/flakemetry/badges/coverage.json)](https://github.com/AKogut/flakemetry/actions/workflows/ci.yml?query=branch%3Amain)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/AKogut/flakemetry/badge)](https://scorecard.dev/viewer/?uri=github.com/AKogut/flakemetry)
 [![npm](https://img.shields.io/npm/v/@flakemetry/playwright-reporter?label=%40flakemetry%2Fplaywright-reporter&color=0969da)](https://www.npmjs.com/package/@flakemetry/playwright-reporter)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-0969da.svg)](LICENSE)
 [![Live demo](https://img.shields.io/badge/live%20demo-real%20CI%20history-1a7f5a.svg)](https://akogut.github.io/flakemetry/demo/)
@@ -34,7 +36,7 @@ The [live demo](https://akogut.github.io/flakemetry/demo/) runs on the real CI h
 | --- | --- |
 | **History per test, not per report** | Runs arrive as OTLP. A test keeps its identity through file moves, renames and parameterisation, and each browser or platform is scored on its own. |
 | **Explainable flaky scoring** | A Beta-Binomial score with time decay and reason codes. A mass failure or a shared outage is set aside instead of counted against every test. |
-| **AI root-cause analysis** | Failures are clustered by signature first, and only new signatures reach a model, Claude or a local Ollama, within a budget. |
+| **AI root-cause analysis** | Failures are clustered by signature first, and only new signatures reach a model, Claude, a local Ollama or any OpenAI-compatible server, within a budget. |
 | **Which change, and what it costs** | The commit a test stopped being reliable at, and the CI minutes and engineer hours a flaky test spends. |
 | **Acts on what it finds** | Auto-quarantine, tracker issues filed and closed as tests recover, health badges, Slack, Discord, email and signed webhooks. |
 | **CI-native** | A GitHub Action, a sticky PR comment and a gate that blocks only new failures. Ingestion answers `202` and never blocks CI. |
