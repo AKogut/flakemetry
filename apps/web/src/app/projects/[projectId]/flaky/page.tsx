@@ -75,6 +75,7 @@ export default async function FlakyBoardPage({
       href={hrefWith({ filter: key })}
       className="filter-tab"
       data-active={(filter ?? '') === (key ?? '')}
+      aria-current={(filter ?? '') === (key ?? '') ? 'page' : undefined}
     >
       {label}
     </a>

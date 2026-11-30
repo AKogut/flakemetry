@@ -532,7 +532,7 @@ export default async function TestDetailPage({
               <form action={mergeTestIdentity} className="row-between" style={{ gap: '0.6rem' }}>
                 <input type="hidden" name="projectId" value={projectId} />
                 <input type="hidden" name="testId" value={testId} />
-                <select name="sourceId" required style={{ flex: 1 }}>
+                <select name="sourceId" required aria-label="Test to fold in" style={{ flex: 1 }}>
                   <option value="">Choose the test to fold in…</option>
                   {mergeCandidates.map((candidate) => (
                     <option key={candidate.id} value={candidate.id}>

@@ -124,6 +124,47 @@ const topTests = (project, stats) => {
     : '<p class="muted">No test scores above 0.10.</p>'
 }
 
+export const BROWSER_TESTS_SHOWN = 6
+
+export const browserTestsOf = async (prisma, project) => {
+  if (!project.browserSuite) return []
+  const durations = await prisma.testExecution.groupBy({
+    by: ['testIdentityId'],
+    where: {
+      projectId: project.projectId,
+      identity: { filePath: { startsWith: project.browserSuite } },
+    },
+    _avg: { durationMs: true },
+    orderBy: { _avg: { durationMs: 'desc' } },
+    take: BROWSER_TESTS_SHOWN,
+  })
+  const identities = await prisma.testIdentity.findMany({
+    where: { id: { in: durations.map((row) => row.testIdentityId) } },
+    select: { id: true, title: true, fingerprint: true },
+  })
+  const byId = new Map(identities.map((identity) => [identity.id, identity]))
+  return durations.flatMap((row) => {
+    const identity = byId.get(row.testIdentityId)
+    return identity ? [{ ...identity, avgDurationMs: row._avg.durationMs ?? 0 }] : []
+  })
+}
+
+const browserTestsParagraph = (project, tests) =>
+  tests.length > 0
+    ? `<p>
+    Its dashboard is tested in a real browser too, through its own Playwright reporter, so those
+    tests carry their steps. Open one, then a trace to see what the browser did.
+  </p>
+  <div class="card"><table><thead><tr><th>Browser test</th><th class="numeric">Average</th></tr></thead><tbody>${tests
+    .map(
+      (test) => `<tr>
+        <td><a href="${testHref(project, test.fingerprint)}">${escapeHtml(test.title)}</a></td>
+        <td class="numeric muted">${(test.avgDurationMs / 1000).toFixed(1)}s</td>
+      </tr>`,
+    )
+    .join('')}</tbody></table></div>`
+    : ''
+
 const partialOutageOf = async (prisma, project) => {
   const run = await prisma.run.findFirst({
     where: {
@@ -397,6 +438,7 @@ export const renderOverview = async (prisma, projects) => {
     against a real database and goes on the same board, under the same rules.
   </p>
   <div class="card">${topTests(self, stats.get('flakemetry'))}</div>
+  ${browserTestsParagraph(self, await browserTestsOf(prisma, self))}
 
   <h2>What you are looking at</h2>
   <ul>

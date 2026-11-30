@@ -42,6 +42,7 @@ else ships inside the Docker images.
 | `apps/api` | Fastify service: ingestion (`/v1/ingest`, OTLP `/v1/traces`), the REST read API, badges, tRPC | no |
 | `apps/worker` | Queue consumer: identity, scoring, rollups, clustering, AI analysis, notifications, retention | no |
 | `apps/web` | Next.js dashboard | no |
+| `apps/web-e2e` | Browser tests for the dashboard: Playwright and axe, against a production build | no |
 | `apps/docs` | This documentation site (VitePress) | no |
 | `packages/contracts` | zod schemas shared by everything: ingestion payloads, config, policy, REST surface | yes |
 | `packages/core` | Pure domain logic: test identity, fingerprints, flaky scoring. No I/O | yes |
@@ -117,7 +118,43 @@ deliberate: that is how interference between suites shows up.
 
 **Checks that run the real thing** live in `.github/workflows`: `stack` runs the README
 quickstart, `reporters` runs every reporter inside its real runner against a live API and
-worker, `backup` destroys and restores the database, and `e2e` runs nightly.
+worker, `backup` destroys and restores the database, `dashboard` runs the browser tests
+against a production build, and `e2e` runs nightly.
+
+### Browser tests
+
+`apps/web-e2e` drives the dashboard in Chromium, against `next build && next start` and a real
+database loaded with the demo dataset. It signs in the way Auth.js does with database
+sessions: it writes a session for a seeded owner and a seeded member into the database and
+hands the browser the cookie. The dashboard has no test-only way in, and the suite needs no
+GitHub OAuth app.
+
+```bash
+export DATABASE_URL="postgresql://flakemetry:flakemetry@localhost:5432/flakemetry?schema=public"
+pnpm --filter @flakemetry/db exec prisma migrate deploy
+pnpm demo
+pnpm turbo run build --filter @flakemetry/web... --filter @flakemetry/web-e2e...
+pnpm --filter @flakemetry/web-e2e exec playwright install chromium
+pnpm --filter @flakemetry/web-e2e e2e
+```
+
+`pnpm demo` replaces everything in that database, so point `DATABASE_URL` at one you can lose.
+The suite starts the dashboard on port 3000, or uses one already running there. Set
+`E2E_BASE_URL` to test another address, and open the last report with
+`pnpm --filter @flakemetry/web-e2e e2e:report`.
+
+- Tests assert what the demo dataset guarantees: which test is quarantined, which one has an
+  analysis, the order of the flaky board. They do not assert counts that change when the seed
+  does. The suite adds a trace to the regression's latest failure, because the seed has none.
+- Every page is checked with axe, and a serious or critical violation fails it. One that
+  cannot be fixed yet goes in `KNOWN_VIOLATIONS` in `apps/web-e2e/support/accessibility.ts`,
+  with its reason. An entry that stops happening fails as well, so the list cannot go stale.
+- A known defect is covered by a test marked `test.fail` with a link to its issue. When the
+  defect is fixed, the test passes, Playwright reports that as a failure, and the mark comes
+  off.
+- Before trusting a new test, run it many times with
+  `pnpm --filter @flakemetry/web-e2e e2e --repeat-each=5`. The `dashboard` workflow takes the
+  same count when started by hand.
 
 ## Coverage
 

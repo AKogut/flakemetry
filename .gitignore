@@ -11,6 +11,8 @@ coverage/
 out/
 test-results/
 playwright-report/
+apps/web-e2e/.auth/
+apps/web-e2e/flakemetry-results.json
 
 # Next.js generated types
 next-env.d.ts

@@ -19,8 +19,8 @@ const random = createRandom(42)
 const jitter = (base: number, spread: number) => Math.round(base + (random() - 0.5) * 2 * spread)
 
 const HOUR = 3_600_000
-const BASE_TIME = new Date('2026-07-01T08:00:00Z').getTime()
 const RUN_COUNT = 24
+const BASE_TIME = new Date().setUTCHours(8, 0, 0, 0) - RUN_COUNT * 12 * HOUR
 
 const shaFor = (index: number) => index.toString(16).padStart(8, '0').repeat(5)
 

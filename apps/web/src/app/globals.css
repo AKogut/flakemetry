@@ -6,8 +6,9 @@
   --text: #e7eaf0;
   --muted: #93a0b4;
   --accent: #4f8cff;
+  --accent-strong: #2563eb;
   --pass: #2ea043;
-  --fail: #e5534b;
+  --fail: #ea5a52;
   --flaky: #d29922;
   --skip: #6b7280;
 }
@@ -212,7 +213,7 @@ tbody tr:hover {
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
-  background: var(--accent);
+  background: var(--accent-strong);
   color: #fff;
   border: none;
   border-radius: 7px;
@@ -446,6 +447,10 @@ label {
   border-radius: 6px;
   padding: 0.6rem 0.75rem;
   margin-bottom: 1.25rem;
+}
+
+.notice-box a {
+  text-decoration: underline;
 }
 
 .policy-field {

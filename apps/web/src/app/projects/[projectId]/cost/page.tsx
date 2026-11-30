@@ -67,6 +67,7 @@ export default async function CostPage({
             <a
               key={window}
               className={`btn ${window === days ? 'btn-primary' : 'btn-secondary'}`}
+              aria-current={window === days ? 'page' : undefined}
               href={`${base}/cost?days=${window}`}
             >
               {window}d
