@@ -1,6 +1,6 @@
 {
   "name": "@flakemetry/contracts",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Shared zod schemas and inferred types across ingestion, api, worker and web",
   "license": "MIT",
   "engines": {
