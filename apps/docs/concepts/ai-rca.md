@@ -25,9 +25,17 @@ cause and a suggested next action, grounded in the normalized failure and its hi
 is a starting point that collapses the first 20 minutes of triage, not a replacement for
 judgement.
 
-The architecture is documented in the
-[AI RCA wiki page](https://github.com/AKogut/flakemetry/wiki/AI-RCA-Architecture). Provider
-and budget configuration live in the [Configuration reference](/reference/configuration).
+Provider and budget configuration live in the [Configuration reference](/reference/configuration).
+
+## Known issues cost nothing
+
+A cluster can be marked as a known issue from the test page, with a tracker reference such as
+`JIRA-123`. Every later failure that lands in that cluster is explained from it at once: the
+latest analysis of the cluster if there is one, otherwise a pointer to the tracked issue. That
+spends no tokens and runs before the provider is considered, so known failures are labelled
+even when AI analysis is off or the day's budget is spent. Clustering itself is lexical and
+needs no model; [ADR-0006](https://github.com/AKogut/flakemetry/blob/main/docs/adr/0006-lexical-error-clustering.md)
+records why.
 
 ## Keeping it honest
 
