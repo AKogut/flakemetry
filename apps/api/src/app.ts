@@ -1,6 +1,7 @@
 import { Transform } from 'node:stream'
 import { createGunzip } from 'node:zlib'
 
+import rateLimit from '@fastify/rate-limit'
 import {
   artifactPresignRequestSchema,
   codeownersUploadSchema,
@@ -38,6 +39,7 @@ import { fastifyTRPCPlugin } from '@trpc/server/adapters/fastify'
 import Fastify, {
   type FastifyInstance,
   type FastifyReply,
+  type FastifyRequest,
   type FastifyServerOptions,
 } from 'fastify'
 
@@ -47,6 +49,7 @@ import { registerReadApi } from './rest'
 import { apiMetrics } from './telemetry'
 import { createContextFactory } from './trpc/context'
 import { appRouter } from './trpc/router'
+import type { TrustProxy } from './trust-proxy'
 
 export interface AppOptions {
   prisma: PrismaClient
@@ -59,12 +62,26 @@ export interface AppOptions {
   depthCacheMs?: number
   rateLimit?: { max: number; windowMs: number }
   rateLimitNow?: () => number
+  failedAuthLimit?: { max: number; windowMs: number }
+  addressLimit?: { max: number; windowMs: number }
+  trustProxy?: TrustProxy
   now?: () => number
   plugins?: readonly FlakemetryPlugin[]
   pluginTimeoutMs?: number
 }
 
+export const FAILED_AUTH_LIMIT = { max: 100, windowMs: 60_000 }
+export const ADDRESS_LIMIT = { max: 10_000, windowMs: 60_000 }
+
+const PUBLIC_ROUTES: ReadonlySet<string> = new Set([
+  '/health',
+  '/badge/:token/:variant',
+  '/openapi.json',
+])
+
 type Admission = { ok: true } | { ok: false; status: number; reason: string; retryAfterMs: number }
+
+type AddressCheck = ReturnType<FastifyInstance['createRateLimit']>
 
 export const buildApp = (options: AppOptions): FastifyInstance => {
   const { prisma } = options
@@ -72,6 +89,26 @@ export const buildApp = (options: AppOptions): FastifyInstance => {
   const app = Fastify({
     logger: options.logger ?? false,
     bodyLimit: options.bodyLimitBytes ?? 8 * 1024 * 1024,
+    trustProxy: options.trustProxy ?? false,
+  })
+
+  const failedAuthLimit = options.failedAuthLimit ?? FAILED_AUTH_LIMIT
+  const addressLimit = options.addressLimit ?? ADDRESS_LIMIT
+
+  void app.register(rateLimit, {
+    global: false,
+    max: addressLimit.max,
+    timeWindow: addressLimit.windowMs,
+  })
+
+  let addressCeiling: AddressCheck
+  let failedAuth: AddressCheck
+  app.after(() => {
+    addressCeiling = app.createRateLimit()
+    failedAuth = app.createRateLimit({
+      max: failedAuthLimit.max,
+      timeWindow: failedAuthLimit.windowMs,
+    })
   })
 
   const limiter = createRateLimiter({
@@ -151,6 +188,40 @@ export const buildApp = (options: AppOptions): FastifyInstance => {
   const setRetryAfter = (reply: FastifyReply, ms: number): void => {
     reply.header('retry-after', Math.max(1, Math.ceil(ms / 1_000)))
   }
+
+  const authenticated = (request: FastifyRequest): boolean => {
+    const route = request.routeOptions.url
+    return route !== undefined && !PUBLIC_ROUTES.has(route)
+  }
+
+  app.addHook('onRequest', async (request, reply) => {
+    if (!authenticated(request)) return
+
+    const failures = await failedAuth(request, { increment: false })
+    if (!failures.isAllowed && failures.isExceeded) {
+      apiMetrics.rateLimited.add(1, { limit: 'failed_auth' })
+      setRetryAfter(reply, failures.ttl)
+      return reply.code(429).send({
+        error: 'rate_limited',
+        message: 'too many failed authentications from this address',
+      })
+    }
+
+    const requests = await addressCeiling(request)
+    if (!requests.isAllowed && requests.isExceeded) {
+      apiMetrics.rateLimited.add(1, { limit: 'address' })
+      setRetryAfter(reply, requests.ttl)
+      return reply
+        .code(429)
+        .send({ error: 'rate_limited', message: 'too many requests from this address' })
+    }
+  })
+
+  app.addHook('onSend', async (request, reply, payload) => {
+    const status = payload instanceof Response ? payload.status : reply.statusCode
+    if (status === 401 && authenticated(request)) await failedAuth(request)
+    return payload
+  })
 
   app.get('/health', async () => ({ status: 'ok', service: 'api' }))
 

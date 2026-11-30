@@ -106,8 +106,35 @@ The reporter also syncs the repo's CODEOWNERS to the project on each run, so the
 | `FLAKEMETRY_MAX_QUEUE_DEPTH` | Backpressure threshold — return `503` once pending jobs reach it. Defaults to `10000`; set `0` to disable |
 | `FLAKEMETRY_SELF_OTEL_ENDPOINT` | OTLP/HTTP endpoint to export the API's own metrics to, such as `http://otel-collector:4318`; metrics are no-ops when unset. See [`deploy/observability`](https://github.com/AKogut/flakemetry/tree/main/deploy/observability) |
 | `OTEL_METRIC_EXPORT_INTERVAL` | How often self-telemetry is exported, in milliseconds (default `30000`) |
+| `FLAKEMETRY_TRUST_PROXY` | Which peers the API believes when they name the client in `X-Forwarded-For`. Unset or `false`, the default, uses the address of the connection itself. `true` believes every peer. Otherwise a comma-separated list of addresses and CIDRs, such as `10.0.0.5` or `172.16.0.0/12`, which may also use the names `loopback`, `linklocal` and `uniquelocal` (every private range). A hop count such as `1` is refused: Fastify no longer honours one, since a client that can reach the API directly could then choose its own address. A value that is none of these stops the API at startup. See [Rate limits and the client address](#rate-limits-and-the-client-address) |
 
-The API also rate-limits per project token (fixed window) and returns `429` with `Retry-After` when exceeded.
+### Rate limits and the client address
+
+The API applies three limits, each a fixed window, and answers `429` with `Retry-After` when one is exceeded.
+
+| Limit | Counted per | Default | Counts |
+|---|---|---|---|
+| Per project | Project the token belongs to | 600 a minute | Every authenticated request |
+| Failed authentication | Client address | 100 a minute | Requests answered `401`: a missing, unknown or revoked token |
+| Per address | Client address | 10,000 a minute | Every request to an authenticated route |
+
+The failed-authentication limit is checked before the token is looked up. Once an address has had 100 requests refused with `401` in a minute, every request from it is refused with `429`, without touching the database, until the minute that began with its first failure is over. Requests that authenticate never count toward it. Because the check comes before the lookup, it refuses a valid token from that address too, so a job with a wrong token can hold up other jobs behind the same NAT address for up to a minute. A run of the reporter makes a handful of requests, so it takes a couple of dozen failing jobs in one minute to get there. Tokens are 192 random bits, so the limit is not what stops guessing; it stops one address from making the API query the database as fast as it can send.
+
+The per-address limit is a ceiling. A seven-shard run costs about thirty requests, so 10,000 is more than three hundred such runs a minute from one address. `/health`, `/openapi.json` and the badges are outside it. GitHub fetches a README's badges through its image proxy, from a handful of addresses, for every reader of that README, so a limit per address would ration all of them together; badges keep their own limit per badge token instead. The health check and the OpenAPI document never touch the database.
+
+The client address is the address of the connection unless `FLAKEMETRY_TRUST_PROXY` names that connection as a proxy, in which case it is the address the proxy reports. IPv6 addresses are counted per `/64`.
+
+- **Leave it unset** when clients connect to the API directly, as they do in the quickstart.
+- **Set it** when a reverse proxy, load balancer or ingress controller is in front, to the addresses that proxy connects from. [`deploy/compose`](https://github.com/AKogut/flakemetry/tree/main/deploy/compose) sets `uniquelocal`, which covers the Docker network Caddy is on. The Helm chart sets `api.trustProxy`, also `uniquelocal` by default, which covers the pod network of most clusters.
+
+If it is wrong, the limits are wrong with it:
+
+- **Unset behind a proxy:** every request seems to come from the proxy. All clients share one address, so one client with a bad token locks every client out for a minute, and the per-address ceiling becomes a ceiling for the whole instance.
+- **Set where clients can connect directly, or to a range that includes them:** a client sends its own `X-Forwarded-For`, claims a new address on every request, and never reaches either per-address limit. The logs show whatever address it claimed.
+
+With a list, the API walks `X-Forwarded-For` from the right and takes the first address not in it, so a client can only choose its own address if it is inside a trusted range itself. `true` takes the leftmost address, which is safe only behind a proxy that replaces the header with the address it sees instead of appending to what the client sent. Caddy replaces it by default, and so does ingress-nginx unless `use-forwarded-headers` is on. If something sits in front of that proxy as well, such as a CDN, the proxy has to trust the CDN and so does the API: add the CDN's ranges here.
+
+None of the three limits is read from the environment. They are `buildApp` options: `rateLimit`, `failedAuthLimit` and `addressLimit`, each `{ max, windowMs }`.
 
 Rate-limit and backpressure state are held per API process (in-memory). Running multiple API replicas multiplies the effective limits — each replica counts only its own traffic — so front them with a shared gateway limiter if you need a cluster-wide cap.
 

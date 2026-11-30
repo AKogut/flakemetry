@@ -139,6 +139,22 @@ The counter lives in each API process's memory, so with more than one API replic
 ceiling is 600 × replicas and is not shared. On a single host the number is exact. It is not
 configurable from the environment.
 
+Two more limits are counted per client address. An address that gets 100 `401`s in a minute,
+from a missing or wrong token, is refused with `429` until that minute is over, before its
+token is even looked up, and that includes any valid token it sends. Every address also has a
+ceiling of 10,000 requests a minute. `/health`, the badges and `/openapi.json` are outside
+both.
+
+The client address only means something if the API can see it. Every request arrives from
+Caddy, so this stack sets `FLAKEMETRY_TRUST_PROXY=uniquelocal`: the API believes the
+`X-Forwarded-For` of a peer on a private network, which is where Docker puts Caddy, and
+Caddy replaces whatever `X-Forwarded-For` the client sent with the address it sees. Without
+it every client would share Caddy's address, and one CI job with a revoked token would lock
+out every other job for a minute. If you put a CDN in front of Caddy, set `trusted_proxies`
+in the Caddyfile and add the CDN's ranges to `FLAKEMETRY_TRUST_PROXY` in `.env`. The
+[configuration reference](../../docs/configuration.md#rate-limits-and-the-client-address)
+explains both settings and what goes wrong when they are wrong.
+
 ## Operations
 
 ```bash

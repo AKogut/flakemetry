@@ -43,6 +43,17 @@ object-store credentials, `auth.secret` (`openssl rand -base64 32`), GitHub OAut
 your hostnames. Inject secrets from your secret manager, or point `existingSecret` at a
 pre-created Kubernetes Secret with the expected keys and set nothing sensitive in values.
 
+Check `api.trustProxy` against how clients reach the api. The api counts failed tokens and
+requests per client address, and behind an ingress controller every connection comes from
+the controller's pods, so the api has to believe the `X-Forwarded-For` they send. The default,
+`uniquelocal`, trusts the private ranges, where most clusters put those pods. If your pod
+network is outside them, set the pod CIDR. If clients connect to the api Service directly,
+through a `LoadBalancer` or `NodePort` Service, set `false`, or a client can name any address
+it likes. The address is only as good as what the controller itself sees: behind a cloud load
+balancer, that is the client only with `externalTrafficPolicy: Local` on the controller's
+Service or with the PROXY protocol, and otherwise a node. [Rate limits and the client address](../docs/configuration.md#rate-limits-and-the-client-address)
+covers what goes wrong either way.
+
 ### 4. Install
 
 ```bash
