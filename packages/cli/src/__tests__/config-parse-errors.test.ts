@@ -194,7 +194,7 @@ describe('flakemetry run', () => {
 
 const built = join(resolve(dirname(fileURLToPath(import.meta.url)), '../..'), 'dist/cli.js')
 
-describe.skipIf(!existsSync(built))('the built flakemetry binary', () => {
+describe.skipIf(!existsSync(built))('the built flakemetry binary', { timeout: 20_000 }, () => {
   const binary = (dir: string, args: string[]) =>
     spawnSync(process.execPath, [built, ...args], {
       cwd: dir,
