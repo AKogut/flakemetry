@@ -16,23 +16,27 @@ export interface DoctorParams {
   endpoint?: string | null
   token?: string | null
   configPath?: string | null
+  configError?: string | null
   withoutEffect?: ConfigKeyWithoutEffect[]
   fetchImpl?: typeof fetch
+}
+
+const configCheck = (params: DoctorParams): Check => {
+  if (params.configError) return { name: 'config', status: 'fail', detail: params.configError }
+  if (params.configPath)
+    return { name: 'config', status: 'ok', detail: `found ${params.configPath}` }
+  return {
+    name: 'config',
+    status: 'warn',
+    detail: 'no flakemetry.yml — endpoint and token must come from the environment',
+  }
 }
 
 export const runDoctor = async (params: DoctorParams): Promise<Check[]> => {
   const checks: Check[] = []
   const fetchImpl = params.fetchImpl ?? fetch
 
-  checks.push(
-    params.configPath
-      ? { name: 'config', status: 'ok', detail: `found ${params.configPath}` }
-      : {
-          name: 'config',
-          status: 'warn',
-          detail: 'no flakemetry.yml — endpoint and token must come from the environment',
-        },
-  )
+  checks.push(configCheck(params))
 
   const keys = params.withoutEffect ?? []
   const withoutEffect = describeKeysWithoutEffect({ configPath: params.configPath ?? null, keys })
@@ -118,12 +122,13 @@ export const doctorCommand: CommandModule = {
       .description('Check the configuration, the endpoint and what the token is allowed to do')
       .option('--json', 'machine-readable output', false)
       .action(async (options: { json?: boolean }) => {
-        const resolved = context.resolveConfig()
+        const { resolved, error } = context.tryResolveConfig()
         const checks = await runDoctor({
-          endpoint: context.env.FLAKEMETRY_ENDPOINT ?? resolved.config.endpoint,
+          endpoint: context.env.FLAKEMETRY_ENDPOINT ?? resolved?.config.endpoint,
           token: context.token,
-          configPath: resolved.configPath,
-          withoutEffect: resolved.withoutEffect,
+          configPath: resolved?.configPath,
+          configError: error,
+          withoutEffect: resolved?.withoutEffect,
         })
 
         process.stdout.write(

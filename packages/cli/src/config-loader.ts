@@ -3,7 +3,8 @@ import { basename, dirname, join } from 'node:path'
 
 import type { ConfigKeyWithoutEffect, FlakemetryConfig } from '@flakemetry/contracts'
 import { configFromEnv, configKeysWithoutEffect, mergeConfigLayers } from '@flakemetry/contracts'
-import { parse } from 'yaml'
+import type { Document, YAMLError } from 'yaml'
+import { LineCounter, parseDocument, visit } from 'yaml'
 
 const CONFIG_FILENAMES = ['flakemetry.yml', 'flakemetry.yaml']
 
@@ -20,7 +21,67 @@ export const findConfigFile = (startDir: string): string | null => {
   }
 }
 
-export const loadFileConfig = (path: string): unknown => parse(readFileSync(path, 'utf8'))
+export class ConfigFileError extends Error {
+  readonly path: string
+
+  constructor(path: string, message: string) {
+    super(message)
+    this.name = 'ConfigFileError'
+    this.path = path
+  }
+}
+
+const messageOf = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error)
+
+const notYaml = (path: string, issues: string[]): ConfigFileError =>
+  new ConfigFileError(
+    path,
+    [`${path} is not valid YAML:`, ...issues.map((issue) => `  - ${issue}`)].join('\n'),
+  )
+
+const openingQuote = (document: Document, end: number): number | undefined => {
+  let opening: number | undefined
+  visit(document, {
+    Scalar: (_key, node) => {
+      const quoted = node.type === 'QUOTE_DOUBLE' || node.type === 'QUOTE_SINGLE'
+      if (!quoted || node.range?.[1] !== end) return undefined
+      opening = node.range[0]
+      return visit.BREAK
+    },
+  })
+  return opening
+}
+
+const locate = (document: Document, lineCounter: LineCounter, error: YAMLError): string => {
+  const [offset] = error.pos
+  if (offset < 0) return error.message
+  const at = (error.code === 'MISSING_CHAR' ? openingQuote(document, offset) : undefined) ?? offset
+  const { line, col } = lineCounter.linePos(at)
+  return `line ${line}, column ${col}: ${error.message}`
+}
+
+export const loadFileConfig = (path: string): unknown => {
+  let source: string
+  try {
+    source = readFileSync(path, 'utf8')
+  } catch (error) {
+    throw new ConfigFileError(path, `could not read ${path}: ${messageOf(error)}`)
+  }
+  const lineCounter = new LineCounter()
+  const document = parseDocument(source, { lineCounter, prettyErrors: false })
+  if (document.errors.length > 0) {
+    throw notYaml(
+      path,
+      document.errors.map((error) => locate(document, lineCounter, error)),
+    )
+  }
+  try {
+    return document.toJS()
+  } catch (error) {
+    throw notYaml(path, [messageOf(error)])
+  }
+}
 
 export interface ResolvedConfig {
   config: FlakemetryConfig
@@ -86,7 +147,7 @@ export const tryResolveConfig = (
   try {
     return { resolved: resolveConfig(cwd, env), error: null }
   } catch (error) {
-    return { resolved: null, error: error instanceof Error ? error.message : String(error) }
+    return { resolved: null, error: messageOf(error) }
   }
 }
 
