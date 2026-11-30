@@ -60,7 +60,7 @@ the pins only decide what CI runs. To move them, edit the `.in` files if needed 
 this directory:
 
 ```bash
-uv pip compile --universal --python-version 3.9 --generate-hashes --no-header --no-annotate requirements/test.in -o requirements/test.txt
+uv pip compile --universal --python-version 3.10 --generate-hashes --no-header --no-annotate requirements/test.in -o requirements/test.txt
 uv pip compile --python-version 3.12 --generate-hashes --no-header --no-annotate requirements/release.in -o requirements/release.txt
 ```
 
