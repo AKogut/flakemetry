@@ -1,4 +1,9 @@
-import { createPrismaClient, type Prisma } from '@flakemetry/db'
+import {
+  createPrismaClient,
+  deleteExecutions,
+  executionsWithIds,
+  type Prisma,
+} from '@flakemetry/db'
 import { createMemoryObjectStore } from '@flakemetry/storage'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 
@@ -92,6 +97,7 @@ const seed = async (slug: string): Promise<Seed> => {
     data: {
       ...tenant,
       executionId: execution.id,
+      executionStartedAt: START,
       signatureId: signature.id,
       summary: 'timing',
       likelyCause: 'race',
@@ -222,6 +228,32 @@ describe.skipIf(!hasDb)('erasure', () => {
     expect(outcome.verified).toBe(true)
     expect(await store.list(target.prefix)).toEqual([])
     expect(await prisma.project.count({ where: { id: target.projectId } })).toBe(0)
+  })
+
+  it('erases an analysis that outlived the failure it was written for', async () => {
+    const target = await seed('web')
+    const executions = await prisma.testExecution.findMany({
+      where: { projectId: target.projectId },
+      select: { id: true },
+    })
+    await deleteExecutions(prisma, executionsWithIds(executions.map((execution) => execution.id)))
+    const kept = await prisma.rcaReport.findMany({
+      where: { projectId: target.projectId },
+      select: { executionId: true, executionStartedAt: true },
+    })
+    expect(kept).toEqual([{ executionId: null, executionStartedAt: START }])
+
+    const outcome = await eraseTarget(prisma, null, {
+      kind: 'project',
+      id: target.projectId,
+      orgId: target.orgId,
+      artifactPrefix: target.prefix,
+    })
+
+    expect(outcome.residue).toEqual({})
+    expect(outcome.verified).toBe(true)
+    expect(await prisma.rcaReport.count({ where: { projectId: target.projectId } })).toBe(0)
+    expect(await prisma.rcaFeedback.count({ where: { projectId: target.projectId } })).toBe(0)
   })
 
   it('counts rows that are still there, so a clean verdict means something', async () => {

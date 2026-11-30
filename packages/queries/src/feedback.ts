@@ -105,7 +105,7 @@ export const buildEvalSetFromFeedback = async (
 
   return rows.flatMap((row) => {
     const execution = row.report.execution
-    if (!execution.errorMessage) return []
+    if (!execution?.errorMessage) return []
     const correction = row.correction ?? ''
     return [
       {

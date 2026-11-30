@@ -1,4 +1,5 @@
 import { analyzeFailure, type LlmProvider, scrubText } from '@flakemetry/ai'
+import { KNOWN_ISSUE_MODEL } from '@flakemetry/contracts'
 import { computeErrorSignature, errorTokens } from '@flakemetry/core'
 import type { PrismaClient } from '@flakemetry/db'
 
@@ -31,11 +32,10 @@ export interface RcaContext {
 const startOfUtcDay = (now: Date): Date =>
   new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
 
-export const KNOWN_ISSUE_MODEL = 'known-issue'
-
 interface SignatureGroup {
   signatureId: string
   representative: FailureRecord
+  representativeStartedAt: Date | null
   testIdentityId: string | null
   clusterId: string | null
   isNew: boolean
@@ -78,6 +78,7 @@ const explainFromKnownIssue = async (
       orgId: ctx.orgId,
       projectId: ctx.projectId,
       executionId: group.representative.executionId,
+      executionStartedAt: group.representativeStartedAt,
       signatureId: group.signatureId,
       summary: prior ? prior.summary : `Known issue ${knownIssueRef}`,
       likelyCause: prior
@@ -119,7 +120,7 @@ export const processFailures = async (
     const signature = computeErrorSignature(scrubbedMessage, scrubbedStack)
     const execution = await prisma.testExecution.findUnique({
       where: { id: failure.executionId },
-      select: { errorSignatureId: true, testIdentityId: true },
+      select: { errorSignatureId: true, testIdentityId: true, startedAt: true },
     })
     const existing = await prisma.errorSignature.findUnique({
       where: {
@@ -186,6 +187,7 @@ export const processFailures = async (
       groups.set(signature.normalizedHash, {
         signatureId,
         representative: failure,
+        representativeStartedAt: execution?.startedAt ?? null,
         testIdentityId: execution?.testIdentityId ?? null,
         clusterId: signatureClusterId,
         isNew,
@@ -303,6 +305,7 @@ export const processFailures = async (
         orgId: ctx.orgId,
         projectId: ctx.projectId,
         executionId: group.representative.executionId,
+        executionStartedAt: group.representativeStartedAt,
         signatureId: group.signatureId,
         summary: outcome.analysis.summary,
         likelyCause: outcome.analysis.likelyCause,

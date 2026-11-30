@@ -1,9 +1,10 @@
-import type { RcaGetResult, RcaSimilarPast } from '@flakemetry/contracts'
+import { KNOWN_ISSUE_MODEL, type RcaGetResult, type RcaSimilarPast } from '@flakemetry/contracts'
 import type { PrismaClient } from '@flakemetry/db'
 
 import { TEST_HISTORY_ORDER } from './history'
 
-export interface RcaOccurrence {
+export interface RetainedOccurrence {
+  retained: true
   executionId: string
   testIdentityId: string
   testTitle: string
@@ -11,9 +12,21 @@ export interface RcaOccurrence {
   reachable: boolean
 }
 
+export interface PrunedOccurrence {
+  retained: false
+  startedAt: Date | null
+}
+
+export type RcaOccurrence = RetainedOccurrence | PrunedOccurrence
+
+export interface KnownIssueSource {
+  ref: string | null
+}
+
 export interface ExecutionRca {
   report: NonNullable<RcaGetResult>
   writtenFor: RcaOccurrence | null
+  knownIssue: KnownIssueSource | null
 }
 
 export interface AnalysisCandidate {
@@ -26,6 +39,7 @@ const REPORT_SELECT = {
   id: true,
   projectId: true,
   executionId: true,
+  executionStartedAt: true,
   signatureId: true,
   summary: true,
   likelyCause: true,
@@ -91,6 +105,45 @@ export const getRca = async (
   return report ? toResult(report) : null
 }
 
+const occurrenceOf = async (
+  prisma: PrismaClient,
+  projectId: string,
+  report: FoundReport,
+  historyLimit: number,
+): Promise<RcaOccurrence> => {
+  const { execution, executionId } = report
+  if (!execution || !executionId) return { retained: false, startedAt: report.executionStartedAt }
+
+  const window = await prisma.testExecution.findMany({
+    where: { projectId, testIdentityId: execution.testIdentityId },
+    orderBy: TEST_HISTORY_ORDER,
+    take: historyLimit,
+    select: { id: true },
+  })
+
+  return {
+    retained: true,
+    executionId,
+    testIdentityId: execution.testIdentityId,
+    testTitle: execution.identity.title,
+    startedAt: execution.startedAt,
+    reachable: execution.status === 'fail' && window.some((row) => row.id === executionId),
+  }
+}
+
+const knownIssueOf = async (
+  prisma: PrismaClient,
+  projectId: string,
+  report: FoundReport,
+): Promise<KnownIssueSource | null> => {
+  if (report.llmModel !== KNOWN_ISSUE_MODEL) return null
+  const signature = await prisma.errorSignature.findFirst({
+    where: { id: report.signatureId, projectId },
+    select: { cluster: { select: { knownIssueRef: true } } },
+  })
+  return { ref: signature?.cluster?.knownIssueRef || null }
+}
+
 export const getExecutionRca = async (
   prisma: PrismaClient,
   projectId: string,
@@ -99,27 +152,15 @@ export const getExecutionRca = async (
 ): Promise<ExecutionRca | null> => {
   const report = await findReport(prisma, projectId, executionId)
   if (!report) return null
-  if (report.executionId === executionId) return { report: toResult(report), writtenFor: null }
 
-  const window = await prisma.testExecution.findMany({
-    where: { projectId, testIdentityId: report.execution.testIdentityId },
-    orderBy: TEST_HISTORY_ORDER,
-    take: historyLimit,
-    select: { id: true },
-  })
+  const [writtenFor, knownIssue] = await Promise.all([
+    report.executionId === executionId
+      ? null
+      : occurrenceOf(prisma, projectId, report, historyLimit),
+    knownIssueOf(prisma, projectId, report),
+  ])
 
-  return {
-    report: toResult(report),
-    writtenFor: {
-      executionId: report.executionId,
-      testIdentityId: report.execution.testIdentityId,
-      testTitle: report.execution.identity.title,
-      startedAt: report.execution.startedAt,
-      reachable:
-        report.execution.status === 'fail' &&
-        window.some((execution) => execution.id === report.executionId),
-    },
-  }
+  return { report: toResult(report), writtenFor, knownIssue }
 }
 
 export const analysedExecutionIds = async (
