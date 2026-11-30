@@ -40,21 +40,52 @@ export const parsedRunBatch = (run, meta, variant, source) => {
 export const junitBatch = (xml, meta, variant, source) =>
   parsedRunBatch({ ...parseJunitXml(xml), startedAt: null }, meta, variant, source)
 
-export const ownTestsBatch = (reports, meta, source) =>
-  parsedRunBatch(
-    {
-      startedAt: null,
-      executions: reports.flatMap(({ directory, xml }) =>
-        parseJunitXml(xml).executions.map((execution) => {
-          const filePath = `${directory}/${execution.filePath}`
-          return { ...execution, filePath, suite: filePath }
-        }),
-      ),
-    },
-    meta,
-    undefined,
-    source,
+const ownBrowserExecutions = (recorded, offset) => {
+  const executions = []
+  for (const { directory, batch } of recorded) {
+    const first = offset + executions.length
+    for (const execution of batch.executions) {
+      const filePath = `${directory}/${execution.filePath}`
+      executions.push({
+        ...execution,
+        filePath,
+        suite: filePath,
+        title: execution.suite ? `${execution.suite} > ${execution.title}` : execution.title,
+        ...(execution.retryOfIndex == null ? {} : { retryOfIndex: first + execution.retryOfIndex }),
+      })
+    }
+  }
+  return executions
+}
+
+export const ownTestsBatch = (reports, meta, source, recorded = []) => {
+  const unit = reports.flatMap(({ directory, xml }) =>
+    parseJunitXml(xml).executions.map((execution) => {
+      const filePath = `${directory}/${execution.filePath}`
+      return { ...execution, filePath, suite: filePath }
+    }),
   )
+  if (unit.length === 0 && recorded.every(({ batch }) => batch.executions.length === 0)) {
+    return null
+  }
+
+  const batch = junitToIngestBatch(
+    { startedAt: null, executions: unit },
+    {
+      idempotencyKey: keyOf(meta, source),
+      resource: resourceOf(meta, undefined),
+      startedAt: new Date(meta.startedAt),
+    },
+  )
+  const failed =
+    batch.run.status === 'failed' ||
+    recorded.some(({ batch: browser }) => browser.run.status === 'failed')
+  return {
+    ...batch,
+    run: { ...batch.run, status: failed ? 'failed' : 'passed', finishedAt: null },
+    executions: [...batch.executions, ...ownBrowserExecutions(recorded, batch.executions.length)],
+  }
+}
 
 export const allureBatch = (results, meta, variant, source) => {
   const run = parseAllureResults(results)
