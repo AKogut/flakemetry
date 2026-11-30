@@ -37,9 +37,10 @@ Sign-in is delegated. The instance never sees or stores a password
 - **Email and password.** Every instance would become a store of password hashes. The threat
   model lists user sessions as Auth.js database sessions behind OAuth, and has no password store
   to protect.
-- **A development login, behind a flag.** The flag would ship in the same build as production,
-  so a misconfigured instance would accept it. #119 chose a data-layer assertion over driving the
-  UI for that reason: it is the faithful proof without a fake auth bypass in CI.
+- **A development login, behind a flag.** It would ship a sign-in bypass in the same build that
+  runs in production, one setting away from being on. When #119 needed to prove the dashboard's
+  state in CI, it asserted at the data layer instead: "the faithful proof without a fake auth
+  bypass in CI".
 - **Linking an SSO account to a GitHub account with the same email** (#340). Linking by email
   alone would let whoever controls that address at either provider take over the other account.
   Someone who signed in with GitHub first is refused at the SSO button with an "account not
