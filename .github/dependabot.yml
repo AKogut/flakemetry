@@ -13,6 +13,8 @@ updates:
       # and an update lands in the first group that matches it.
       opentelemetry:
         patterns: ['@opentelemetry/*']
+      vitest:
+        patterns: ['vitest', '@vitest/*']
       production:
         dependency-type: production
         update-types: [minor, patch]
