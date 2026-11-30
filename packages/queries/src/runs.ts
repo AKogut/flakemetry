@@ -7,6 +7,8 @@ import type {
 } from '@flakemetry/contracts'
 import type { PrismaClient, TestStatus } from '@flakemetry/db'
 
+import { analysedExecutionIds } from './rca'
+
 const emptyCounts = (): RunCounts => ({
   total: 0,
   passed: 0,
@@ -188,11 +190,13 @@ export const getRun = async (
       attempt: true,
       durationMs: true,
       errorMessage: true,
+      errorSignatureId: true,
       artifactsRef: true,
       identity: { select: { filePath: true, suite: true, title: true } },
       rcaReport: { select: { id: true } },
     },
   })
+  const analysed = await analysedExecutionIds(prisma, projectId, executions)
 
   const counts = emptyCounts()
   for (const execution of executions) applyStatus(counts, execution.status, 1)
@@ -223,7 +227,7 @@ export const getRun = async (
       attempt: execution.attempt,
       durationMs: execution.durationMs,
       errorMessage: execution.errorMessage,
-      hasRca: execution.rcaReport !== null,
+      hasRca: analysed.has(execution.id),
       artifacts: (execution.artifactsRef ?? []) as ArtifactRef[],
     })),
   }

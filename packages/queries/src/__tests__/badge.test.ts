@@ -8,8 +8,17 @@ const metrics = (over: Partial<BadgeMetrics> = {}): BadgeMetrics => ({
   quarantinedTests: 0,
   flakesThisWeek: 3,
   worstScore: 0.42,
+  flakyThreshold: 0.8,
   ...over,
 })
+
+const GREEN = '#3fb950'
+const AMBER = '#d29922'
+const RED = '#e5534b'
+const GREY = '#8b949e'
+
+const worstColor = (worstScore: number, flakyThreshold: number): string =>
+  toBadge('worst', metrics({ worstScore, flakyThreshold })).color
 
 describe('toBadge', () => {
   it('reads an empty project as unknown, not as perfect', () => {
@@ -40,6 +49,31 @@ describe('toBadge', () => {
 
   it('says no data for the worst test when there are none', () => {
     expect(toBadge('worst', metrics({ totalTests: 0 })).message).toBe('no data')
+    expect(toBadge('worst', metrics({ totalTests: 0 })).color).toBe(GREY)
+  })
+
+  it('colours the worst score by its band against the quarantine bar', () => {
+    expect(worstColor(0.29, 0.8)).toBe(GREY)
+    expect(worstColor(0.4, 0.8)).toBe(AMBER)
+    expect(worstColor(0.79, 0.8)).toBe(AMBER)
+    expect(worstColor(0.8, 0.8)).toBe(RED)
+  })
+
+  it('takes the band from the project bar, as the dashboard does', () => {
+    expect(worstColor(0.29, 0.3)).toBe(AMBER)
+    expect(worstColor(0.29, 0.25)).toBe(RED)
+    expect(worstColor(0.29, 0.6)).toBe(GREY)
+  })
+
+  it('never paints a worst score green', () => {
+    for (const flakyThreshold of [0.25, 0.5, 0.8, 1]) {
+      for (let step = 0; step <= 100; step += 1) {
+        expect(
+          worstColor(step / 100, flakyThreshold),
+          `${step / 100} at ${flakyThreshold}`,
+        ).not.toBe(GREEN)
+      }
+    }
   })
 })
 

@@ -22,7 +22,7 @@ import { getParamBuckets } from '../params'
 import { listPluginSignals } from '../plugins'
 import { getEffectiveProjectPolicy, listPolicyChanges } from '../policy'
 import { setQuarantine } from '../quarantine'
-import { getRca } from '../rca'
+import { analysedExecutionIds, getExecutionRca, getRca } from '../rca'
 import { planHistoricalRestitch } from '../restitch'
 import { loadRunFailures } from '../run-failures'
 import { getRun, listRuns } from '../runs'
@@ -348,6 +348,15 @@ describe.skipIf(!hasDb)('tenant isolation', { timeout: 180_000 }, () => {
       ['getTest', () => getTest(prisma, a.projectId, b.identityId, 50)],
       ['getExecutionTrace', () => getExecutionTrace(prisma, a.projectId, b.executionId)],
       ['getRca', () => getRca(prisma, a.projectId, b.executionId)],
+      ['getExecutionRca', () => getExecutionRca(prisma, a.projectId, b.executionId, 50)],
+      [
+        'analysedExecutionIds',
+        async () => [
+          ...(await analysedExecutionIds(prisma, a.projectId, [
+            { id: b.executionId, errorSignatureId: b.signatureId, rcaReport: null },
+          ])),
+        ],
+      ],
       ['getExecutionCluster', () => getExecutionCluster(prisma, a.projectId, b.executionId)],
       ['getClusterImpact', () => getClusterImpact(prisma, a.projectId, b.executionId)],
       ['getParamBuckets', () => getParamBuckets(prisma, a.projectId, b.identityId)],
@@ -361,6 +370,35 @@ describe.skipIf(!hasDb)('tenant isolation', { timeout: 180_000 }, () => {
       // Nothing of the other tenant may come back, and the call must not throw its way
       // into a 500 either — an id from another project is a miss, not an error.
       expect(mentionsOther(result)).toEqual([])
+    })
+
+    it('an analysis is found by signature only inside the same project', async () => {
+      const c = await seedTenant('c')
+      const stray = await prisma.testExecution.create({
+        data: {
+          orgId: c.orgId,
+          projectId: c.projectId,
+          runId: c.runId,
+          testIdentityId: c.identityId,
+          errorSignatureId: b.signatureId,
+          ordinal: 1,
+          status: 'fail',
+          attempt: 1,
+          durationMs: 100,
+          startedAt: NOW,
+          errorMessage: 'Timeout 30000ms exceeded',
+        },
+      })
+
+      const history = (await getTest(prisma, c.projectId, c.identityId, 50))?.history ?? []
+
+      expect(await getRca(prisma, c.projectId, stray.id)).toBeNull()
+      expect(await getExecutionRca(prisma, c.projectId, stray.id, 50)).toBeNull()
+      expect(history.find((point) => point.executionId === stray.id)?.hasRca).toBe(false)
+      expect((await getExecutionTrace(prisma, c.projectId, stray.id))?.hasRca).toBe(false)
+      expect((await getExecutionRca(prisma, c.projectId, c.executionId, 50))?.report.id).toBe(
+        c.reportId,
+      )
     })
 
     it('loadRunFailures finds nothing for a run from another project', async () => {

@@ -1,4 +1,7 @@
+import { type ScoreBand, scoreBand } from '@flakemetry/contracts'
 import type { PrismaClient } from '@flakemetry/db'
+
+import { getEffectiveProjectPolicy } from './policy'
 
 export const BADGE_VARIANTS = ['health', 'flakes', 'quarantined', 'worst'] as const
 
@@ -13,6 +16,7 @@ export interface BadgeMetrics {
   quarantinedTests: number
   flakesThisWeek: number
   worstScore: number
+  flakyThreshold: number
 }
 
 export interface Badge {
@@ -28,6 +32,12 @@ const GREY = '#8b949e'
 
 const band = (value: number, amber: number, red: number): string =>
   value >= red ? RED : value >= amber ? AMBER : GREEN
+
+const SCORE_BAND_COLOR: Record<ScoreBand, string> = {
+  below: GREY,
+  approaching: AMBER,
+  reached: RED,
+}
 
 /**
  * Health is the share of tests that are *not* flagged flaky, so a project with nothing
@@ -66,7 +76,7 @@ export const toBadge = (variant: BadgeVariant, metrics: BadgeMetrics): Badge => 
   return {
     label: 'worst test',
     message: metrics.worstScore.toFixed(2),
-    color: band(metrics.worstScore, 0.5, 0.8),
+    color: SCORE_BAND_COLOR[scoreBand(metrics.worstScore, metrics.flakyThreshold)],
   }
 }
 
@@ -126,6 +136,7 @@ export const getBadgeMetrics = async (
   prisma: PrismaClient,
   projectId: string,
   now: Date = new Date(),
+  env: Record<string, string | undefined> = process.env,
 ): Promise<BadgeMetrics> => {
   const from = new Date(now)
   from.setUTCHours(0, 0, 0, 0)
@@ -133,7 +144,7 @@ export const getBadgeMetrics = async (
 
   // Counts and one rollup aggregate — deliberately nothing that walks raw executions, so a
   // README embedding this cannot put load on the path the dashboard depends on.
-  const [totalTests, flakyTests, quarantinedTests, week, worst] = await Promise.all([
+  const [totalTests, flakyTests, quarantinedTests, week, worst, policy] = await Promise.all([
     prisma.testIdentity.count({ where: { projectId } }),
     prisma.flakyScore.count({ where: { projectId, quarantineCandidate: true } }),
     prisma.testIdentity.count({ where: { projectId, quarantined: true } }),
@@ -142,6 +153,7 @@ export const getBadgeMetrics = async (
       _sum: { flaky: true },
     }),
     prisma.flakyScore.aggregate({ where: { projectId }, _max: { score: true } }),
+    getEffectiveProjectPolicy(prisma, projectId, env),
   ])
 
   return {
@@ -150,5 +162,6 @@ export const getBadgeMetrics = async (
     quarantinedTests,
     flakesThisWeek: week._sum.flaky ?? 0,
     worstScore: worst._max.score ?? 0,
+    flakyThreshold: policy.effective.flakyThreshold.value,
   }
 }
