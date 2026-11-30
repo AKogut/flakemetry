@@ -57,7 +57,7 @@ M1 emits `test.run` + `test.case`. `test.step` and network/browser child spans a
 
 ## Fingerprint (L1)
 
-`sha256(normalized_file_path + ' ' + suite + ' ' + title + ' ' + params_hash)` where the path is workspace-relative, POSIX-separated and lowercased. This is the exact-match layer (L1). The server-side identity engine stitches history on top of it: **L2** re-links a test whose file moved (same suite + title + params), and **L3** re-links a renamed test when — within the same file, suite and params bucket — exactly one prior test has a sufficiently similar title (token-Jaccard ≥ 0.5); ambiguous matches are left as new to avoid collapsing distinct tests. Parameterized cases stay distinct by `params_hash`.
+`sha256(normalized_file_path + ' ' + suite + ' ' + title + ' ' + params_hash)` where the path is workspace-relative, POSIX-separated and lowercased. This is the exact-match layer (L1). The server-side identity engine stitches history on top of it: **L2** re-links a test whose file moved (same suite + title + params), and **L3** re-links a renamed test when — within the same file, suite and params bucket — a prior test's title has a token-Jaccard similarity of at least 0.5 and no other candidate comes within 0.2 of it (`RENAME_CONFIDENCE_THRESHOLD` and `RENAME_AMBIGUITY_MARGIN` in `packages/core/src/identity.ts`); anything less certain is left as a new identity rather than collapsing two tests into one. Parameterized cases stay distinct by `params_hash`.
 
 ## OTLP → contracts mapping
 
