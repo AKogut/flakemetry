@@ -3,15 +3,17 @@ import { listInvitations, listMembers, listTeams, MEMBER_ROLES } from '@flakemet
 import { cookies, headers } from 'next/headers'
 
 import {
-  cancelInvitation,
   grantProjectAccess,
-  inviteMember,
-  removeMemberFromWorkspace,
   revokeProjectAccess,
   setProjectPublic,
   setProjectRestricted,
+} from '@/lib/actions/access'
+import {
+  cancelInvitation,
+  inviteMember,
+  removeMemberFromWorkspace,
   updateMemberRole,
-} from '@/lib/actions'
+} from '@/lib/actions/members'
 import { requireUser } from '@/lib/session'
 import { requireProjectAccess } from '@/lib/tenant'
 import { NEW_INVITE_COOKIE } from '@/lib/token-cookie'

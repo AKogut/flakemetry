@@ -1,7 +1,7 @@
 import { getPrismaClient } from '@flakemetry/db'
 import { cookies } from 'next/headers'
 
-import { createIngestToken, revokeIngestToken } from '@/lib/actions'
+import { createIngestToken, revokeIngestToken } from '@/lib/actions/tokens'
 import { requireUser } from '@/lib/session'
 import { requireProjectAccess } from '@/lib/tenant'
 import { NEW_TOKEN_COOKIE } from '@/lib/token-cookie'
