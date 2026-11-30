@@ -45,7 +45,9 @@ describe('what a visitor can reach', () => {
   })
 
   it('never includes a server action', () => {
-    const actions = source(join(__dirname, '..', 'actions.ts'))
+    const actions = filesUnder(join(__dirname, '..', 'actions'))
+      .map(source)
+      .join('\n')
     expect(actions).not.toContain('requireProjectViewer')
     expect(actions).not.toContain('resolveProjectViewer')
   })

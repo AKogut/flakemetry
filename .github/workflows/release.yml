@@ -10,7 +10,6 @@ concurrency:
 
 permissions:
   contents: write
-  pull-requests: write
   id-token: write
 
 jobs:
@@ -25,17 +24,17 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: The release token is still accepted
-        env:
-          RELEASE_PAT: ${{ secrets.RELEASE_PAT }}
-          REPOSITORY: ${{ github.repository }}
+      - name: Changesets not yet in a version pull request wait for the next one
         run: |
-          status=$(curl -s -o /dev/null -w '%{http_code}' \
-            -H "Authorization: Bearer $RELEASE_PAT" \
-            "https://api.github.com/repos/$REPOSITORY")
-          if [ "$status" != "200" ]; then
-            echo "::error title=RELEASE_PAT rejected::GitHub answered $status. No version pull request can open until it is rotated: gh secret set RELEASE_PAT"
-            exit 1
+          mkdir -p "$RUNNER_TEMP/unreleased"
+          find .changeset -maxdepth 1 -name '*.md' ! -name 'README.md' -exec mv {} "$RUNNER_TEMP/unreleased/" \;
+          waiting=$(find "$RUNNER_TEMP/unreleased" -name '*.md' | wc -l | tr -d ' ')
+          if [ "$waiting" != "0" ]; then
+            {
+              echo "### Changesets waiting for a release: $waiting"
+              echo
+              echo "Only versions a merged version pull request bumped are published. Cut the next one with \`pnpm changeset version\` on a branch and open it titled \`chore: version packages\`."
+            } >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -57,11 +56,7 @@ jobs:
 
       - uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
         with:
-          github-token: ${{ secrets.RELEASE_PAT }}
-          version-script: pnpm changeset version
           publish-script: pnpm changeset publish
-          pr-title: 'chore: version packages'
-          commit-message: 'chore: version packages'
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           NPM_CONFIG_PROVENANCE: 'true'

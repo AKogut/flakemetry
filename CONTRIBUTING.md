@@ -93,7 +93,19 @@ pnpm changeset
 
 Pick the affected packages, choose the semver bump, and describe the change from a consumer's perspective. Internal packages (`db`, apps, shared configs) do not need changesets.
 
-Releases are automated: merged changesets accumulate into a version PR, and merging that PR publishes to npm with provenance.
+Merged changesets accumulate on `main` until someone cuts a release:
+
+```bash
+git switch -c release/$(date +%F) origin/main
+pnpm changeset version
+git commit -am "chore: version packages"
+gh pr create --title "chore: version packages" --fill
+```
+
+Merging that pull request publishes every bumped package to npm with provenance, tags it, and
+creates its GitHub release. The `release` workflow does this with the built-in `GITHUB_TOKEN`
+and never opens pull requests itself, so no personal token is stored in the repository or has
+to be rotated. Changesets merged after a version pull request was cut wait for the next one.
 
 ## Code style
 

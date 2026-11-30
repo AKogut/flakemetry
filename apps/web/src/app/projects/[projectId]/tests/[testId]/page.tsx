@@ -19,13 +19,9 @@ import { FailurePanel } from '@/components/failure-panel'
 import { RcaPanel } from '@/components/rca-panel'
 import { ReasonCodes, ScoreBadge } from '@/components/score'
 import { Sparkline } from '@/components/sparkline'
-import {
-  mergeTestIdentity,
-  setTestQuarantine,
-  splitTestIdentity,
-  unmergeTestIdentity,
-  updateClusterKnownIssue,
-} from '@/lib/actions'
+import { mergeTestIdentity, splitTestIdentity, unmergeTestIdentity } from '@/lib/actions/identity'
+import { setTestQuarantine } from '@/lib/actions/quarantine'
+import { updateClusterKnownIssue } from '@/lib/actions/rca'
 import { formatExecutionDuration, formatPercent, formatWhen, testLocation } from '@/lib/format'
 import { describeRelatedFailures } from '@/lib/related-failures'
 import { requireProjectViewer } from '@/lib/viewer'

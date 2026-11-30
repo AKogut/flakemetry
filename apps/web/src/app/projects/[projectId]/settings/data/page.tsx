@@ -7,7 +7,7 @@ import {
 } from '@flakemetry/queries'
 import { projectArtifactPrefix, resolveObjectStore } from '@flakemetry/storage'
 
-import { requestProjectErasure, requestWorkspaceErasure } from '@/lib/actions'
+import { requestProjectErasure, requestWorkspaceErasure } from '@/lib/actions/erasure'
 import { requireUser } from '@/lib/session'
 import { requireProjectAccess } from '@/lib/tenant'
 

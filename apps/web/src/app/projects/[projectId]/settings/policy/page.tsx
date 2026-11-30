@@ -2,7 +2,7 @@ import type { PolicySource } from '@flakemetry/contracts'
 import { getPrismaClient } from '@flakemetry/db'
 import { getEffectiveProjectPolicy, listPolicyChanges } from '@flakemetry/queries'
 
-import { updateProjectPolicy, updateProjectRepository } from '@/lib/actions'
+import { updateProjectPolicy, updateProjectRepository } from '@/lib/actions/policy'
 import { requireUser } from '@/lib/session'
 import { requireProjectAccess } from '@/lib/tenant'
 

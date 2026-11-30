@@ -1,5 +1,30 @@
 # @flakemetry/core
 
+## 0.3.0
+
+### Minor Changes
+
+- ecf9da1: A run where most of the suite failed no longer counts as evidence that each test is flaky. Failures from a run with at least 5 failing tests that are at least half of what it executed are left out of the score, and the test carries a `MASS_FAILURES_SET_ASIDE` reason saying how many.
+- e537939: Node 22.15 or later is now required, and each package declares it in `engines`. `@flakemetry/sdk` moves to OpenTelemetry 3, which needs that Node and `@opentelemetry/api` 1.10; the reporters are tested on Node 22.15 exactly.
+- 5644555: A partial outage no longer counts as evidence that each test is flaky. A failure is left out of the score when at least 5 tests, and at least a tenth of the run, failed with the same error, the test did not pass on a retry in that run, and the same test passed on that commit in another run. The test carries a `SHARED_FAILURES_SET_ASIDE` reason saying how many. A bug that fails on every run of its commit keeps counting. The model version moves to `0.5.0`, and existing scores change the next time a test runs.
+- a8c2e78: Add `extractTestCaseId`, which reads a test-case id from a test title, so the same case can be recognised across runners that name it differently. By default it accepts `TC`, letters and digits separated by `-` or `_`, and returns the id as `TC-AUTH-001`. Pass a pattern for another shape.
+
+### Patch Changes
+
+- 52c2efa: Test health no longer calls a project free of flakes because nothing reached the quarantine bar. `health.metrics` adds `passedOnRetry`, the tests that failed and then passed on a retry, per week and in total, and `highestScore`. Scores, health events and trend rows are now dated from a test's newest execution rather than the time of processing, so replaying or importing old results gives real history. The model version moves to `0.4.0`, and existing scores change the next time a test runs.
+- 6d1a75e: Reason codes now describe what happened. `PASS_ON_RERUN` needs a retry inside one run, a test that has only ever been skipped scores 0 with `NEVER_EXECUTED`, and `RECENT_INSTABILITY` needs at least one failure. A row with status `flaky`, which is how Vitest, Jest and pytest report a passing retry, now counts as evidence instead of being ignored.
+- Updated dependencies [cd650e8]
+- Updated dependencies [a39cda2]
+- Updated dependencies [52c2efa]
+- Updated dependencies [be44ef1]
+- Updated dependencies [29227ef]
+- Updated dependencies [2621169]
+- Updated dependencies [e537939]
+- Updated dependencies [3b96511]
+- Updated dependencies [d067b41]
+- Updated dependencies [8266a7b]
+  - @flakemetry/contracts@0.5.0
+
 ## 0.2.0
 
 ### Minor Changes
