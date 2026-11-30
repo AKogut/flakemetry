@@ -18,7 +18,7 @@ Flakemetry records every test execution as an OpenTelemetry span, keeps its hist
 
 [![Flakemetry on the real history of public test suites](docs/demo.gif)](https://akogut.github.io/flakemetry/demo/)
 
-<div align="center"><sub><a href="https://akogut.github.io/flakemetry/demo/"><b>Open the live demo</b></a> · <a href="https://akogut.github.io/flakemetry/flakemetry-demo.mp4">one-minute walkthrough</a> · <a href="examples/public-demo/README.md">how the demo is built</a></sub></div>
+<div align="center"><sub>Recorded from the live demo on 4 November 2026 · <a href="https://akogut.github.io/flakemetry/demo/"><b>open it as it is today</b></a> · <a href="https://akogut.github.io/flakemetry/flakemetry-demo.mp4">one-minute walkthrough</a> · <a href="examples/public-demo/README.md">how the demo is built</a></sub></div>
 
 ## What it found on real suites
 
@@ -30,7 +30,7 @@ The [live demo](https://akogut.github.io/flakemetry/demo/) runs on the real CI h
 
 ## What it does
 
-| | |
+| Capability | What you get |
 | --- | --- |
 | **History per test, not per report** | Runs arrive as OTLP. A test keeps its identity through file moves, renames and parameterisation, and each browser or platform is scored on its own. |
 | **Explainable flaky scoring** | A Beta-Binomial score with time decay and reason codes. A mass failure or a shared outage is set aside instead of counted against every test. |
@@ -56,6 +56,11 @@ The reasoning behind these decisions is on the [engineering page](https://akogut
 ## Architecture
 
 ```mermaid
+---
+config:
+  flowchart:
+    wrappingWidth: 480
+---
 flowchart TD
   R["Reporter · OTLP · GitHub Action"] -- "OTLP-HTTP (JSON), idempotency key" --> API["Ingestion API (Fastify)<br/>validate + enqueue"]
   API -. "202, never blocks CI" .-> R
@@ -128,17 +133,13 @@ packages/
   storage/            object storage for artifacts
   plugin-host/        loads plugins and runs their hooks under a deadline
   sdk/                OpenTelemetry instrumentation and ingest client
-  reporter/           @flakemetry/playwright-reporter
-  vitest-reporter/    @flakemetry/vitest-reporter
-  jest-reporter/      @flakemetry/jest-reporter
+  reporter/  vitest-reporter/  jest-reporter/   Playwright, Vitest and Jest reporters
   pytest-flakemetry/  pytest plugin (Python)
   cli/                @flakemetry/cli
   build-config/  eslint-config/  tsconfig/   shared tooling
 deploy/               single-host compose, Helm chart, Terraform, backups, observability, runbook
 examples/             the public demo, a sample Playwright suite, reporter smoke tests, plugins
 ```
-
-Built with pnpm workspaces and Turborepo.
 
 ## Roadmap
 
@@ -159,7 +160,7 @@ The [documentation site](https://akogut.github.io/flakemetry/) is the guide: set
 
 ## Contributing
 
-Short-lived branches and squash-merged PRs. [CONTRIBUTING.md](CONTRIBUTING.md) has the rules, and issues labelled [`good first issue`](https://github.com/AKogut/flakemetry/labels/good%20first%20issue) are scoped to one package.
+A pnpm and Turborepo monorepo, short-lived branches and squash-merged PRs. [CONTRIBUTING.md](CONTRIBUTING.md) has the rules, and issues labelled [`good first issue`](https://github.com/AKogut/flakemetry/labels/good%20first%20issue) are scoped to one package.
 
 ## Licence
 
