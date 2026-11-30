@@ -57,6 +57,10 @@ const COLLECTORS = {
           })),
           meta,
           source,
+          globSync(join(directory, '**', 'flakemetry-results.json')).map((file) => ({
+            directory: relative(directory, dirname(file)),
+            batch: readJson(file),
+          })),
         ),
     },
   ],

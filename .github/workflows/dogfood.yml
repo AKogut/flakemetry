@@ -19,7 +19,7 @@ jobs:
   own-tests:
     name: run our own tests for the public demo
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     services:
       postgres:
         image: postgres:16-alpine
@@ -59,6 +59,26 @@ jobs:
       - name: Run every test, with per-test results
         run: pnpm turbo run test --force --continue --env-mode=loose -- --reporter=default --reporter=junit --outputFile.junit=junit.xml
 
+      - name: Load the demo dataset for the browser tests
+        if: ${{ !cancelled() }}
+        run: |
+          pnpm --filter @flakemetry/db exec prisma migrate deploy
+          pnpm demo
+
+      - name: Build the dashboard and the browser suite
+        if: ${{ !cancelled() }}
+        run: pnpm turbo run build --filter @flakemetry/web... --filter @flakemetry/web-e2e...
+
+      - name: Install Chromium
+        if: ${{ !cancelled() }}
+        run: pnpm --filter @flakemetry/web-e2e exec playwright install --with-deps chromium
+
+      - name: Run the browser tests through our own Playwright reporter
+        if: ${{ !cancelled() }}
+        env:
+          FLAKEMETRY_OUTPUT_FILE: ${{ github.workspace }}/apps/web-e2e/flakemetry-results.json
+        run: pnpm --filter @flakemetry/web-e2e e2e --retries=1
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -67,5 +87,16 @@ jobs:
             packages/*/junit.xml
             apps/*/junit.xml
             examples/*/junit.xml
+            apps/web-e2e/flakemetry-results.json
           if-no-files-found: warn
           retention-days: 90
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: own-browser-report
+          path: |
+            apps/web-e2e/playwright-report
+            apps/web-e2e/test-results
+          if-no-files-found: ignore
+          retention-days: 14

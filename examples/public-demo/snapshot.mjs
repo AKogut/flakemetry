@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import { getPrismaClient } from '@flakemetry/db'
 import * as cheerio from 'cheerio'
 
-import { renderOverview } from './lib/overview.mjs'
+import { browserTestsOf, renderOverview } from './lib/overview.mjs'
 import { pageFileFor, relativeLink } from './lib/site.mjs'
 
 const [provisionedFile, output] = process.argv.slice(2)
@@ -60,6 +60,7 @@ const snapshotProject = async (project) => {
   for (const page of ['runs', 'flaky', 'suite-health', 'health', 'cost', 'test-cases']) {
     enqueue(`${base}/${page}`)
   }
+  for (const test of await browserTestsOf(prisma, project)) enqueue(`${base}/tests/${test.id}`)
 
   const done = new Set()
   const tracesByTest = new Map()

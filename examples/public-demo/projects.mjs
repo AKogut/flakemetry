@@ -21,7 +21,8 @@ export const PROJECTS = [
     slug: 'flakemetry',
     name: 'Flakemetry itself',
     repo: 'AKogut/flakemetry',
-    summary: 'The test suite of this tool, against a real database.',
+    summary: 'The test suite of this tool against a real database, and its dashboard in a browser.',
+    browserSuite: 'apps/web-e2e/',
   },
 ]
 

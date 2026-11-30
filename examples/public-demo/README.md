@@ -9,7 +9,10 @@ change to how they run, because this job reads what they already upload.
 | [playwright-ecommerce-framework](https://github.com/AKogut/playwright-ecommerce-framework) | Playwright on three browsers | The batches its reporter writes |
 | [restful-booker-api-testing](https://github.com/AKogut/restful-booker-api-testing) | Vitest, hosted and local targets | JUnit reports |
 | [mobile-task-manager-automation](https://github.com/AKogut/mobile-task-manager-automation) | Appium, XCUITest, Espresso | Allure results, `xcresulttool` summaries, JUnit reports |
-| [flakemetry](https://github.com/AKogut/flakemetry) | Vitest | JUnit reports from the daily [`dogfood.yml`](../../.github/workflows/dogfood.yml) |
+| [flakemetry](https://github.com/AKogut/flakemetry) | Vitest, and Playwright for the dashboard | From the daily [`dogfood.yml`](../../.github/workflows/dogfood.yml): JUnit reports, and the batch its own reporter writes for the browser tests, steps included |
+
+The Flakemetry project's browser tests are the only ones in it with steps, so the overview lists the
+slowest of them, and each of those pages links to its traces.
 
 ## How it is built
 
