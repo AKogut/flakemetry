@@ -52,7 +52,7 @@ const noTests = page.getByText('no tests ran').first()
 await noTests.evaluate((cell) => cell.scrollIntoView({ block: 'center' }))
 await frame()
 
-await open('playwright/flaky.html')
+await open('playwright/suite-health.html')
 await page.goto(await firstHref('a[href*="tests/"]'))
 const trace = await page
   .locator('a[href]')
