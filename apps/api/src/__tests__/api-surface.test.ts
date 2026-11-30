@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
+import { readdirSync, readFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { REST_ENDPOINTS, TRPC_PROCEDURES } from '@flakemetry/contracts'
@@ -24,10 +24,10 @@ afterAll(async () => {
 // split across lines. Read the declarations instead: that is where a new route is
 // actually added, and it cannot nest away from us.
 const declaredPaths = (): string[] => {
-  const source = readFileSync(
-    resolve(dirname(fileURLToPath(import.meta.url)), '..', 'app.ts'),
-    'utf8',
-  )
+  const src = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+  const source = ['app.ts', ...readdirSync(join(src, 'routes')).map((file) => join('routes', file))]
+    .map((file) => readFileSync(join(src, file), 'utf8'))
+    .join('\n')
   const inApp = [...source.matchAll(/\bapp\.(?:get|post|put|patch|delete)\(\s*'([^']+)'/g)].map(
     (match) => match[1]!,
   )
