@@ -137,8 +137,8 @@ packages/
   pytest-flakemetry/  pytest plugin (Python)
   cli/                @flakemetry/cli
   build-config/  eslint-config/  tsconfig/   shared tooling
-deploy/               single-host compose, Helm chart, Terraform, backups, observability, runbook
-examples/             the public demo, a sample Playwright suite, reporter smoke tests, plugins
+deploy/               compose, Helm chart, Terraform, backups, observability, runbook
+examples/             public demo, sample suite, reporter smoke tests, plugin examples
 ```
 
 ## Roadmap
