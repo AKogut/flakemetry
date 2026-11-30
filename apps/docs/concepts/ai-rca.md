@@ -15,8 +15,9 @@ reuse the cached analysis for their cluster. Root-cause without a per-failure bi
 
 AI RCA is off until a provider is configured. When on, the worker sends only new
 deduplicated signatures and **stops for the day once the token budget is spent**, so the
-cost is bounded and predictable. The provider is pluggable — hosted **Claude** or a local
-**Ollama** model — so you can keep failure data entirely on your own infrastructure.
+cost is bounded and predictable. The provider is pluggable — hosted **Claude**, a local
+**Ollama** model, or any server that speaks the **OpenAI** chat completions API, such as vLLM or
+LM Studio — so you can keep failure data entirely on your own infrastructure.
 
 ## What you get
 

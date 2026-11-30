@@ -143,11 +143,24 @@ without a provider gets you nothing — the worker has nothing to ask.
 
 | Variable | Effect |
 |---|---|
-| `FLAKEMETRY_AI_PROVIDER` | `anthropic` or `ollama`. Unset means RCA stays off however `ai.rca` is set |
-| `FLAKEMETRY_AI_API_KEY` | Provider credentials. `ANTHROPIC_API_KEY` is also read, so an existing environment works unchanged |
-| `FLAKEMETRY_AI_MODEL` | Model id; each provider has a sensible default |
-| `FLAKEMETRY_AI_ENDPOINT` | Base URL, for a self-hosted Ollama or a proxy |
+| `FLAKEMETRY_AI_PROVIDER` | `anthropic` (or `claude`), `ollama`, or `openai` for any server that speaks the OpenAI chat completions API: OpenAI itself, vLLM, LM Studio, llama.cpp's `llama-server` and the like. Unset means `anthropic` when a key is set, and no analysis otherwise |
+| `FLAKEMETRY_AI_API_KEY` | Provider credentials. For `anthropic`, `ANTHROPIC_API_KEY` is also read, so an existing environment works unchanged. For `openai` it is sent as a bearer token, and a local server that needs none can go without it. `ANTHROPIC_API_KEY` is never sent to an `openai` endpoint |
+| `FLAKEMETRY_AI_MODEL` | Model id. `anthropic` and `ollama` have a default. `openai` has none, because only the server knows what it serves, so analysis stays off until this is set |
+| `FLAKEMETRY_AI_ENDPOINT` | Base URL. For `ollama`, the Ollama server. For `openai`, the API root including `/v1`, such as `http://localhost:8000/v1` for vLLM or `http://localhost:1234/v1` for LM Studio. It defaults to `https://api.openai.com/v1` |
 | `FLAKEMETRY_AI_TIMEOUT_MS` | Per-request ceiling. RCA is best-effort — a slow provider must not hold up processing |
+
+A self-hosted model behind vLLM, for example:
+
+```bash
+FLAKEMETRY_AI_PROVIDER=openai
+FLAKEMETRY_AI_ENDPOINT=http://vllm:8000/v1
+FLAKEMETRY_AI_MODEL=Qwen/Qwen2.5-7B-Instruct
+```
+
+The `openai` provider sends a plain chat completion with `max_tokens`, the field these servers
+share. OpenAI's reasoning models accept only `max_completion_tokens`, so point it at a model
+that takes `max_tokens`. Token counts come from the response's `usage`; a server that reports
+none counts as spending nothing against the daily budget.
 
 Spend is bounded by `ai.dailyTokenBudget` per project, and only genuinely new error
 signatures reach the model at all; the rest are answered from the cluster's cached analysis.
