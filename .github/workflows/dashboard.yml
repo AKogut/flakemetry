@@ -76,7 +76,7 @@ jobs:
 
       - name: Run the browser tests against next start
         env:
-          REPEAT_EACH: ${{ inputs.repeat-each || '1' }}
+          REPEAT_EACH: ${{ inputs.repeat-each || '5' }}
         run: pnpm --filter @flakemetry/web-e2e e2e --repeat-each="$REPEAT_EACH"
 
       - name: Keep the report and the traces
