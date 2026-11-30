@@ -18,12 +18,11 @@ import {
   revokeInvitation,
 } from '@flakemetry/queries'
 import { revalidatePath } from 'next/cache'
-import { cookies } from 'next/headers'
+import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 
 import { requireUser } from '../session'
 import { requireProjectAccess } from '../tenant'
-import { NEW_INVITE_COOKIE } from '../token-cookie'
 
 const prisma = getPrismaClient()
 
@@ -38,7 +37,16 @@ const refuse = (refusal: MemberRefusal | null): void => {
   if (refusal) throw new Error(REFUSAL[refusal])
 }
 
-export const inviteMember = async (formData: FormData): Promise<void> => {
+const inviteUrl = async (token: string): Promise<string> => {
+  const host = (await headers()).get('host') ?? 'localhost:3000'
+  const protocol = host.startsWith('localhost') || host.startsWith('127.') ? 'http' : 'https'
+  return `${protocol}://${host}/invite/${token}`
+}
+
+export const inviteMember = async (
+  _previous: string | null,
+  formData: FormData,
+): Promise<string | null> => {
   const user = await requireUser()
   const projectId = String(formData.get('projectId') ?? '')
   const email = String(formData.get('email') ?? '')
@@ -66,19 +74,8 @@ export const inviteMember = async (formData: FormData): Promise<void> => {
     details: { role },
   })
 
-  // Same handling as a new ingest token: shown once, over a short-lived httpOnly cookie, so
-  // the link never lands in a URL that a proxy log or a browser history would keep.
-  const store = await cookies()
-  store.set(NEW_INVITE_COOKIE, raw, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'lax',
-    path: `/projects/${projectId}/settings/members`,
-    maxAge: 120,
-  })
-
   revalidatePath(`/projects/${projectId}/settings/members`)
-  redirect(`/projects/${projectId}/settings/members?invited=1`)
+  return inviteUrl(raw)
 }
 
 export const cancelInvitation = async (formData: FormData): Promise<void> => {
