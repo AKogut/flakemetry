@@ -50,6 +50,20 @@ git push origin pytest-flakemetry-v0.1.0
 The workflow refuses to publish when the tag and `pyproject.toml` disagree, runs the test
 suite on the tagged tree, builds, and checks the artifacts with `twine` before uploading.
 
+## Pinned tooling
+
+CI installs everything it runs from `requirements/test.txt` (tests, on every supported
+Python) and `requirements/release.txt` (tests, `build` and `twine`, on the release job's
+Python), each with a hash for every file, and builds without fetching a build backend
+(`python -m build --no-isolation`). `pyproject.toml` keeps the ranges users install with;
+the pins only decide what CI runs. To move them, edit the `.in` files if needed and run, from
+this directory:
+
+```bash
+uv pip compile --universal --python-version 3.9 --generate-hashes --no-header --no-annotate requirements/test.in -o requirements/test.txt
+uv pip compile --python-version 3.12 --generate-hashes --no-header --no-annotate requirements/release.in -o requirements/release.txt
+```
+
 ## Verifying
 
 ```bash
