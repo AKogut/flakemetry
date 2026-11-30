@@ -1,3 +1,9 @@
+import {
+  normalizePolicyOverrides,
+  projectPolicyEnvOverrides,
+  resolveProjectPolicy,
+  scoreBand,
+} from '@flakemetry/contracts'
 import { findSharedFailures, isMassFailureRun } from '@flakemetry/core'
 
 import { MOBILE_RUNNERS } from '../projects.mjs'
@@ -21,6 +27,20 @@ const PARTIAL_OUTAGE_DAY = new Date('2026-08-31T00:00:00Z')
 const dateRange = (first, last) => {
   const [from, to] = [day(first), day(last)]
   return from === to ? `${from}.` : `${from} to ${to}.`
+}
+
+export const DOCS_URL = 'https://akogut.github.io/flakemetry/'
+export const REPOSITORY_URL = 'https://github.com/AKogut/flakemetry'
+
+export const scoreCell = (score, threshold) =>
+  `<td class="numeric"><span class="score-badge" data-band="${scoreBand(score, threshold)}">${score.toFixed(2)}</span></td>`
+
+const flakyThresholdOf = async (prisma, project) => {
+  const stored = await prisma.projectPolicy.findUnique({ where: { projectId: project.projectId } })
+  return resolveProjectPolicy({
+    ui: normalizePolicyOverrides(stored),
+    env: projectPolicyEnvOverrides(process.env),
+  }).flakyThreshold.value
 }
 
 const statsOf = async (prisma, project) => {
@@ -50,6 +70,7 @@ const statsOf = async (prisma, project) => {
         },
       }),
     ])
+  const flakyThreshold = await flakyThresholdOf(prisma, project)
   return {
     runs,
     executions,
@@ -62,6 +83,7 @@ const statsOf = async (prisma, project) => {
     flaky,
     failing,
     scores,
+    flakyThreshold,
   }
 }
 
@@ -91,7 +113,7 @@ const topTests = (project, stats) => {
       const reasons = row.reasonCodes.map((reason) => reason.code).join(', ')
       const variant = row.identity.params?.variant
       return `<tr>
-        <td class="numeric">${row.score.toFixed(2)}</td>
+        ${scoreCell(row.score, stats.flakyThreshold)}
         <td><a href="${testHref(project, row.identity.fingerprint)}">${escapeHtml(row.identity.title)}</a>${variant ? ` <span class="pill">${escapeHtml(variant)}</span>` : ''}</td>
         <td class="muted mono" style="font-size:0.75rem">${escapeHtml(reasons)}</td>
       </tr>`
@@ -313,7 +335,13 @@ export const renderOverview = async (prisma, projects) => {
 </head>
 <body>
 <div class="overview">
-  <div class="brand">flake<span>metry</span></div>
+  <header class="overview-header">
+    <a class="brand" href="${DOCS_URL}">flake<span>metry</span></a>
+    <nav class="overview-links">
+      <a href="${DOCS_URL}">Docs</a>
+      <a href="${REPOSITORY_URL}">GitHub</a>
+    </nav>
+  </header>
   <h1 class="page-title" style="margin-top:1.5rem">Real test suites, real history</h1>
   <p class="page-subtitle">
     Everything here comes from the CI of public repositories and is rebuilt every night.
@@ -381,7 +409,7 @@ export const renderOverview = async (prisma, projects) => {
   <p>
     <a href="https://akogut.github.io/flakemetry/guide/integrate.html">Run it on your own suite</a> ·
     <a href="https://github.com/AKogut/flakemetry/tree/main/examples/public-demo">How this page is built</a> ·
-    <a href="https://github.com/AKogut/flakemetry">Flakemetry on GitHub</a>
+    <a href="${REPOSITORY_URL}">Flakemetry on GitHub</a>
   </p>
 </div>
 </body>

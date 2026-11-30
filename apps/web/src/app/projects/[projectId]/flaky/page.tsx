@@ -123,7 +123,7 @@ export default async function FlakyBoardPage({
                 <tr key={item.testIdentityId}>
                   <td>
                     <span style={{ display: 'inline-flex', gap: '0.4rem', alignItems: 'center' }}>
-                      <ScoreBadge score={item.score} />
+                      <ScoreBadge score={item.score} threshold={bar} />
                       <TrendArrow trend={item.trend} />
                     </span>
                   </td>
