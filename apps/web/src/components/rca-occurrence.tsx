@@ -25,15 +25,24 @@ export const occurrenceHref = (projectId: string, writtenFor: RcaOccurrence): st
     : null
 
 export const RcaOccurrenceNote = ({ writtenFor, shown, projectId }: RcaOccurrenceContext) => {
+  const lead = `Written for ${orderOf(writtenFor.startedAt, shown.startedAt)} failure with the same error, on `
   const when = formatWhen(writtenFor.startedAt)
+  const rest =
+    writtenFor.testIdentityId === shown.testIdentityId
+      ? '.'
+      : `, in another test: ${writtenFor.testTitle}.`
   const href = occurrenceHref(projectId, writtenFor)
   return (
     <p className="muted rca-occurrence" style={{ fontSize: '0.85rem', marginBottom: '0.75rem' }}>
-      Written for {orderOf(writtenFor.startedAt, shown.startedAt)} failure with the same error, on{' '}
-      {href ? <a href={href}>{when}</a> : when}
-      {writtenFor.testIdentityId === shown.testIdentityId
-        ? '.'
-        : `, in another test: ${writtenFor.testTitle}.`}
+      {href ? (
+        <>
+          {lead}
+          <a href={href}>{when}</a>
+          {rest}
+        </>
+      ) : (
+        `${lead}${when}${rest}`
+      )}
     </p>
   )
 }

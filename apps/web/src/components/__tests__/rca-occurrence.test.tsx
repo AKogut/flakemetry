@@ -25,25 +25,21 @@ const note = (occurrence: RcaOccurrence, shownFailure = shown): string =>
     <RcaOccurrenceNote writtenFor={occurrence} shown={shownFailure} projectId={PROJECT} />,
   )
 
-const text = (markup: string): string => markup.replace(/<[^>]+>/g, '')
+const link = (testIdentityId: string): string =>
+  `<a href="/projects/${PROJECT}/tests/${testIdentityId}?execution=${FIRST}">Nov 3, 14:30</a>`
 
 describe('RcaOccurrenceNote', () => {
   it('says the analysis was written for an earlier failure, with its date and a link', () => {
-    const markup = note(writtenFor())
-
-    expect(text(markup)).toBe(
-      'Written for an earlier failure with the same error, on Nov 3, 14:30.',
-    )
-    expect(markup).toContain(
-      `<a href="/projects/${PROJECT}/tests/${TEST}?execution=${FIRST}">Nov 3, 14:30</a>`,
+    expect(note(writtenFor())).toContain(
+      `>Written for an earlier failure with the same error, on ${link(TEST)}.</p>`,
     )
   })
 
   it('gives the date without a link when that failure cannot be opened', () => {
     const markup = note(writtenFor({ reachable: false }))
 
-    expect(text(markup)).toBe(
-      'Written for an earlier failure with the same error, on Nov 3, 14:30.',
+    expect(markup).toContain(
+      '>Written for an earlier failure with the same error, on Nov 3, 14:30.</p>',
     )
     expect(markup).not.toContain('<a ')
     expect(occurrenceHref(PROJECT, writtenFor({ reachable: false }))).toBeNull()
@@ -52,15 +48,16 @@ describe('RcaOccurrenceNote', () => {
   it('names the test when the analysis was written for another one', () => {
     const markup = note(writtenFor({ testIdentityId: OTHER_TEST, testTitle: 'logs in' }))
 
-    expect(text(markup)).toBe(
-      'Written for an earlier failure with the same error, on Nov 3, 14:30, in another test: logs in.',
+    expect(markup).toContain(
+      `>Written for an earlier failure with the same error, on ${link(OTHER_TEST)}, in another test: logs in.</p>`,
     )
-    expect(markup).toContain(`href="/projects/${PROJECT}/tests/${OTHER_TEST}?execution=${FIRST}"`)
   })
 
   it('does not call a later failure an earlier one', () => {
     const markup = note(writtenFor(), { ...shown, startedAt: new Date('2026-11-01T08:00:00Z') })
 
-    expect(text(markup)).toBe('Written for a later failure with the same error, on Nov 3, 14:30.')
+    expect(markup).toContain(
+      `>Written for a later failure with the same error, on ${link(TEST)}.</p>`,
+    )
   })
 })
