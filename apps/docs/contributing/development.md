@@ -129,19 +129,32 @@ sessions: it writes a session for a seeded owner and a seeded member into the da
 hands the browser the cookie. The dashboard has no test-only way in, and the suite needs no
 GitHub OAuth app.
 
+A WebKit pass runs part of the suite again: signing in, the flaky board, a trace opened from
+its test, and saving the policy. It runs over plain http on localhost, the way
+`docker compose up` serves the dashboard, because WebKit treats a plain http localhost more
+strictly than Chromium does: it applied `upgrade-insecure-requests` there and loaded nothing
+(#521).
+
 ```bash
 export DATABASE_URL="postgresql://flakemetry:flakemetry@localhost:5432/flakemetry?schema=public"
 pnpm --filter @flakemetry/db exec prisma migrate deploy
 pnpm demo
 pnpm turbo run build --filter @flakemetry/web... --filter @flakemetry/web-e2e...
-pnpm --filter @flakemetry/web-e2e exec playwright install chromium
+pnpm --filter @flakemetry/web-e2e exec playwright install chromium webkit
 pnpm --filter @flakemetry/web-e2e e2e
 ```
 
 `pnpm demo` replaces everything in that database, so point `DATABASE_URL` at one you can lose.
 The suite starts the dashboard on port 3000, or uses one already running there. Set
 `E2E_BASE_URL` to test another address, and open the last report with
-`pnpm --filter @flakemetry/web-e2e e2e:report`.
+`pnpm --filter @flakemetry/web-e2e e2e:report`. On Linux, install the browsers with
+`--with-deps`.
+
+`E2E_BROWSERS=chromium` leaves WebKit out of the config, not only out of the run. The
+`dogfood` workflow sets it: with more than one project in the config, the Flakemetry reporter
+gives every test the project name as a variant, which is part of a test's identity, so the
+public demo's browser tests would all start a new history. `--project chromium` is not
+enough, because the reporter counts the projects in the config, not the ones that run.
 
 - Tests assert what the demo dataset guarantees: which test is quarantined, which one has an
   analysis, the order of the flaky board. They do not assert counts that change when the seed
@@ -149,6 +162,9 @@ The suite starts the dashboard on port 3000, or uses one already running there. 
 - Every page is checked with axe, and a serious or critical violation fails it. One that
   cannot be fixed yet goes in `KNOWN_VIOLATIONS` in `apps/web-e2e/support/accessibility.ts`,
   with its reason. An entry that stops happening fails as well, so the list cannot go stale.
+- A request to the dashboard that gets no answer at all, such as a stylesheet the browser
+  could not fetch, fails the test that made it, in every browser. A cancelled request does
+  not, and neither does a script a test without JavaScript never runs.
 - A known defect is covered by a test marked `test.fail` with a link to its issue. When the
   defect is fixed, the test passes, Playwright reports that as a failure, and the mark comes
   off.

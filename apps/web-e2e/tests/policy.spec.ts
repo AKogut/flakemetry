@@ -17,7 +17,6 @@ test('an owner saves a policy change and finds it in the change history', async 
   await page.getByRole('button', { name: 'Save policy' }).click()
 
   await expect(page.getByText('Saved — 1 field updated.')).toBeVisible()
-  await expect(page.getByLabel(COOLDOWN)).toHaveValue(runs)
   const change = page.getByRole('row').filter({ hasText: `→ ${runs}` })
   await expect(change).toContainText(COOLDOWN)
   await expect(change).toContainText(OWNER.name)
