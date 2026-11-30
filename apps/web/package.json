@@ -1,6 +1,6 @@
 {
   "name": "@flakemetry/web",
-  "version": "0.0.5",
+  "version": "0.0.6",
   "private": true,
   "description": "Next.js dashboard",
   "type": "module",
@@ -14,13 +14,15 @@
     "test": "vitest run"
   },
   "devDependencies": {
+    "@flakemetry/build-config": "workspace:*",
     "@flakemetry/eslint-config": "workspace:*",
     "@flakemetry/tsconfig": "workspace:*",
     "@types/node": "^22.20.5",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "@vitest/coverage-v8": "^5.1.1",
     "typescript": "^6.0.3",
-    "vitest": "^5.0.5"
+    "vitest": "^5.1.1"
   },
   "dependencies": {
     "@auth/prisma-adapter": "^2.11.3",
@@ -30,7 +32,7 @@
     "@flakemetry/notify": "workspace:*",
     "@flakemetry/queries": "workspace:*",
     "@flakemetry/storage": "workspace:*",
-    "next": "^16.4.2",
+    "next": "^16.4.6",
     "next-auth": "5.0.0-beta.32",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

@@ -22,11 +22,13 @@ import { getParamBuckets } from '../params'
 import { listPluginSignals } from '../plugins'
 import { getEffectiveProjectPolicy, listPolicyChanges } from '../policy'
 import { setQuarantine } from '../quarantine'
-import { getRca } from '../rca'
+import { analysedExecutionIds, getExecutionRca, getRca } from '../rca'
 import { planHistoricalRestitch } from '../restitch'
+import { loadRunFailures } from '../run-failures'
 import { getRun, listRuns } from '../runs'
 import { computeIdentityScore } from '../scoring'
 import { getRunSummaryByCommit } from '../summary'
+import { getTestCaseMatrix, hasTestCaseComparison } from '../test-cases'
 import { getTest } from '../tests'
 import { getExecutionTrace } from '../trace'
 import { collectTrackerCandidates } from '../tracker'
@@ -107,7 +109,8 @@ const seedTenant = async (label: string): Promise<Tenant> => {
       fingerprint: `fp-${slug}`,
       filePath: 'e2e/login.spec.ts',
       suite: 'auth',
-      title: 'logs in',
+      title: 'TC-AUTH-001 logs in',
+      params: { variant: 'ios' },
       firstSeenAt: NOW,
       lastSeenAt: NOW,
     },
@@ -330,6 +333,8 @@ describe.skipIf(!hasDb)('tenant isolation', { timeout: 180_000 }, () => {
       ['getWorkspaceUsage', () => getWorkspaceUsage(prisma, [a.orgId], { env: {} })],
       ['getRunSummaryByCommit', () => getRunSummaryByCommit(prisma, a.projectId, COMMIT)],
       ['getPrGate', () => getPrGate(prisma, a.projectId, COMMIT, { baseBranch: 'main' })],
+      ['getTestCaseMatrix', () => getTestCaseMatrix(prisma, a.projectId)],
+      ['hasTestCaseComparison', () => hasTestCaseComparison(prisma, a.projectId)],
     ]
 
     it.each(listReads)('%s', async (_name, call) => {
@@ -343,6 +348,15 @@ describe.skipIf(!hasDb)('tenant isolation', { timeout: 180_000 }, () => {
       ['getTest', () => getTest(prisma, a.projectId, b.identityId, 50)],
       ['getExecutionTrace', () => getExecutionTrace(prisma, a.projectId, b.executionId)],
       ['getRca', () => getRca(prisma, a.projectId, b.executionId)],
+      ['getExecutionRca', () => getExecutionRca(prisma, a.projectId, b.executionId, 50)],
+      [
+        'analysedExecutionIds',
+        async () => [
+          ...(await analysedExecutionIds(prisma, a.projectId, [
+            { id: b.executionId, errorSignatureId: b.signatureId, rcaReport: null },
+          ])),
+        ],
+      ],
       ['getExecutionCluster', () => getExecutionCluster(prisma, a.projectId, b.executionId)],
       ['getClusterImpact', () => getClusterImpact(prisma, a.projectId, b.executionId)],
       ['getParamBuckets', () => getParamBuckets(prisma, a.projectId, b.identityId)],
@@ -356,6 +370,41 @@ describe.skipIf(!hasDb)('tenant isolation', { timeout: 180_000 }, () => {
       // Nothing of the other tenant may come back, and the call must not throw its way
       // into a 500 either — an id from another project is a miss, not an error.
       expect(mentionsOther(result)).toEqual([])
+    })
+
+    it('an analysis is found by signature only inside the same project', async () => {
+      const c = await seedTenant('c')
+      const stray = await prisma.testExecution.create({
+        data: {
+          orgId: c.orgId,
+          projectId: c.projectId,
+          runId: c.runId,
+          testIdentityId: c.identityId,
+          errorSignatureId: b.signatureId,
+          ordinal: 1,
+          status: 'fail',
+          attempt: 1,
+          durationMs: 100,
+          startedAt: NOW,
+          errorMessage: 'Timeout 30000ms exceeded',
+        },
+      })
+
+      const history = (await getTest(prisma, c.projectId, c.identityId, 50))?.history ?? []
+
+      expect(await getRca(prisma, c.projectId, stray.id)).toBeNull()
+      expect(await getExecutionRca(prisma, c.projectId, stray.id, 50)).toBeNull()
+      expect(history.find((point) => point.executionId === stray.id)?.hasRca).toBe(false)
+      expect((await getExecutionTrace(prisma, c.projectId, stray.id))?.hasRca).toBe(false)
+      expect((await getExecutionRca(prisma, c.projectId, c.executionId, 50))?.report.id).toBe(
+        c.reportId,
+      )
+    })
+
+    it('loadRunFailures finds nothing for a run from another project', async () => {
+      const failures = await loadRunFailures(prisma, a.projectId, [b.runId])
+
+      expect(failures.size).toBe(0)
     })
   })
 
@@ -392,6 +441,28 @@ describe.skipIf(!hasDb)('tenant isolation', { timeout: 180_000 }, () => {
     })
   })
 
+  it('a variant in another project does not make a test case comparable here', async () => {
+    await prisma.testIdentity.create({
+      data: {
+        orgId: b.orgId,
+        projectId: b.projectId,
+        fingerprint: `fp-android-${b.projectId}`,
+        filePath: 'e2e/login.spec.ts',
+        suite: 'auth',
+        title: 'TC_AUTH_001_logsIn',
+        params: { variant: 'android' },
+        firstSeenAt: NOW,
+        lastSeenAt: NOW,
+      },
+    })
+
+    expect(await hasTestCaseComparison(prisma, b.projectId)).toBe(true)
+    expect(await hasTestCaseComparison(prisma, a.projectId)).toBe(false)
+    expect((await getTestCaseMatrix(prisma, a.projectId)).variants).toEqual([
+      { variant: 'ios', passed: 0, failed: 1, flaky: 0, cases: 1 },
+    ])
+  })
+
   it('each tenant still sees its own data', async () => {
     // Without this the file passes if every query returns nothing, which is the failure
     // mode a leak test is most likely to have.
@@ -402,8 +473,11 @@ describe.skipIf(!hasDb)('tenant isolation', { timeout: 180_000 }, () => {
     })
     const run = await getRun(prisma, a.projectId, a.runId)
     const trace = await getExecutionTrace(prisma, a.projectId, a.executionId)
+    const testCases = await getTestCaseMatrix(prisma, a.projectId)
 
     expect(JSON.stringify(board)).toContain(a.identityId)
+    expect(JSON.stringify(testCases)).toContain(a.identityId)
+    expect(testCases.coverage).toEqual({ runs: 1, olderRunsLeftOut: false })
     expect(run).not.toBeNull()
     expect(trace).not.toBeNull()
   })

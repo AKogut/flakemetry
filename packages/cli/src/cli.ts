@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { ConfigValidationError } from '@flakemetry/contracts'
 
+import { ConfigFileError } from './config-loader'
 import { buildProgram } from './index'
 
 /**
@@ -9,7 +10,7 @@ import { buildProgram } from './index'
  * buries the one part that is actually useful — the list of what is wrong with the file.
  */
 const report = (error: unknown): never => {
-  if (error instanceof ConfigValidationError) {
+  if (error instanceof ConfigValidationError || error instanceof ConfigFileError) {
     process.stderr.write(`flakemetry: ${error.message}\n`)
     process.exit(1)
   }

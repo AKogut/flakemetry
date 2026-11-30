@@ -35,6 +35,22 @@ describe('isEmailAddress', () => {
     expect(isEmailAddress('https://hooks.slack.com/x')).toBe(false)
     expect(isEmailAddress('')).toBe(false)
   })
+
+  it('needs a dot inside the domain, not at either end of it', () => {
+    expect(isEmailAddress('a@b.c')).toBe(true)
+    expect(isEmailAddress('a@.b.c')).toBe(true)
+    expect(isEmailAddress('a@b..c')).toBe(true)
+    expect(isEmailAddress('a@.bc')).toBe(false)
+    expect(isEmailAddress('a@bc.')).toBe(false)
+    expect(isEmailAddress('a@b.c@d.e')).toBe(false)
+    expect(isEmailAddress('a b@c.d')).toBe(false)
+  })
+
+  it('answers in linear time on input built to backtrack', () => {
+    const started = performance.now()
+    expect(isEmailAddress(`!@!.${'!.'.repeat(100_000)} `)).toBe(false)
+    expect(performance.now() - started).toBeLessThan(1_000)
+  })
 })
 
 describe('parseSmtpConfig', () => {

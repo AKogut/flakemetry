@@ -172,6 +172,16 @@ export const effectivePolicyValues = (policy: EffectiveProjectPolicy): ScoringPo
   aiRcaEnabled: policy.aiRcaEnabled.value,
 })
 
+export type ScoreBand = 'below' | 'approaching' | 'reached'
+
+export const APPROACHING_SHARE_OF_THRESHOLD = 0.5
+
+export const scoreBand = (score: number, flakyThreshold: number): ScoreBand => {
+  if (score >= flakyThreshold) return 'reached'
+  if (score >= flakyThreshold * APPROACHING_SHARE_OF_THRESHOLD) return 'approaching'
+  return 'below'
+}
+
 type NumericPolicyField = {
   [K in keyof ProjectPolicyValues]: ProjectPolicyValues[K] extends number ? K : never
 }[keyof ProjectPolicyValues]

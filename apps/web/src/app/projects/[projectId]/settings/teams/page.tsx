@@ -7,7 +7,7 @@ import {
   deleteWorkspaceTeam,
   removeWorkspaceTeamMember,
   updateWorkspaceTeam,
-} from '@/lib/actions'
+} from '@/lib/actions/teams'
 import { requireUser } from '@/lib/session'
 import { requireProjectAccess } from '@/lib/tenant'
 

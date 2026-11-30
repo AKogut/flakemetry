@@ -1,13 +1,17 @@
 import { execFileSync } from 'node:child_process'
 import { globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join, relative } from 'node:path'
 
 import {
   allureBatch,
   junitBatch,
   noTestsBatch,
+  ownTestsBatch,
   reporterBatch,
+  restfulReporterBatch,
+  withJobConclusion,
+  withoutTargetIndependentTests,
   xcresultBatch,
 } from './lib/batches.mjs'
 import { knownSources, writeBatch } from './lib/history.mjs'
@@ -40,6 +44,26 @@ const downloadArtifact = (artifact) => {
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'))
 
 const COLLECTORS = {
+  flakemetry: [
+    {
+      match: /^own-test-results$/,
+      source: (artifact) => `r${artifact.workflow_run.id}`,
+      variant: () => undefined,
+      build: (directory, meta, _variant, source) =>
+        ownTestsBatch(
+          globSync(join(directory, '**', 'junit.xml')).map((file) => ({
+            directory: relative(directory, dirname(file)),
+            xml: readFileSync(file, 'utf8'),
+          })),
+          meta,
+          source,
+          globSync(join(directory, '**', 'flakemetry-results.json')).map((file) => ({
+            directory: relative(directory, dirname(file)),
+            batch: readJson(file),
+          })),
+        ),
+    },
+  ],
   playwright: [
     {
       match: /^flakemetry-\w+-(chromium|firefox|webkit)$/,
@@ -66,8 +90,14 @@ const COLLECTORS = {
       source: (artifact, match) => `r${artifact.workflow_run.id}-${match[1]}`,
       variant: (match) => match[1],
       build: (directory, meta, variant, source) => {
+        const recorded = globSync(join(directory, '**', 'flakemetry-run.json'))[0]
+        if (recorded) return restfulReporterBatch(readJson(recorded), meta, variant, source)
         const file = globSync(join(directory, '**', '*.xml'))[0]
-        return file ? junitBatch(readFileSync(file, 'utf8'), meta, variant, source) : null
+        return file
+          ? withoutTargetIndependentTests(
+              junitBatch(readFileSync(file, 'utf8'), meta, variant, source),
+            )
+          : null
       },
     },
   ],
@@ -133,7 +163,15 @@ let failed = 0
 
 const collectArtifacts = (project, known) => {
   const collectors = COLLECTORS[project.slug]
+  const rule = NO_TEST_RUNS[project.slug]
   const runs = new Map()
+  const jobs = new Map()
+  const jobsOf = (runId) => {
+    if (!jobs.has(runId)) {
+      jobs.set(runId, api(`repos/${project.repo}/actions/runs/${runId}/jobs?per_page=50`).jobs)
+    }
+    return jobs.get(runId)
+  }
   for (let page = 1; page <= MAX_ARTIFACT_PAGES; page += 1) {
     const { artifacts } = api(`repos/${project.repo}/actions/artifacts?per_page=100&page=${page}`)
     for (const artifact of artifacts) {
@@ -150,9 +188,13 @@ const collectArtifacts = (project, known) => {
           if (!runs.has(runId)) runs.set(runId, api(`repos/${project.repo}/actions/runs/${runId}`))
           directory = downloadArtifact(artifact)
           const meta = metaFrom(project.slug, runs.get(runId))
-          const batch = collector.build(directory, meta, collector.variant(match), source)
+          const variant = collector.variant(match)
+          const batch = collector.build(directory, meta, variant, source)
           if (batch) {
-            writeBatch(history, project.slug, batch, source)
+            const conclusion = rule
+              ? jobsOf(runId).find((job) => rule.variantOf(job) === variant)?.conclusion
+              : undefined
+            writeBatch(history, project.slug, withJobConclusion(batch, conclusion), source)
             collected += 1
           }
         } catch (error) {
@@ -175,17 +217,19 @@ const collectRunsWithoutTests = (project, known) => {
     `repos/${project.repo}/actions/workflows/${rule.workflow}/runs?branch=main&status=completed&per_page=${LOOKBACK_RUNS}`,
   )
   for (const run of runs) {
-    if (run.conclusion === 'cancelled') continue
     const { jobs } = api(`repos/${project.repo}/actions/runs/${run.id}/jobs?per_page=50`)
     for (const job of jobs) {
       const variant = rule.variantOf(job)
-      if (!variant || job.conclusion !== 'failure') continue
+      if (!variant || !['failure', 'cancelled'].includes(job.conclusion)) continue
       if (rule.alreadyHas(known, run.id, variant)) continue
       const source = `r${run.id}-${variant}`
       writeBatch(
         history,
         project.slug,
-        noTestsBatch(metaFrom(project.slug, run), variant, source),
+        withJobConclusion(
+          noTestsBatch(metaFrom(project.slug, run), variant, source),
+          job.conclusion,
+        ),
         source,
       )
       known.add(source)

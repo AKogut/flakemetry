@@ -30,6 +30,7 @@ export const runListItemSchema = z.object({
   variant: z.string().nullable(),
   startedAt: timestampSchema,
   durationMs: z.number().int().nonnegative().nullable(),
+  durationEstimated: z.boolean(),
   counts: runCountsSchema,
 })
 
@@ -62,8 +63,11 @@ export const testHistoryPointSchema = z.object({
   status: testStatusSchema,
   attempt: z.number().int().min(1),
   durationMs: z.number().int().nonnegative(),
+  durationKnown: z.boolean(),
   errorMessage: z.string().nullable(),
   hasRca: z.boolean(),
+  hasSpans: z.boolean(),
+  hasArtifacts: z.boolean(),
 })
 
 export const identityStitchSchema = z.object({
@@ -75,6 +79,7 @@ export const identityStitchSchema = z.object({
   toTitle: z.string(),
   confidence: z.number().min(0).max(1).nullable(),
   createdAt: timestampSchema,
+  runStartedAt: timestampSchema.nullable(),
 })
 
 export const testDetailSchema = z.object({
@@ -179,6 +184,7 @@ export const healthWeeklyPointSchema = z.object({
   weekStart: timestampSchema,
   introduced: z.number().int().nonnegative(),
   resolved: z.number().int().nonnegative(),
+  passedOnRetry: z.number().int().nonnegative(),
 })
 
 export const quarantineTrendPointSchema = z.object({
@@ -201,6 +207,8 @@ export const testHealthResultSchema = z.object({
     trend: z.array(quarantineTrendPointSchema),
   }),
   reliabilityTrend: z.array(reliabilityPointSchema),
+  passedOnRetry: z.number().int().nonnegative(),
+  highestScore: z.number().min(0).max(1).nullable(),
 })
 
 export type RunsListInput = z.infer<typeof runsListInputSchema>

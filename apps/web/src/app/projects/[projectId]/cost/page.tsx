@@ -2,6 +2,7 @@ import { getPrismaClient } from '@flakemetry/db'
 import { getEffectiveProjectPolicy, getFlakinessCost } from '@flakemetry/queries'
 
 import { MiniTrend } from '@/components/mini-trend'
+import { suiteName } from '@/lib/format'
 import { requireProjectViewer } from '@/lib/viewer'
 
 const prisma = getPrismaClient()
@@ -36,7 +37,8 @@ export default async function CostPage({
 }) {
   const { projectId } = await params
   const { days: daysParam } = await searchParams
-  await requireProjectViewer(projectId)
+  const { project, isMember } = await requireProjectViewer(projectId)
+  const canChangeRates = isMember && (project.role === 'owner' || project.role === 'admin')
 
   const days = WINDOWS.includes(Number(daysParam)) ? Number(daysParam) : 30
 
@@ -65,6 +67,7 @@ export default async function CostPage({
             <a
               key={window}
               className={`btn ${window === days ? 'btn-primary' : 'btn-secondary'}`}
+              aria-current={window === days ? 'page' : undefined}
               href={`${base}/cost?days=${window}`}
             >
               {window}d
@@ -95,7 +98,8 @@ export default async function CostPage({
               <div className="muted">CI time re-running</div>
               <div className="kpi-value">{hours(cost.totals.rerunMs)}</div>
               <div className="muted" style={{ fontSize: '0.8rem' }}>
-                {cost.totals.rerunCount} retries · {preciseMoney(cost.totals.ciSpend)}
+                {cost.totals.rerunCount} {cost.totals.rerunCount === 1 ? 'retry' : 'retries'} ·{' '}
+                {preciseMoney(cost.totals.ciSpend)}
               </div>
             </div>
             <div className="card kpi">
@@ -116,20 +120,25 @@ export default async function CostPage({
           </div>
 
           <div className="notice-box">
-            <strong>How this is worked out.</strong> The retry wall-clock is measured — an attempt
-            after the first only exists because an earlier one failed. Everything in money is that
-            measurement times rates you set:{' '}
+            <strong>How this is worked out.</strong> The retry wall-clock is measured, and counts
+            only attempts that followed a failed attempt of the same test. Everything in money is
+            that measurement times these rates:{' '}
             <span className="mono">{preciseMoney(rates.ciMinuteCost)}</span> per CI minute (
             {effective.ciMinuteCost.source}),{' '}
             <span className="mono">{preciseMoney(rates.developerHourCost)}</span> per developer hour
             ({effective.developerHourCost.source}), and{' '}
             <span className="mono">{rates.investigationMinutes} min</span> assumed per interruption
             ({effective.investigationMinutes.source}).{' '}
-            <a href={`${base}/settings/policy`} style={{ color: 'var(--accent)' }}>
-              Change them in policy
-            </a>
-            . Quarantine credits back only the interruption: a quarantined test still runs, so its
-            CI minutes are not saved.
+            {canChangeRates ? (
+              <>
+                <a href={`${base}/settings/policy`} style={{ color: 'var(--accent)' }}>
+                  Change them in policy
+                </a>
+                .{' '}
+              </>
+            ) : null}
+            Quarantine credits back only the interruption: a quarantined test still runs, so its CI
+            minutes are not saved.
           </div>
 
           {cost.trend.length > 1 ? (
@@ -144,7 +153,7 @@ export default async function CostPage({
 
           <div className="card">
             <h2 style={{ fontSize: '1rem', marginBottom: '0.75rem' }}>Where it went</h2>
-            <table>
+            <table className="table-stack">
               <thead>
                 <tr>
                   <th>Test</th>
@@ -158,15 +167,17 @@ export default async function CostPage({
               <tbody>
                 {cost.offenders.map((offender) => (
                   <tr key={offender.testIdentityId}>
-                    <td>
+                    <td className="stack-main">
                       <a href={`${base}/tests/${offender.testIdentityId}`}>{offender.title}</a>
                       {offender.quarantined ? <span className="muted"> 🔒</span> : null}
                     </td>
-                    <td className="muted">{offender.suite}</td>
-                    <td>{offender.rerunCount}</td>
-                    <td className="muted">{hours(offender.rerunMs)}</td>
-                    <td>{offender.flakyOccurrences}</td>
-                    <td>{preciseMoney(offender.spend)}</td>
+                    <td className="muted stack-main">{suiteName(offender.suite)}</td>
+                    <td data-label="Retries">{offender.rerunCount}</td>
+                    <td className="muted" data-label="CI time">
+                      {hours(offender.rerunMs)}
+                    </td>
+                    <td data-label="Interruptions">{offender.flakyOccurrences}</td>
+                    <td data-label="Cost">{preciseMoney(offender.spend)}</td>
                   </tr>
                 ))}
               </tbody>

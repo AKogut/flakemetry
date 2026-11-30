@@ -1,6 +1,6 @@
 {
   "name": "@flakemetry/plugin-host",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "private": true,
   "description": "Loads Flakemetry plugins and runs their hooks under a deadline",
   "type": "module",
@@ -37,6 +37,7 @@
     "@flakemetry/eslint-config": "workspace:*",
     "@flakemetry/tsconfig": "workspace:*",
     "@types/node": "^22.20.5",
-    "vitest": "^5.0.5"
+    "@vitest/coverage-v8": "^5.1.1",
+    "vitest": "^5.1.1"
   }
 }

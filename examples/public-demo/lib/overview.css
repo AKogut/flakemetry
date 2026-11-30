@@ -6,9 +6,26 @@
 .overview h2 {
   margin-top: 2.5rem;
 }
+.overview .overview-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.overview .overview-links {
+  display: flex;
+  gap: 1.25rem;
+  font-size: 0.9rem;
+}
+.overview .overview-links a {
+  color: var(--muted);
+}
+.overview .overview-links a:hover {
+  color: var(--text);
+}
 .overview .project-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
   gap: 1rem;
   margin-top: 1.25rem;
 }
@@ -42,6 +59,7 @@
   color: var(--warning, #a16207);
   font-weight: 600;
 }
-.overview .table-scroll {
+.overview .card {
+  min-width: 0;
   overflow-x: auto;
 }

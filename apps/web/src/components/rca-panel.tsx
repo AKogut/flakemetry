@@ -1,6 +1,8 @@
 import type { RcaGetResult } from '@flakemetry/contracts'
 
-import { submitRcaFeedback } from '@/lib/actions'
+import { submitRcaFeedback } from '@/lib/actions/rca'
+
+import { type RcaOccurrenceContext, RcaOccurrenceNote } from './rca-occurrence'
 
 const percent = (value: number): string => `${Math.round(value * 100)}%`
 
@@ -14,120 +16,104 @@ export interface RcaFeedbackState {
 
 export const RcaPanel = ({
   report,
-  errorMessage,
   feedback,
+  occurrence,
 }: {
-  report: RcaGetResult
-  errorMessage: string | null
+  report: NonNullable<RcaGetResult>
   feedback?: RcaFeedbackState | null
+  occurrence?: RcaOccurrenceContext | null
 }) => (
   <div className="card rca">
     <div className="row-between" style={{ marginBottom: '0.75rem' }}>
       <strong>Root cause analysis</strong>
-      {report ? (
-        <span className="muted" style={{ fontSize: '0.8rem' }}>
-          {report.llmModel} · {report.tokenCost.toLocaleString()} tokens
-        </span>
-      ) : null}
+      <span className="muted" style={{ fontSize: '0.8rem' }}>
+        {report.llmModel} · {report.tokenCost.toLocaleString()} tokens
+      </span>
     </div>
 
-    {errorMessage ? (
-      <div className="error-box mono">{errorMessage}</div>
-    ) : (
-      <p className="muted">This execution recorded no error message.</p>
-    )}
+    {occurrence ? <RcaOccurrenceNote {...occurrence} /> : null}
 
-    {report ? (
-      <>
-        <p style={{ marginBottom: '0.75rem' }}>{report.summary}</p>
+    <p style={{ marginBottom: '0.75rem' }}>{report.summary}</p>
 
-        <div className="rca-grid">
-          <div>
-            <div className="rca-label">Likely cause</div>
-            <div>{report.likelyCause}</div>
-          </div>
-          <div>
-            <div className="rca-label">Suggested action</div>
-            <div>{report.suggestedAction}</div>
-          </div>
-          <div>
-            <div className="rca-label">Confidence</div>
-            <div>
-              {percent(report.confidence)}
-              {report.similarPast.length > 0 ? (
-                <span className="muted" style={{ fontSize: '0.78rem' }}>
-                  {' '}
-                  · grounded in {report.similarPast.length} past{' '}
-                  {report.similarPast.length === 1 ? 'analysis' : 'analyses'}
-                </span>
-              ) : null}
-            </div>
-          </div>
+    <div className="rca-grid">
+      <div>
+        <div className="rca-label">Likely cause</div>
+        <div>{report.likelyCause}</div>
+      </div>
+      <div>
+        <div className="rca-label">Suggested action</div>
+        <div>{report.suggestedAction}</div>
+      </div>
+      <div>
+        <div className="rca-label">Confidence</div>
+        <div>
+          {percent(report.confidence)}
+          {report.similarPast.length > 0 ? (
+            <span className="muted" style={{ fontSize: '0.78rem' }}>
+              {' '}
+              · grounded in {report.similarPast.length} past{' '}
+              {report.similarPast.length === 1 ? 'analysis' : 'analyses'}
+            </span>
+          ) : null}
         </div>
+      </div>
+    </div>
 
-        {report.similarPast.length > 0 ? (
-          <div style={{ marginTop: '0.9rem' }}>
-            <div className="rca-label">Seen before — shown to the model</div>
-            <ul className="reasons">
-              {report.similarPast.map((similar) => (
-                <li key={similar.signatureId}>
-                  <span className="muted">{similar.summary}</span>
-                  {similar.resolution ? <span> → {similar.resolution}</span> : null}
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
+    {report.similarPast.length > 0 ? (
+      <div style={{ marginTop: '0.9rem' }}>
+        <div className="rca-label">Seen before — shown to the model</div>
+        <ul className="reasons">
+          {report.similarPast.map((similar) => (
+            <li key={similar.signatureId}>
+              <span className="muted">{similar.summary}</span>
+              {similar.resolution ? <span> → {similar.resolution}</span> : null}
+            </li>
+          ))}
+        </ul>
+      </div>
+    ) : null}
 
-        {feedback ? (
-          <form action={submitRcaFeedback} style={{ marginTop: '0.9rem' }}>
-            <input type="hidden" name="projectId" value={feedback.projectId} />
-            <input type="hidden" name="testId" value={feedback.testId} />
-            <input type="hidden" name="reportId" value={feedback.reportId} />
-            <div className="rca-label" style={{ marginBottom: '0.4rem' }}>
-              {feedback.verdict ? 'Your verdict' : 'Was this useful?'}
-            </div>
-            <textarea
-              className="input"
-              name="correction"
-              rows={2}
-              placeholder="What was the real cause? (optional — this is what builds the eval set)"
-              defaultValue={feedback.correction ?? ''}
-              style={{ width: '100%', marginBottom: '0.4rem' }}
-            />
-            <div style={{ display: 'flex', gap: '0.4rem' }}>
-              <button
-                className="btn"
-                type="submit"
-                name="verdict"
-                value="helpful"
-                aria-pressed={feedback.verdict === 'helpful'}
-              >
-                Helpful
-              </button>
-              <button
-                className="btn"
-                type="submit"
-                name="verdict"
-                value="unhelpful"
-                aria-pressed={feedback.verdict === 'unhelpful'}
-              >
-                Not helpful
-              </button>
-            </div>
-          </form>
-        ) : null}
+    {feedback ? (
+      <form action={submitRcaFeedback} style={{ marginTop: '0.9rem' }}>
+        <input type="hidden" name="projectId" value={feedback.projectId} />
+        <input type="hidden" name="testId" value={feedback.testId} />
+        <input type="hidden" name="reportId" value={feedback.reportId} />
+        <div className="rca-label" style={{ marginBottom: '0.4rem' }}>
+          {feedback.verdict ? 'Your verdict' : 'Was this useful?'}
+        </div>
+        <textarea
+          className="input"
+          name="correction"
+          rows={2}
+          placeholder="What was the real cause? (optional — this is what builds the eval set)"
+          defaultValue={feedback.correction ?? ''}
+          style={{ width: '100%', marginBottom: '0.4rem' }}
+        />
+        <div style={{ display: 'flex', gap: '0.4rem' }}>
+          <button
+            className="btn"
+            type="submit"
+            name="verdict"
+            value="helpful"
+            aria-pressed={feedback.verdict === 'helpful'}
+          >
+            Helpful
+          </button>
+          <button
+            className="btn"
+            type="submit"
+            name="verdict"
+            value="unhelpful"
+            aria-pressed={feedback.verdict === 'unhelpful'}
+          >
+            Not helpful
+          </button>
+        </div>
+      </form>
+    ) : null}
 
-        <p className="muted" style={{ fontSize: '0.78rem', marginTop: '0.9rem', marginBottom: 0 }}>
-          Generated by a language model. Treat it as a lead, not a verdict.
-        </p>
-      </>
-    ) : (
-      <p className="muted" style={{ marginBottom: 0 }}>
-        No analysis for this failure yet. AI root-cause analysis runs asynchronously and is
-        budget-gated; when it is enabled and has processed this failure, the explanation appears
-        here.
-      </p>
-    )}
+    <p className="muted" style={{ fontSize: '0.78rem', marginTop: '0.9rem', marginBottom: 0 }}>
+      Generated by a language model. Treat it as a lead, not a verdict.
+    </p>
   </div>
 )

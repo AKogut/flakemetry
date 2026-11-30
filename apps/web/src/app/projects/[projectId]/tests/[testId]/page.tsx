@@ -3,10 +3,11 @@ import { getPrismaClient } from '@flakemetry/db'
 import {
   findMergeCandidates,
   getClusterImpact,
+  getEffectiveProjectPolicy,
   getExecutionCluster,
+  getExecutionRca,
   getFlakeBisect,
   getParamBuckets,
-  getRca,
   getRcaFeedback,
   getTest,
   listPluginSignals,
@@ -14,16 +15,15 @@ import {
 } from '@flakemetry/queries'
 import { notFound } from 'next/navigation'
 
+import { FailurePanel } from '@/components/failure-panel'
 import { RcaPanel } from '@/components/rca-panel'
 import { ReasonCodes, ScoreBadge } from '@/components/score'
 import { Sparkline } from '@/components/sparkline'
-import {
-  mergeTestIdentity,
-  setTestQuarantine,
-  splitTestIdentity,
-  unmergeTestIdentity,
-  updateClusterKnownIssue,
-} from '@/lib/actions'
+import { mergeTestIdentity, splitTestIdentity, unmergeTestIdentity } from '@/lib/actions/identity'
+import { setTestQuarantine } from '@/lib/actions/quarantine'
+import { updateClusterKnownIssue } from '@/lib/actions/rca'
+import { formatExecutionDuration, formatPercent, formatWhen, testLocation } from '@/lib/format'
+import { describeRelatedFailures } from '@/lib/related-failures'
 import { requireProjectViewer } from '@/lib/viewer'
 
 const prisma = getPrismaClient()
@@ -36,15 +36,6 @@ const statusTone: Record<string, string> = {
   flaky: 'var(--flaky)',
   skip: 'var(--skip)',
 }
-
-const formatWhen = (date: Date): string =>
-  new Intl.DateTimeFormat('en', {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  }).format(date)
 
 export default async function TestDetailPage({
   params,
@@ -78,12 +69,25 @@ export default async function TestDetailPage({
   const mergeCandidates = canSplit ? await findMergeCandidates(prisma, projectId, testId) : []
   const paramBuckets = await getParamBuckets(prisma, projectId, testId)
   const pluginSignals = await listPluginSignals(prisma, projectId, testId)
+  const policy = await getEffectiveProjectPolicy(prisma, projectId)
+  const bar = policy.effective.flakyThreshold.value
 
   const timeline = [...test.history].reverse()
   const failures = timeline.filter((point) => point.status === 'fail')
   const selected =
     failures.find((point) => point.executionId === selectedExecutionId) ?? failures[0] ?? null
-  const rcaReport = selected ? await getRca(prisma, projectId, selected.executionId) : null
+  const rca = selected
+    ? await getExecutionRca(prisma, projectId, selected.executionId, HISTORY_LIMIT)
+    : null
+  const rcaReport = rca?.report ?? null
+  const rcaOccurrence =
+    rca?.writtenFor && selected
+      ? {
+          writtenFor: rca.writtenFor,
+          shown: { testIdentityId: testId, startedAt: selected.startedAt },
+          projectId,
+        }
+      : null
   const rcaFeedback =
     rcaReport && user && isMember
       ? await getRcaFeedback(prisma, rcaReport.id, user.id).then((existing) => ({
@@ -114,8 +118,7 @@ export default async function TestDetailPage({
             ) : null}
           </h1>
           <p className="page-subtitle" style={{ marginBottom: 0 }}>
-            <span className="mono">{test.suite}</span> ·{' '}
-            <span className="mono">{test.filePath}</span>
+            <span className="mono">{testLocation(test.suite, test.filePath)}</span>
             {owners.length > 0 ? (
               <>
                 {' · '}
@@ -143,7 +146,7 @@ export default async function TestDetailPage({
         </div>
         <div style={{ textAlign: 'right' }}>
           <div style={{ fontSize: '1.6rem' }}>
-            <ScoreBadge score={test.score} />
+            <ScoreBadge score={test.score} threshold={bar} />
           </div>
           {test.quarantined ? <span className="pill pill-quarantined">quarantined</span> : null}
           {test.quarantineOverride ? (
@@ -162,48 +165,72 @@ export default async function TestDetailPage({
         </div>
       </div>
 
+      <p className="muted" style={{ fontSize: '0.78rem', margin: '0.4rem 0 1rem' }}>
+        Times are UTC.
+      </p>
+
       {bisect.window ? (
         <div className="card" style={{ marginBottom: '1.25rem' }}>
           <div className="rca-label">Introduced by</div>
-          {bisect.verdict === 'identified' && bisect.suspects[0] ? (
-            <p style={{ margin: '0.4rem 0' }}>
-              Likely <span className="mono">{bisect.suspects[0].commitSha.slice(0, 10)}</span>
-            </p>
+          {bisect.verdict === 'no-code-change' ? (
+            <>
+              <p style={{ margin: '0.4rem 0' }}>
+                No commit. It passed and then failed on{' '}
+                <span className="mono">{bisect.window.firstBadRun.commitSha.slice(0, 10)}</span>, so
+                the code did not change between those runs.
+              </p>
+              <p className="muted" style={{ fontSize: '0.82rem', marginBottom: 0 }}>
+                It first failed on {formatWhen(bisect.window.firstBadRun.startedAt)}, after{' '}
+                {bisect.window.stableRunsBefore} green runs in a row. Look at what can differ
+                between runs of one commit: timing, test data, the environment or a dependency.
+              </p>
+            </>
           ) : (
-            <p style={{ margin: '0.4rem 0' }}>
-              {bisect.verdict === 'narrowed'
-                ? 'Narrowed to a handful of commits.'
-                : 'Could not narrow this down.'}
-            </p>
-          )}
-          <p className="muted" style={{ fontSize: '0.82rem' }}>
-            {bisect.reason}. Last green was{' '}
-            <span className="mono">
-              {bisect.window.lastGoodRun?.commitSha.slice(0, 10) ?? 'unknown'}
-            </span>
-            ; first failure on{' '}
-            <span className="mono">{bisect.window.firstBadRun.commitSha.slice(0, 10)}</span>.
-          </p>
-          {bisect.suspects.length > 1 ? (
-            <p className="muted" style={{ fontSize: '0.8rem' }}>
-              Suspects, newest first:{' '}
-              {bisect.suspects.map((suspect, index) => (
-                <span key={suspect.commitSha}>
-                  {index > 0 ? ', ' : ''}
-                  <span className="mono">{suspect.commitSha.slice(0, 10)}</span>
+            <>
+              {bisect.verdict === 'identified' && bisect.suspects[0] ? (
+                <p style={{ margin: '0.4rem 0' }}>
+                  If a commit caused this, it was{' '}
+                  <span className="mono">{bisect.suspects[0].commitSha.slice(0, 10)}</span>.
+                </p>
+              ) : (
+                <p style={{ margin: '0.4rem 0' }}>
+                  {bisect.verdict === 'narrowed'
+                    ? 'Narrowed to a handful of commits.'
+                    : 'Could not narrow this down.'}
+                </p>
+              )}
+              <p className="muted" style={{ fontSize: '0.82rem' }}>
+                {bisect.reason}. Last green was{' '}
+                <span className="mono">
+                  {bisect.window.lastGoodRun?.commitSha.slice(0, 10) ?? 'unknown'}
                 </span>
-              ))}
-            </p>
-          ) : null}
-          <p className="muted" style={{ fontSize: '0.78rem' }}>
-            Ranked by how close each commit ran to the failure. Flakemetry ingests test results, not
-            source control, so it cannot tell which commit touched this file.
-          </p>
+                ; first failure on{' '}
+                <span className="mono">{bisect.window.firstBadRun.commitSha.slice(0, 10)}</span>.
+              </p>
+              {bisect.suspects.length > 1 ? (
+                <p className="muted" style={{ fontSize: '0.8rem' }}>
+                  Suspects, newest first:{' '}
+                  {bisect.suspects.map((suspect, index) => (
+                    <span key={suspect.commitSha}>
+                      {index > 0 ? ', ' : ''}
+                      <span className="mono">{suspect.commitSha.slice(0, 10)}</span>
+                    </span>
+                  ))}
+                </p>
+              ) : null}
+              <p className="muted" style={{ fontSize: '0.78rem' }}>
+                Ranked by how close each commit ran to the failure. Flakemetry ingests test results,
+                not source control, so it cannot tell which commit touched this file.
+              </p>
+            </>
+          )}
         </div>
       ) : null}
 
       <div className="card" style={{ marginBottom: '1.25rem' }}>
-        <div className="rca-label">Last {timeline.length} executions</div>
+        <div className="rca-label">
+          {timeline.length === 1 ? 'Last execution' : `Last ${timeline.length} executions`}
+        </div>
         <Sparkline points={test.history} />
         <div className="muted" style={{ fontSize: '0.78rem', marginTop: '0.4rem' }}>
           oldest → newest
@@ -252,9 +279,12 @@ export default async function TestDetailPage({
           <div className="row-between" style={{ marginBottom: '0.6rem' }}>
             <div className="rca-label">Parameterized variants</div>
             <span className="muted" style={{ fontSize: '0.8rem' }}>
-              {paramBuckets.buckets.length} variants ·{' '}
-              {Math.round(paramBuckets.totals.passRate * 100)}% pass across{' '}
-              {paramBuckets.totals.total.toLocaleString()} executions
+              {paramBuckets.buckets.length} variants · {formatPercent(paramBuckets.totals.passRate)}{' '}
+              pass across {paramBuckets.totals.ran.toLocaleString()}{' '}
+              {paramBuckets.totals.ran === 1 ? 'execution' : 'executions'}
+              {paramBuckets.totals.skipped > 0
+                ? `, ${paramBuckets.totals.skipped.toLocaleString()} skipped`
+                : ''}
             </span>
           </div>
           <p className="muted" style={{ fontSize: '0.8rem', marginBottom: '0.6rem' }}>
@@ -288,7 +318,7 @@ export default async function TestDetailPage({
                     ) : null}
                   </td>
                   <td style={{ textAlign: 'right' }}>
-                    <ScoreBadge score={bucket.score} />
+                    <ScoreBadge score={bucket.score} threshold={bar} />
                   </td>
                   <td style={{ textAlign: 'right' }} className="muted">
                     {bucket.total}
@@ -415,7 +445,7 @@ export default async function TestDetailPage({
               <tbody>
                 {test.stitches.map((stitch, index) => (
                   <tr key={index}>
-                    <td className="muted">{formatWhen(stitch.createdAt)}</td>
+                    <td className="muted">{formatWhen(stitch.runStartedAt ?? stitch.createdAt)}</td>
                     <td>
                       <span className={stitch.level === 'L3' ? 'pill pill-candidate' : 'pill'}>
                         {stitch.level === 'L3'
@@ -502,7 +532,7 @@ export default async function TestDetailPage({
               <form action={mergeTestIdentity} className="row-between" style={{ gap: '0.6rem' }}>
                 <input type="hidden" name="projectId" value={projectId} />
                 <input type="hidden" name="testId" value={testId} />
-                <select name="sourceId" required style={{ flex: 1 }}>
+                <select name="sourceId" required aria-label="Test to fold in" style={{ flex: 1 }}>
                   <option value="">Choose the test to fold in…</option>
                   {mergeCandidates.map((candidate) => (
                     <option key={candidate.id} value={candidate.id}>
@@ -521,11 +551,13 @@ export default async function TestDetailPage({
 
       {selected ? (
         <div style={{ marginBottom: '1.25rem' }}>
-          <RcaPanel
-            report={rcaReport}
-            errorMessage={selected.errorMessage}
-            feedback={rcaFeedback}
-          />
+          <FailurePanel failure={selected} />
+        </div>
+      ) : null}
+
+      {rcaReport ? (
+        <div style={{ marginBottom: '1.25rem' }}>
+          <RcaPanel report={rcaReport} feedback={rcaFeedback} occurrence={rcaOccurrence} />
         </div>
       ) : null}
 
@@ -571,10 +603,7 @@ export default async function TestDetailPage({
             </span>
           </div>
           <p className="muted" style={{ marginBottom: '0.6rem' }}>
-            This failure clusters with {cluster.tests.length} other test
-            {cluster.tests.length === 1 ? '' : 's'} — likely one root cause, not{' '}
-            {cluster.tests.length === 1 ? 'an isolated' : 'many isolated'} bug
-            {cluster.tests.length === 1 ? '' : 's'}.
+            {describeRelatedFailures(cluster)}
           </p>
           <ul className="reasons">
             {cluster.tests.map((related) => (
@@ -584,7 +613,8 @@ export default async function TestDetailPage({
                 </a>
                 <span className="mono muted" style={{ fontSize: '0.8rem' }}>
                   {' '}
-                  · {related.suite} · {related.filePath}
+                  · {testLocation(related.suite, related.filePath)}
+                  {related.failedInSameRun ? ' · this run' : ''}
                 </span>
               </li>
             ))}
@@ -599,7 +629,7 @@ export default async function TestDetailPage({
         {timeline.length === 0 ? (
           <div className="empty">No executions recorded.</div>
         ) : (
-          <table>
+          <table className="table-stack">
             <thead>
               <tr>
                 <th>Status</th>
@@ -627,7 +657,7 @@ export default async function TestDetailPage({
                   <td className="muted">#{point.attempt}</td>
                   <td className="mono">{point.commitSha.slice(0, 7)}</td>
                   <td className="mono muted">{point.branch}</td>
-                  <td className="muted">{point.durationMs}ms</td>
+                  <td className="muted">{formatExecutionDuration(point)}</td>
                   <td className="muted">{formatWhen(point.startedAt)}</td>
                   <td style={{ textAlign: 'right' }}>
                     {point.status === 'fail' ? (
@@ -642,12 +672,14 @@ export default async function TestDetailPage({
                         {point.hasRca ? 'View RCA' : 'Inspect'}
                       </a>
                     ) : null}
-                    <a
-                      href={`${base}/executions/${point.executionId}`}
-                      style={{ color: 'var(--accent)', fontSize: '0.85rem' }}
-                    >
-                      Trace
-                    </a>
+                    {point.hasSpans || point.hasArtifacts ? (
+                      <a
+                        href={`${base}/executions/${point.executionId}`}
+                        style={{ color: 'var(--accent)', fontSize: '0.85rem' }}
+                      >
+                        {point.hasSpans ? 'Trace' : 'Artifacts'}
+                      </a>
+                    ) : null}
                   </td>
                 </tr>
               ))}

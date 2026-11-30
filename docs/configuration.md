@@ -1,38 +1,20 @@
 # Configuration
 
-Flakemetry is configured through `flakemetry.yml` at the repository root (config-as-code, reviewable in PRs), with two override layers on top.
+Flakemetry reads its configuration in two places, and which one applies depends on the setting.
 
-## Precedence
+- **On the server:** thresholds, quarantine, AI, cost, tracker and storage come from the project's **Policy** page and from environment variables on the web and worker services. An environment variable wins over the Policy page, which wins over the default.
+- **In the repository:** the CLI and the reporters read `flakemetry.yml` at the repository root.
 
-```
-flakemetry.yml  <  project settings (dashboard)  <  environment variables
-```
+## What `flakemetry.yml` changes
 
-Later layers win per key; nested objects merge deep, arrays replace.
+Two keys take effect from the file: `endpoint`, and `notifications.channels`, which the reporter syncs to the server on each run.
+
+The file's other keys still validate, so a file that worked before keeps working, but they are never sent to the server, and the CLI names them on stderr whenever it reads the file. That is deliberate: a repository file can be changed by anyone who can push, on any branch or in a fork's run, and that must not change scoring and quarantine for the whole project.
 
 ## flakemetry.yml
 
 ```yaml
-project: acme/web
 endpoint: https://ingest.flakemetry.example.com
-
-flaky:
-  threshold: 0.8
-  minSamples: 5
-
-quarantine:
-  enabled: false
-  cooldownRuns: 20
-
-ai:
-  rca: true
-  dailyTokenBudget: 200000
-
-ignore:
-  - '**/*.setup.ts'
-
-retention:
-  rawDays: 90
 
 notifications:
   channels:
@@ -47,17 +29,24 @@ notifications:
 
 | Key | Type | Default | Description |
 |---|---|---|---|
-| `project` | string | — | Project slug the results belong to |
 | `endpoint` | url | — | Ingestion endpoint |
-| `flaky.threshold` | number 0..1 | `0.8` | Flaky score above which a test becomes a quarantine candidate |
-| `flaky.minSamples` | int ≥ 1 | `5` | Minimum executions before a score is trusted |
-| `quarantine.enabled` | boolean | `false` | Allow automatic quarantining of flaky tests |
-| `quarantine.cooldownRuns` | int ≥ 1 | `20` | Clean runs required before automatic un-quarantine |
-| `ai.rca` | boolean | `true` | Enable AI root-cause analysis |
-| `ai.dailyTokenBudget` | int ≥ 0 | `200000` | Per-project daily LLM token cap, counted per UTC day; RCA pauses when it is spent, and `0` turns RCA off |
-| `ignore` | string[] | `[]` | Glob patterns of test files excluded from analysis |
-| `retention.rawDays` | int ≥ 1 | `90` | Days raw executions are kept; rollups live longer |
 | `notifications.channels` | array | `[]` | Notification channels declared in code. Each is `{ kind: slack \| discord \| email, target, events? }` — `target` is a webhook URL (Slack/Discord) or address (email); `events` filters by type (default: all). Synced to the project on each run and shown read-only in **Settings → Notifications** alongside dashboard-added channels. |
+
+### Keys with no effect
+
+These are accepted and validated, and nothing reads them. Each setting lives on the project's **Policy** page, or in an environment variable on the web and worker services.
+
+| Key | What the setting does | Set it instead |
+|---|---|---|
+| `project` | Project the results belong to | Nowhere: a run belongs to the project its ingest token was created for |
+| `flaky.threshold` | Flaky score above which a test becomes a quarantine candidate | **Flaky threshold**, or `FLAKEMETRY_FLAKY_THRESHOLD` |
+| `flaky.minSamples` | Minimum executions before a score is trusted | **Minimum samples**, or `FLAKEMETRY_FLAKY_MIN_SAMPLES` |
+| `quarantine.enabled` | Allow automatic quarantining of flaky tests | **Auto-quarantine**, or `FLAKEMETRY_QUARANTINE_ENABLED` |
+| `quarantine.cooldownRuns` | Clean runs required before automatic un-quarantine | **Quarantine cooldown (runs)**, or `FLAKEMETRY_QUARANTINE_COOLDOWN_RUNS` |
+| `ai.rca` | Enable AI root-cause analysis | **AI root-cause analysis**, or `FLAKEMETRY_AI_RCA` |
+| `ai.dailyTokenBudget` | Per-project daily LLM token cap, counted per UTC day; RCA pauses when it is spent, and `0` turns RCA off | **Daily LLM token budget**, or `FLAKEMETRY_AI_DAILY_TOKEN_BUDGET` |
+| `ignore` | Glob patterns of test files excluded from analysis | No equivalent. Every test that reports is analysed |
+| `retention.rawDays` | Days raw executions are kept; rollups live longer | **Execution retention (days)**, or `FLAKEMETRY_EXECUTION_RETENTION_DAYS` |
 
 Unknown keys are rejected with an error naming the offending path — typos fail fast instead of being silently ignored.
 
@@ -78,6 +67,7 @@ Unknown keys are rejected with an error naming the offending path — typos fail
 | `FLAKEMETRY_DEVELOPER_HOUR_COST` | `cost.developerHour` |
 | `FLAKEMETRY_INVESTIGATION_MINUTES` | `cost.investigationMinutes` |
 | `FLAKEMETRY_TRACKER_TOKEN` | Tracker credentials (no default — the feature is off without it) |
+| `FLAKEMETRY_TRACKER_GITLAB_URL` | Base URL of a self-managed GitLab (default `https://gitlab.com`) |
 | `FLAKEMETRY_TRACKER_ENABLED` | `tracker.enabled` |
 | `FLAKEMETRY_TRACKER_AFTER_DAYS` | `tracker.afterDays` |
 | `FLAKEMETRY_TRACKER_RECOVERY_DAYS` | `tracker.recoveryDays` |
@@ -141,11 +131,24 @@ without a provider gets you nothing — the worker has nothing to ask.
 
 | Variable | Effect |
 |---|---|
-| `FLAKEMETRY_AI_PROVIDER` | `anthropic` or `ollama`. Unset means RCA stays off however `ai.rca` is set |
-| `FLAKEMETRY_AI_API_KEY` | Provider credentials. `ANTHROPIC_API_KEY` is also read, so an existing environment works unchanged |
-| `FLAKEMETRY_AI_MODEL` | Model id; each provider has a sensible default |
-| `FLAKEMETRY_AI_ENDPOINT` | Base URL, for a self-hosted Ollama or a proxy |
+| `FLAKEMETRY_AI_PROVIDER` | `anthropic` (or `claude`), `ollama`, or `openai` for any server that speaks the OpenAI chat completions API: OpenAI itself, vLLM, LM Studio, llama.cpp's `llama-server` and the like. Unset means `anthropic` when a key is set, and no analysis otherwise |
+| `FLAKEMETRY_AI_API_KEY` | Provider credentials. For `anthropic`, `ANTHROPIC_API_KEY` is also read, so an existing environment works unchanged. For `openai` it is sent as a bearer token, and a local server that needs none can go without it. `ANTHROPIC_API_KEY` is never sent to an `openai` endpoint |
+| `FLAKEMETRY_AI_MODEL` | Model id. `anthropic` and `ollama` have a default. `openai` has none, because only the server knows what it serves, so analysis stays off until this is set |
+| `FLAKEMETRY_AI_ENDPOINT` | Base URL. For `ollama`, the Ollama server. For `openai`, the API root including `/v1`, such as `http://localhost:8000/v1` for vLLM or `http://localhost:1234/v1` for LM Studio. It defaults to `https://api.openai.com/v1` |
 | `FLAKEMETRY_AI_TIMEOUT_MS` | Per-request ceiling. RCA is best-effort — a slow provider must not hold up processing |
+
+A self-hosted model behind vLLM, for example:
+
+```bash
+FLAKEMETRY_AI_PROVIDER=openai
+FLAKEMETRY_AI_ENDPOINT=http://vllm:8000/v1
+FLAKEMETRY_AI_MODEL=Qwen/Qwen2.5-7B-Instruct
+```
+
+The `openai` provider sends a plain chat completion with `max_tokens`, the field these servers
+share. OpenAI's reasoning models accept only `max_completion_tokens`, so point it at a model
+that takes `max_tokens`. Token counts come from the response's `usage`; a server that reports
+none counts as spending nothing against the daily budget.
 
 Spend is bounded by `ai.dailyTokenBudget` per project, and only genuinely new error
 signatures reach the model at all; the rest are answered from the cluster's cached analysis.
@@ -207,6 +210,8 @@ Retention is resolved **per project**: a project can set its own execution/artif
 
 Recompute is idempotent: re-delivering a run recomputes the same day's aggregates rather than double-counting.
 
+Rates are worked out over the tests that ran, so a skipped test counts toward neither passing nor failing. Average durations leave out skipped tests and any run that recorded no duration at all, since every row of such a run reads 0 ms. A 0 ms row beside measured ones is real and stays in. **Most failing tests** rates each test on its first attempt per run, so a retried failure counts once. Hooks are left off the board, because a hook is only reported when it fails, and a test with fewer than three runs ranks below those with more.
+
 Each run also keeps its own pass, fail, skip and flaky counts, written when the worker processes it. The runs list reads those, so a run whose raw executions retention has pruned still shows what happened in it; its detail page no longer lists the executions.
 
 ### Plugins
@@ -225,4 +230,4 @@ npx @flakemetry/cli config
 npx @flakemetry/cli config --json
 ```
 
-Prints the config file in use (if any), whether a token is present (redacted), and the fully resolved configuration after all layers.
+Prints the config file in use (if any), whether a token is present (redacted), and the values in force, `endpoint` and `notifications`. Keys the file sets that take no effect are named on stderr, or listed under `withoutEffect` with `--json`. `flakemetry doctor` reports them as a warning, which does not change its exit code.

@@ -22,6 +22,7 @@ const PUBLIC_PAGES = [
   'suite-health/page.tsx',
   'health/page.tsx',
   'cost/page.tsx',
+  'test-cases/page.tsx',
   'tests/[testId]/page.tsx',
   'tests/[testId]/executions/[executionId]/page.tsx',
 ].map((page) => join(PROJECT, page))
@@ -44,9 +45,34 @@ describe('what a visitor can reach', () => {
   })
 
   it('never includes a server action', () => {
-    const actions = source(join(__dirname, '..', 'actions.ts'))
+    const actions = filesUnder(join(__dirname, '..', 'actions'))
+      .map(source)
+      .join('\n')
     expect(actions).not.toContain('requireProjectViewer')
     expect(actions).not.toContain('resolveProjectViewer')
+  })
+
+  it('offers to change the cost rates only to someone who can open the policy page', () => {
+    const cost = source(join(PROJECT, 'cost/page.tsx'))
+
+    expect(cost).toContain("isMember && (project.role === 'owner' || project.role === 'admin')")
+    expect(cost).toMatch(/canChangeRates \? \(\s*<>\s*<a href=\{`\$\{base\}\/settings\/policy`\}/)
+  })
+
+  it('shows the analysis block only where a report exists', () => {
+    const page = source(join(PROJECT, 'tests/[testId]/page.tsx'))
+    expect(page).toMatch(/\{rcaReport \? \(\s*<div[^>]*>\s*<RcaPanel report=\{rcaReport\}/)
+    expect(page).toMatch(/\{selected \? \(\s*<div[^>]*>\s*<FailurePanel failure=\{selected\} \/>/)
+  })
+
+  it('finds the analysis of the selected failure by its signature, against its own history', () => {
+    const page = source(join(PROJECT, 'tests/[testId]/page.tsx'))
+    expect(page).toMatch(
+      /getExecutionRca\(prisma, projectId, selected\.executionId, HISTORY_LIMIT\)/,
+    )
+    expect(page).toMatch(/getTest\(prisma, projectId, testId, HISTORY_LIMIT\)/)
+    expect(page).toMatch(/<RcaPanel report=\{rcaReport\}[^>]*occurrence=\{rcaOccurrence\}/)
+    expect(page).not.toMatch(/\bgetRca\(/)
   })
 
   it('renders no form on a read page outside the test page, where controls are guarded', () => {

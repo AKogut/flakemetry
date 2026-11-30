@@ -1,7 +1,7 @@
 # Public demo
 
 The [public demo](https://akogut.github.io/flakemetry/demo/) runs Flakemetry on the real CI history
-of three public test suites. Nothing is seeded, and those repositories need no secret and no
+of public test suites, its own included. Nothing is seeded, and those repositories need no secret and no
 change to how they run, because this job reads what they already upload.
 
 | Suite | Runners | What it reads |
@@ -9,6 +9,10 @@ change to how they run, because this job reads what they already upload.
 | [playwright-ecommerce-framework](https://github.com/AKogut/playwright-ecommerce-framework) | Playwright on three browsers | The batches its reporter writes |
 | [restful-booker-api-testing](https://github.com/AKogut/restful-booker-api-testing) | Vitest, hosted and local targets | JUnit reports |
 | [mobile-task-manager-automation](https://github.com/AKogut/mobile-task-manager-automation) | Appium, XCUITest, Espresso | Allure results, `xcresulttool` summaries, JUnit reports |
+| [flakemetry](https://github.com/AKogut/flakemetry) | Vitest, and Playwright for the dashboard | From the daily [`dogfood.yml`](../../.github/workflows/dogfood.yml): JUnit reports, and the batch its own reporter writes for the browser tests, steps included |
+
+The Flakemetry project's browser tests are the only ones in it with steps, so the overview lists the
+slowest of them, and each of those pages links to its traces.
 
 ## How it is built
 
@@ -23,7 +27,13 @@ Rebuilding from nothing every night means a scoring change reaches all of the hi
 
 ## Where older runs come from
 
-Runs from before those suites kept their results were reconstructed once with `backfill.mjs`, from the CI logs of the time. Which test passed or failed on which night is real, and so are XCUITest and Appium retries. Durations and error text can be missing, and a green `restful-booker` night is taken as every test having passed, because its log only lists failures.
+Runs from before those suites kept their results were reconstructed once with `backfill.mjs`, from the CI logs of the time.
+
+- A mobile run's status is its job's conclusion in CI. A job that failed is red even if every test it recorded passed, and a cancelled job is recorded as cancelled, with the tests it got through, and is neither red nor green.
+- XCUITest and Appium logs name every attempt, so those are real, retries included.
+- `restful-booker` and Espresso logs name failures and count the rest. On a green night each test's pass is therefore inferred, which the overview says too.
+- A `restful-booker` night takes its test list from the nearest earlier `local` artifact on `main`, including tests skipped locally, and moves to the next artifact if the log contradicts that list. The list is checked against the night's log: tests per file, failed and skipped counts per file, and every test the log names. `backfill.mjs` prints any night that disagrees.
+- Durations and error text can be missing.
 
 ## Running it yourself
 

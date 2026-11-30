@@ -3,15 +3,17 @@ import { listInvitations, listMembers, listTeams, MEMBER_ROLES } from '@flakemet
 import { cookies, headers } from 'next/headers'
 
 import {
-  cancelInvitation,
   grantProjectAccess,
-  inviteMember,
-  removeMemberFromWorkspace,
   revokeProjectAccess,
   setProjectPublic,
   setProjectRestricted,
+} from '@/lib/actions/access'
+import {
+  cancelInvitation,
+  inviteMember,
+  removeMemberFromWorkspace,
   updateMemberRole,
-} from '@/lib/actions'
+} from '@/lib/actions/members'
 import { requireUser } from '@/lib/session'
 import { requireProjectAccess } from '@/lib/tenant'
 import { NEW_INVITE_COOKIE } from '@/lib/token-cookie'
@@ -89,7 +91,7 @@ export default async function MembersPage({ params }: { params: Promise<{ projec
           <form action={inviteMember} style={{ display: 'flex', gap: '0.75rem' }}>
             <input type="hidden" name="projectId" value={projectId} />
             <input name="email" type="email" placeholder="teammate@acme.com" required />
-            <select name="role" defaultValue="member">
+            <select name="role" defaultValue="member" aria-label="Role to invite as">
               {MEMBER_ROLES.filter((role) => isOwner || role === 'member' || role === 'viewer').map(
                 (role) => (
                   <option key={role} value={role}>
@@ -132,7 +134,11 @@ export default async function MembersPage({ params }: { params: Promise<{ projec
                     <form action={updateMemberRole} style={{ display: 'flex', gap: '0.4rem' }}>
                       <input type="hidden" name="projectId" value={projectId} />
                       <input type="hidden" name="userId" value={member.userId} />
-                      <select name="role" defaultValue={member.role}>
+                      <select
+                        name="role"
+                        defaultValue={member.role}
+                        aria-label={`Role of ${member.name ?? member.email ?? 'unknown'}`}
+                      >
                         {MEMBER_ROLES.map((role) => (
                           <option key={role} value={role}>
                             {role}
@@ -222,7 +228,11 @@ export default async function MembersPage({ params }: { params: Promise<{ projec
                         >
                           <input type="hidden" name="projectId" value={projectId} />
                           <input type="hidden" name="teamId" value={team.id} />
-                          <select name="role" defaultValue={granted ?? 'viewer'}>
+                          <select
+                            name="role"
+                            defaultValue={granted ?? 'viewer'}
+                            aria-label={`Access for ${team.name}`}
+                          >
                             <option value="viewer">viewer</option>
                             <option value="member">member</option>
                           </select>
@@ -274,7 +284,11 @@ export default async function MembersPage({ params }: { params: Promise<{ projec
                         >
                           <input type="hidden" name="projectId" value={projectId} />
                           <input type="hidden" name="userId" value={member.userId} />
-                          <select name="role" defaultValue={granted ?? 'viewer'}>
+                          <select
+                            name="role"
+                            defaultValue={granted ?? 'viewer'}
+                            aria-label={`Access for ${member.name ?? member.email ?? 'unknown'}`}
+                          >
                             <option value="viewer">viewer</option>
                             <option value="member">member</option>
                           </select>

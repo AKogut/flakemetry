@@ -144,3 +144,54 @@ describe('a sharded Vitest run', () => {
     expect(await keyForShard(2)).toBe('github_actions-9000001-1-shard2')
   })
 })
+
+describe('when a run is recorded as starting', () => {
+  it('uses the moment Vitest started it, not the moment it finished', async () => {
+    const outputFile = join(tmpdir(), `flakemetry-vitest-start-${process.hrtime.bigint()}.json`)
+    const reporter = new FlakemetryVitestReporter({ outputFile })
+    const hooks = reporter as unknown as {
+      onTestRunStart: () => void
+      onTestRunEnd: (modules: unknown[]) => Promise<void>
+    }
+
+    const before = Date.now()
+    hooks.onTestRunStart()
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    await hooks.onTestRunEnd([{ task: { filepath: '/repo/a.test.ts', tasks: [] } }])
+
+    const { run } = JSON.parse(readFileSync(outputFile, 'utf8')) as {
+      run: { startedAt: string; finishedAt: string }
+    }
+    expect(new Date(run.startedAt).getTime()).toBeLessThan(before + 30)
+    expect(
+      new Date(run.finishedAt).getTime() - new Date(run.startedAt).getTime(),
+    ).toBeGreaterThanOrEqual(50)
+  })
+})
+
+describe('a Vitest config with several projects', () => {
+  const executionsWith = async (projects: unknown[]) => {
+    const outputFile = join(tmpdir(), `flakemetry-${randomUUID()}.json`)
+    const reporter = withEnv(new FlakemetryVitestReporter({ outputFile })) as unknown as {
+      onInit: (context: { config: { root: string }; projects: unknown[] }) => void
+      onTestRunEnd: (modules: unknown[]) => Promise<void>
+    }
+    reporter.onInit({ config: { root: '/repo' }, projects })
+    await reporter.onTestRunEnd([{ task: { ...sampleFile(), projectName: 'jsdom' } }])
+    const { executions } = JSON.parse(readFileSync(outputFile, 'utf8')) as {
+      executions: { params?: Record<string, string> }[]
+    }
+    rmSync(outputFile, { force: true })
+    return executions
+  }
+
+  it('records the project as the variant', async () => {
+    const executions = await executionsWith([{}, {}])
+    expect(executions.every((execution) => execution.params?.variant === 'jsdom')).toBe(true)
+  })
+
+  it('leaves a single project on its existing identity', async () => {
+    const executions = await executionsWith([{}])
+    expect(executions.every((execution) => execution.params === undefined)).toBe(true)
+  })
+})

@@ -1,7 +1,38 @@
 import type { ReasonCode, TestDetail } from '@flakemetry/contracts'
 import type { PrismaClient } from '@flakemetry/db'
 
+import { TEST_HISTORY_ORDER } from './history'
 import { variantOf } from './params'
+import { analysedExecutionIds } from './rca'
+
+interface ExecutionFacts {
+  id: string
+  has_spans: boolean | null
+  has_artifacts: boolean | null
+  duration_known: boolean
+}
+
+const executionFacts = async (
+  prisma: PrismaClient,
+  executionIds: string[],
+): Promise<Map<string, ExecutionFacts>> => {
+  if (executionIds.length === 0) return new Map()
+  const rows = await prisma.$queryRaw<ExecutionFacts[]>`
+    SELECT execution.id::text AS id,
+           execution.spans @> '[{}]'::jsonb AS has_spans,
+           execution.artifacts_ref @> '[{}]'::jsonb AS has_artifacts,
+           EXISTS (
+             SELECT 1
+             FROM test_execution timed
+             WHERE timed.run_id = execution.run_id
+               AND timed.status <> 'skip'
+               AND timed.duration_ms > 0
+           ) AS duration_known
+    FROM test_execution execution
+    WHERE execution.id = ANY(${executionIds}::uuid[])
+  `
+  return new Map(rows.map((row) => [row.id, row]))
+}
 
 export const getTest = async (
   prisma: PrismaClient,
@@ -36,6 +67,7 @@ export const getTest = async (
           toTitle: true,
           confidence: true,
           createdAt: true,
+          runStartedAt: true,
         },
       },
     },
@@ -44,7 +76,7 @@ export const getTest = async (
 
   const executions = await prisma.testExecution.findMany({
     where: { testIdentityId, projectId },
-    orderBy: { startedAt: 'desc' },
+    orderBy: TEST_HISTORY_ORDER,
     take: historyLimit,
     select: {
       id: true,
@@ -53,11 +85,17 @@ export const getTest = async (
       durationMs: true,
       startedAt: true,
       errorMessage: true,
+      errorSignatureId: true,
       run: { select: { id: true, commitSha: true, branch: true } },
       rcaReport: { select: { id: true } },
     },
   })
 
+  const facts = await executionFacts(
+    prisma,
+    executions.map((execution) => execution.id),
+  )
+  const analysed = await analysedExecutionIds(prisma, projectId, executions)
   const reasonCodes = (identity.flakyScore?.reasonCodes ?? []) as ReasonCode[]
 
   return {
@@ -84,18 +122,24 @@ export const getTest = async (
             : ('L3' as const),
     })),
     history: executions
-      .map((execution) => ({
-        executionId: execution.id,
-        runId: execution.run.id,
-        commitSha: execution.run.commitSha,
-        branch: execution.run.branch,
-        startedAt: execution.startedAt,
-        status: execution.status,
-        attempt: execution.attempt,
-        durationMs: execution.durationMs,
-        errorMessage: execution.errorMessage,
-        hasRca: execution.rcaReport !== null,
-      }))
+      .map((execution) => {
+        const fact = facts.get(execution.id)
+        return {
+          executionId: execution.id,
+          runId: execution.run.id,
+          commitSha: execution.run.commitSha,
+          branch: execution.run.branch,
+          startedAt: execution.startedAt,
+          status: execution.status,
+          attempt: execution.attempt,
+          durationMs: execution.durationMs,
+          durationKnown: fact?.duration_known ?? false,
+          errorMessage: execution.errorMessage,
+          hasRca: analysed.has(execution.id),
+          hasSpans: fact?.has_spans === true,
+          hasArtifacts: fact?.has_artifacts === true,
+        }
+      })
       .reverse(),
   }
 }

@@ -8,6 +8,8 @@ import {
   isAllowedArtifactContentType,
 } from '@flakemetry/contracts'
 
+import { trimTrailingSlashes } from './endpoint'
+
 export interface UploadArtifactsDeps {
   fetchImpl?: typeof fetch
   readFile?: (absolutePath: string) => Uint8Array
@@ -33,7 +35,7 @@ export const uploadArtifacts = async (
 ): Promise<{ uploaded: number }> => {
   const fetchImpl = params.deps?.fetchImpl ?? fetch
   const readFile = params.deps?.readFile ?? ((path: string) => new Uint8Array(readFileSync(path)))
-  const endpoint = params.endpoint.replace(/\/+$/, '')
+  const endpoint = trimTrailingSlashes(params.endpoint)
 
   const pending: PendingArtifact[] = []
   params.executions.forEach((execution, executionIndex) => {

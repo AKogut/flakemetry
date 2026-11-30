@@ -27,38 +27,78 @@ export const notificationRoutingSchema = z
 
 export type NotificationRouting = z.infer<typeof notificationRoutingSchema>
 
+const onPolicyPage = (field: string, variable: string): string =>
+  `set it on the Policy page (${field}) or with ${variable}`
+
+export const CONFIG_KEYS_WITHOUT_EFFECT = {
+  project: 'a run belongs to the project its ingest token was created for',
+  'flaky.threshold': onPolicyPage('Flaky threshold', 'FLAKEMETRY_FLAKY_THRESHOLD'),
+  'flaky.minSamples': onPolicyPage('Minimum samples', 'FLAKEMETRY_FLAKY_MIN_SAMPLES'),
+  'quarantine.enabled': onPolicyPage('Auto-quarantine', 'FLAKEMETRY_QUARANTINE_ENABLED'),
+  'quarantine.cooldownRuns': onPolicyPage(
+    'Quarantine cooldown',
+    'FLAKEMETRY_QUARANTINE_COOLDOWN_RUNS',
+  ),
+  'ai.rca': onPolicyPage('AI root-cause analysis', 'FLAKEMETRY_AI_RCA'),
+  'ai.dailyTokenBudget': onPolicyPage('Daily LLM token budget', 'FLAKEMETRY_AI_DAILY_TOKEN_BUDGET'),
+  ignore: 'it has no equivalent, and every test that reports is analysed',
+  'retention.rawDays': onPolicyPage('Execution retention', 'FLAKEMETRY_EXECUTION_RETENTION_DAYS'),
+} as const
+
+export type ConfigKeyWithoutEffectName = keyof typeof CONFIG_KEYS_WITHOUT_EFFECT
+
+const noEffect = (key: ConfigKeyWithoutEffectName): string =>
+  `No effect: ${CONFIG_KEYS_WITHOUT_EFFECT[key]}.`
+
+const NO_EFFECT_SECTION =
+  'No effect: the server takes these from the Policy page and its environment, never from this file.'
+
 export const flakemetryConfigSchema = z
   .object({
-    project: z.string().min(1).optional(),
+    project: z.string().min(1).optional().describe(noEffect('project')),
     endpoint: z.string().url().optional(),
     flaky: z
       .object({
-        threshold: z.number().min(0).max(1).default(0.8),
-        minSamples: z.number().int().min(1).default(5),
+        threshold: z.number().min(0).max(1).default(0.8).describe(noEffect('flaky.threshold')),
+        minSamples: z.number().int().min(1).default(5).describe(noEffect('flaky.minSamples')),
       })
       .strict()
-      .prefault({}),
+      .prefault({})
+      .describe(NO_EFFECT_SECTION),
     quarantine: z
       .object({
-        enabled: z.boolean().default(false),
-        cooldownRuns: z.number().int().min(1).default(20),
+        enabled: z.boolean().default(false).describe(noEffect('quarantine.enabled')),
+        cooldownRuns: z
+          .number()
+          .int()
+          .min(1)
+          .default(20)
+          .describe(noEffect('quarantine.cooldownRuns')),
       })
       .strict()
-      .prefault({}),
+      .prefault({})
+      .describe(NO_EFFECT_SECTION),
     ai: z
       .object({
-        rca: z.boolean().default(true),
-        dailyTokenBudget: z.number().int().nonnegative().default(200_000),
+        rca: z.boolean().default(true).describe(noEffect('ai.rca')),
+        dailyTokenBudget: z
+          .number()
+          .int()
+          .nonnegative()
+          .default(200_000)
+          .describe(noEffect('ai.dailyTokenBudget')),
       })
       .strict()
-      .prefault({}),
-    ignore: z.array(z.string()).default([]),
+      .prefault({})
+      .describe(NO_EFFECT_SECTION),
+    ignore: z.array(z.string()).default([]).describe(noEffect('ignore')),
     retention: z
       .object({
-        rawDays: z.number().int().min(1).default(90),
+        rawDays: z.number().int().min(1).default(90).describe(noEffect('retention.rawDays')),
       })
       .strict()
-      .prefault({}),
+      .prefault({})
+      .describe(NO_EFFECT_SECTION),
     notifications: notificationRoutingSchema.prefault({}),
   })
   .strict()
@@ -109,6 +149,29 @@ export const mergeConfigLayers = (...layers: (unknown | undefined)[]): Flakemetr
     .filter((layer): layer is Record<string, unknown> => isPlainObject(layer))
     .reduce<Record<string, unknown>>((accumulated, layer) => deepMerge(accumulated, layer), {})
   return parseFlakemetryConfig(merged)
+}
+
+export interface ConfigKeyWithoutEffect {
+  key: ConfigKeyWithoutEffectName
+  value: unknown
+  instead: string
+}
+
+export const configKeysWithoutEffect = (fileConfig: unknown): ConfigKeyWithoutEffect[] => {
+  if (!isPlainObject(fileConfig)) return []
+  const found: ConfigKeyWithoutEffect[] = []
+  for (const [key, instead] of Object.entries(CONFIG_KEYS_WITHOUT_EFFECT) as [
+    ConfigKeyWithoutEffectName,
+    string,
+  ][]) {
+    const [section, field] = key.split('.')
+    if (section === undefined) continue
+    const container = field === undefined ? fileConfig : fileConfig[section]
+    const name = field ?? section
+    if (!isPlainObject(container) || container[name] === undefined) continue
+    found.push({ key, value: container[name], instead })
+  }
+  return found
 }
 
 const parseBoolean = (value: string): boolean => value === 'true' || value === '1'

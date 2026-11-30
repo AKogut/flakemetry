@@ -1,4 +1,4 @@
-import { createWorkspace } from '@/lib/actions'
+import { createWorkspace } from '@/lib/actions/projects'
 import { requireUser } from '@/lib/session'
 
 export default async function OnboardingPage() {

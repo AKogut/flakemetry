@@ -40,6 +40,21 @@ describe.skipIf(!hasDb)('demo seed', { timeout: 60_000 }, () => {
     expect(await prisma.testExecution.count()).toBeGreaterThan(0)
   })
 
+  it('dates its history over the two weeks before it is loaded, so every dashboard window has runs', async () => {
+    runSeed()
+
+    const { _min, _max } = await prisma.run.aggregate({
+      _min: { startedAt: true },
+      _max: { startedAt: true },
+    })
+    const daysAgo = (date: Date | null) => (Date.now() - (date?.getTime() ?? 0)) / 86_400_000
+
+    expect(daysAgo(_max.startedAt)).toBeGreaterThan(0)
+    expect(daysAgo(_max.startedAt)).toBeLessThan(1)
+    expect(daysAgo(_min.startedAt)).toBeLessThan(14)
+    expect(daysAgo(_min.startedAt)).toBeGreaterThan(7)
+  })
+
   it('leaves an already-populated database alone', async () => {
     const org = await prisma.org.create({ data: { name: 'Real', slug: `real-${Date.now()}` } })
     const project = await prisma.project.create({

@@ -10,7 +10,13 @@ import { quarantineCommand } from './commands/quarantine'
 import { runCommand } from './commands/run'
 import { uploadCommand } from './commands/upload'
 import { xcresultCommand } from './commands/xcresult'
-import { resolveConfig, resolveToken, tryResolveConfig } from './config-loader'
+import {
+  describeKeysWithoutEffect,
+  findKeysWithoutEffect,
+  resolveConfig,
+  resolveToken,
+  tryResolveConfig,
+} from './config-loader'
 import type { CommandContext } from './registry'
 import { CommandRegistry } from './registry'
 
@@ -54,6 +60,10 @@ export const buildProgram = (
     env,
     resolveConfig: () => resolveConfig(cwd, env),
     tryResolveConfig: () => tryResolveConfig(cwd, env),
+    noticeKeysWithoutEffect: () => {
+      const notice = describeKeysWithoutEffect(findKeysWithoutEffect(cwd))
+      if (notice) process.stderr.write(`flakemetry: ${notice}\n`)
+    },
     token: resolveToken(env),
   }
   registry.applyTo(program, context)

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 
 import type { LlmProvider } from '@flakemetry/ai'
-import type { FlakemetryPlugin, HealthEventKind, IngestRunBatch } from '@flakemetry/contracts'
+import type { FlakemetryPlugin, IngestRunBatch } from '@flakemetry/contracts'
 import {
   collectPresentTitleKeys,
   computeFingerprint,
@@ -11,13 +11,14 @@ import {
 } from '@flakemetry/core'
 import { countStatuses, type Prisma, type PrismaClient, runCountFields } from '@flakemetry/db'
 import { DEFAULT_PLUGIN_TIMEOUT_MS } from '@flakemetry/plugin-host'
-import { computeIdentityScores, type ScoredIdentity } from '@flakemetry/queries'
+import { computeIdentityScores } from '@flakemetry/queries'
 
 import type { EventBus } from './events'
 import { runAnalyzers } from './plugins'
 import { type FailureRecord, processFailures } from './rca'
 import { detectSuiteDurationRegressions, detectSuiteRegressions } from './regressions'
 import { updateRollups } from './rollups'
+import { applyScores, planScoreWrites } from './scoring'
 
 export interface ProcessContext {
   orgId: string
@@ -393,7 +394,7 @@ export const processJob = async (
     threshold: ctx.threshold,
     minSamples: ctx.minSamples,
   })
-  await applyScores(prisma, planScoreWrites(identityIds, scores, ctx), ctx)
+  await applyScores(prisma, planScoreWrites(identityIds, scores, ctx), ctx, TRANSACTION_LIMITS)
 
   await updateRollups(
     prisma,
@@ -453,229 +454,5 @@ export const processJob = async (
     newIdentities,
     movedIdentities,
     scoredIdentities: affected.size,
-  }
-}
-
-type QuarantineTransition = 'quarantined' | 'unquarantined' | null
-
-const QUARANTINE_REASON = 'auto: flaky score above threshold'
-
-/**
- * A decision, not a write. Keeping it pure is what lets a whole run's transitions be
- * applied in one statement each instead of a transaction per test — and it stays readable
- * as the rule it is.
- */
-export const decideQuarantine = (
-  identity: { quarantined: boolean; quarantineOverride: string | null },
-  isCandidate: boolean,
-  recent: readonly { status: string }[],
-  cooldownRuns: number,
-): QuarantineTransition => {
-  // A person has decided about this test, so the scorer does not get a vote. Without this
-  // the next run silently reverts them: a manually quarantined test that is not a
-  // candidate gets released below, and a manually released test that still is gets
-  // quarantined again — the control would appear to work and then undo itself.
-  if (identity.quarantineOverride !== null) return null
-
-  if (isCandidate && !identity.quarantined) return 'quarantined'
-
-  if (!isCandidate && identity.quarantined) {
-    const window = recent.slice(-Math.max(cooldownRuns, 1))
-    const stable =
-      cooldownRuns <= 0 ||
-      (window.length >= cooldownRuns &&
-        window.every((execution) => execution.status === 'pass' || execution.status === 'skip'))
-    if (stable) return 'unquarantined'
-  }
-
-  return null
-}
-
-interface PlannedWrite {
-  identityId: string
-  scored: ScoredIdentity
-  transition: QuarantineTransition
-  healthEvents: HealthEventKind[]
-  becameFlaky: boolean
-}
-
-/**
- * Every decision for the run, taken in memory from what the batched read already loaded.
- * Nothing here touches the database, so the whole plan can then be written with a handful
- * of statements rather than a transaction per test.
- */
-const planScoreWrites = (
-  identityIds: readonly string[],
-  scores: Map<string, ScoredIdentity>,
-  ctx: ProcessContext,
-): PlannedWrite[] => {
-  const planned: PlannedWrite[] = []
-
-  for (const identityId of identityIds) {
-    const scored = scores.get(identityId)
-    if (!scored) continue
-
-    const { result, executions, identity, previousQuarantineCandidate } = scored
-    const becameFlaky = result.quarantineCandidate && !previousQuarantineCandidate
-    const stabilized = !result.quarantineCandidate && previousQuarantineCandidate
-
-    const healthEvents: HealthEventKind[] = []
-    if (becameFlaky) healthEvents.push('flaked')
-    if (stabilized) healthEvents.push('stabilized')
-
-    const transition =
-      ctx.quarantineEnabled && identity
-        ? decideQuarantine(
-            identity,
-            result.quarantineCandidate,
-            executions,
-            ctx.quarantineCooldownRuns ?? 0,
-          )
-        : null
-    if (transition) healthEvents.push(transition)
-
-    planned.push({ identityId, scored, transition, healthEvents, becameFlaky })
-  }
-
-  return planned
-}
-
-/**
- * One statement for every score instead of one upsert each. The rows travel as a single
- * json parameter rather than fourteen placeholders per test, which keeps a five-thousand
- * test suite well inside Postgres's parameter ceiling.
- */
-const writeScores = async (
-  tx: Prisma.TransactionClient,
-  planned: readonly PlannedWrite[],
-  now: Date,
-): Promise<void> => {
-  const rows = planned.map(({ identityId, scored }) => ({
-    testIdentityId: identityId,
-    orgId: scored.data.orgId,
-    projectId: scored.data.projectId,
-    score: scored.data.score,
-    flipRate: scored.data.flipRate,
-    passOnRerunRate: scored.data.passOnRerunRate,
-    sameShaVariance: scored.data.sameShaVariance,
-    entropy: scored.data.entropy,
-    failIsolation: scored.data.failIsolation,
-    reasonCodes: scored.data.reasonCodes,
-    quarantineCandidate: scored.data.quarantineCandidate,
-    lastFlakedAt: scored.data.lastFlakedAt?.toISOString() ?? null,
-    modelVersion: scored.data.modelVersion,
-  }))
-
-  await tx.$executeRaw`
-    INSERT INTO flaky_score (
-      test_identity_id, org_id, project_id, score, flip_rate, pass_on_rerun_rate,
-      same_sha_variance, entropy, fail_isolation, reason_codes, quarantine_candidate,
-      last_flaked_at, model_version, updated_at
-    )
-    SELECT
-      (row->>'testIdentityId')::uuid,
-      (row->>'orgId')::uuid,
-      (row->>'projectId')::uuid,
-      (row->>'score')::double precision,
-      (row->>'flipRate')::double precision,
-      (row->>'passOnRerunRate')::double precision,
-      (row->>'sameShaVariance')::double precision,
-      (row->>'entropy')::double precision,
-      (row->>'failIsolation')::double precision,
-      row->'reasonCodes',
-      (row->>'quarantineCandidate')::boolean,
-      (row->>'lastFlakedAt')::timestamp(3),
-      row->>'modelVersion',
-      ${now}::timestamp(3)
-    FROM jsonb_array_elements(${JSON.stringify(rows)}::jsonb) AS row
-    ON CONFLICT (test_identity_id) DO UPDATE SET
-      score = EXCLUDED.score,
-      flip_rate = EXCLUDED.flip_rate,
-      pass_on_rerun_rate = EXCLUDED.pass_on_rerun_rate,
-      same_sha_variance = EXCLUDED.same_sha_variance,
-      entropy = EXCLUDED.entropy,
-      fail_isolation = EXCLUDED.fail_isolation,
-      reason_codes = EXCLUDED.reason_codes,
-      quarantine_candidate = EXCLUDED.quarantine_candidate,
-      last_flaked_at = EXCLUDED.last_flaked_at,
-      model_version = EXCLUDED.model_version,
-      updated_at = EXCLUDED.updated_at
-  `
-}
-
-const applyScores = async (
-  prisma: PrismaClient,
-  planned: readonly PlannedWrite[],
-  ctx: ProcessContext,
-): Promise<void> => {
-  if (planned.length === 0) return
-
-  const quarantining = planned
-    .filter((p) => p.transition === 'quarantined')
-    .map((p) => p.identityId)
-  const releasing = planned.filter((p) => p.transition === 'unquarantined').map((p) => p.identityId)
-  const healthEvents = planned.flatMap(({ identityId, scored, healthEvents: kinds }) =>
-    kinds.map((kind) => ({
-      orgId: ctx.orgId,
-      projectId: ctx.projectId,
-      testIdentityId: identityId,
-      kind,
-      score: scored.result.score,
-      createdAt: ctx.now,
-    })),
-  )
-
-  // One transaction for the run rather than one per test. That is stronger than what it
-  // replaces, not weaker: a quarantine transition and the health event recording it could
-  // previously land for some tests and not others if the process died mid-loop.
-  await prisma.$transaction(async (tx) => {
-    await writeScores(tx, planned, ctx.now)
-
-    if (quarantining.length > 0) {
-      await tx.testIdentity.updateMany({
-        where: { id: { in: quarantining } },
-        data: { quarantined: true, quarantineReason: QUARANTINE_REASON },
-      })
-    }
-    if (releasing.length > 0) {
-      await tx.testIdentity.updateMany({
-        where: { id: { in: releasing } },
-        data: { quarantined: false, quarantineReason: null },
-      })
-    }
-    if (healthEvents.length > 0) await tx.testHealthEvent.createMany({ data: healthEvents })
-  }, TRANSACTION_LIMITS)
-
-  for (const { identityId, scored, transition, becameFlaky } of planned) {
-    const { identity, result } = scored
-
-    if (identity && becameFlaky) {
-      ctx.events?.emit('flaky.detected', {
-        testIdentityId: identityId,
-        projectId: ctx.projectId,
-        title: identity.title,
-        suite: identity.suite,
-        filePath: identity.filePath,
-        score: result.score,
-      })
-    }
-
-    if (identity && transition) {
-      ctx.events?.emit('quarantine.changed', {
-        testIdentityId: identityId,
-        projectId: ctx.projectId,
-        title: identity.title,
-        suite: identity.suite,
-        quarantined: transition === 'quarantined',
-        reason: transition === 'quarantined' ? QUARANTINE_REASON : null,
-      })
-    }
-
-    ctx.events?.emit('score.updated', {
-      testIdentityId: identityId,
-      projectId: ctx.projectId,
-      score: result.score,
-      quarantineCandidate: result.quarantineCandidate,
-    })
   }
 }

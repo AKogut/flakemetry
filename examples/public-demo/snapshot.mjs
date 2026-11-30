@@ -1,10 +1,10 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
 import { getPrismaClient } from '@flakemetry/db'
 import * as cheerio from 'cheerio'
 
-import { renderOverview } from './lib/overview.mjs'
+import { browserTestsOf, renderOverview } from './lib/overview.mjs'
 import { pageFileFor, relativeLink } from './lib/site.mjs'
 
 const [provisionedFile, output] = process.argv.slice(2)
@@ -19,12 +19,13 @@ const prisma = getPrismaClient()
 const projects = JSON.parse(readFileSync(provisionedFile, 'utf8'))
 
 const STYLESHEET = 'assets/style.css'
-const MAX_RUN_PAGES = 8
+const ICON = 'assets/icon.svg'
 const MAX_TRACES_PER_TEST = 2
 const CONCURRENCY = 8
 
 rmSync(output, { recursive: true, force: true })
 mkdirSync(join(output, 'assets'), { recursive: true })
+copyFileSync(new URL('../../apps/web/src/app/icon.svg', import.meta.url), join(output, ICON))
 
 const stylesheets = new Map()
 const collectStylesheets = async ($) => {
@@ -56,21 +57,16 @@ const snapshotProject = async (project) => {
     if (file && !queued.has(file)) queued.set(file, url.pathname + url.search)
     return file
   }
-  for (const page of ['runs', 'flaky', 'suite-health', 'health', 'cost']) enqueue(`${base}/${page}`)
+  for (const page of ['runs', 'flaky', 'suite-health', 'health', 'cost', 'test-cases']) {
+    enqueue(`${base}/${page}`)
+  }
+  for (const test of await browserTestsOf(prisma, project)) enqueue(`${base}/tests/${test.id}`)
 
   const done = new Set()
-  let runPages = 0
   const tracesByTest = new Map()
 
   const allowed = (url) => {
     const rest = url.pathname.slice(base.length + 1)
-    if (rest === 'runs' && url.searchParams.has('cursor')) {
-      if (!queued.has(fileOf(url))) {
-        if (runPages >= MAX_RUN_PAGES) return false
-        runPages += 1
-      }
-      return true
-    }
     const trace = /^tests\/([0-9a-f-]{36})\/executions\//.exec(rest)
     if (trace && !queued.has(fileOf(url))) {
       const seen = tracesByTest.get(trace[1]) ?? 0
@@ -87,8 +83,9 @@ const snapshotProject = async (project) => {
     await collectStylesheets($)
 
     $('script, link[as="script"], link[rel="preload"], meta[name="next-size-adjust"]').remove()
-    $('link[rel="stylesheet"]').remove()
+    $('link[rel="stylesheet"], link[rel="icon"]').remove()
     $('head').append(`<link rel="stylesheet" href="${relativeLink(file, STYLESHEET)}">`)
+    $('head').append(`<link rel="icon" type="image/svg+xml" href="${relativeLink(file, ICON)}">`)
 
     for (const element of $('a[href]').toArray()) {
       const link = $(element)
@@ -104,13 +101,22 @@ const snapshotProject = async (project) => {
       link.attr('href', relativeLink(file, target))
     }
 
+    for (const element of $('*').toArray()) {
+      const node = $(element)
+      if (node.children().length === 0 && node.text().trim().startsWith('Select a span')) {
+        node.text('This is a static snapshot. A running instance shows the details of a span here.')
+      }
+    }
+
     const home = relativeLink(file, 'index.html')
     $('.brand').wrapInner(`<a href="${home}" style="color:inherit;text-decoration:none"></a>`)
     $('.nav').prepend(`<a href="${home}">All projects</a>`)
     $('.user').html(
       `<div class="muted">Snapshot of real CI results, rebuilt nightly.</div><a href="${project.repository ?? `https://github.com/${project.repo}`}">Source repository</a>`,
     )
-    $('title').text(`${$('.page-title').first().text().trim() || project.name} · Flakemetry demo`)
+    $('head > title').text(
+      `${$('.page-title').first().text().trim() || project.name} · Flakemetry demo`,
+    )
 
     const target = join(output, file)
     mkdirSync(dirname(target), { recursive: true })
@@ -159,7 +165,10 @@ for (const page of pages) {
   if (/bdg_[a-z0-9]{8,}/i.test(html)) problems.push(`${page}: has a badge token`)
   if (html.includes(web) || /\/sign-in/.test(html)) problems.push(`${page}: points at the app`)
   const $ = cheerio.load(html)
-  for (const element of $('a[href]').toArray()) {
+  if ($('.pager span:contains("Next page")').length > 0) {
+    problems.push(`${page}: has a dead "Next page"`)
+  }
+  for (const element of $('a[href], link[href]').toArray()) {
     const href = $(element).attr('href')
     if (/^https?:\/\//.test(href) || href.startsWith('#')) continue
     const resolved = join(dirname(join(output, page)), href.split('#')[0])

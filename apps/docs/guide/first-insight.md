@@ -5,10 +5,12 @@ raw runs to a decision.
 
 ## 1. The flaky board
 
-The flaky board ranks every test by its flaky score, worst first. The score is a
-Beta-Binomial estimate with exponential time-decay — recent behaviour counts for more than
-last month's. A test only appears once it has enough samples to be meaningful, so a single
-red run does not brand a test as flaky.
+The flaky board ranks tests that have needed a retry or failed outside a run where most of
+the suite failed, by flaky score, worst first. The score is a Beta-Binomial estimate with
+exponential time-decay — recent behaviour counts for more than last month's. A test with
+neither is not ranked, because its score only says how little history it has. A single red
+run still does not brand a test as flaky: quarantine needs enough runs and a score above the
+bar.
 
 ## 2. Reason codes
 
@@ -47,7 +49,7 @@ already flake on the base branch — blocking only what the change actually brok
 ## 6. Track the trend
 
 The **Test health** page answers the executive question: is flakiness improving or
-degrading? It reports **flaky MTTR** (how long a test stays flaky before it stabilizes),
-**flaky-introduced vs -resolved per week**, the current **quarantine backlog**, and the
-overall reliability trend — over a time range up to a quarter. A net-positive week (more
-introduced than resolved) is the early warning that flakiness is winning.
+degrading? It reports the **tests that passed on a retry** each week, the tests that **crossed
+the quarantine bar** and came back under it, how long they stayed above it, the current
+**quarantine backlog**, and the overall reliability trend — over a time range up to a quarter.
+More tests passing on a retry week after week is the early warning that flakiness is winning.

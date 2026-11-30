@@ -2,7 +2,7 @@ import type { PolicySource } from '@flakemetry/contracts'
 import { getPrismaClient } from '@flakemetry/db'
 import { getEffectiveProjectPolicy, listPolicyChanges } from '@flakemetry/queries'
 
-import { updateProjectPolicy, updateProjectRepository } from '@/lib/actions'
+import { updateProjectPolicy, updateProjectRepository } from '@/lib/actions/policy'
 import { requireUser } from '@/lib/session'
 import { requireProjectAccess } from '@/lib/tenant'
 
@@ -33,6 +33,7 @@ const formatDateTime = (date: Date): string =>
     day: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
+    timeZone: 'UTC',
   }).format(date)
 
 const sourceLabel = (source: PolicySource): string =>
@@ -120,7 +121,7 @@ export default async function PolicyPage({
               <input
                 id="repository"
                 name="repository"
-                placeholder="owner/name"
+                placeholder="owner/name or gitlab:group/name"
                 defaultValue={repository?.repository ?? ''}
                 disabled={!canEdit}
               />
@@ -523,7 +524,7 @@ export default async function PolicyPage({
           <table>
             <thead>
               <tr>
-                <th>When</th>
+                <th>When (UTC)</th>
                 <th>Field</th>
                 <th>Change</th>
                 <th>By</th>

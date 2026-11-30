@@ -1,0 +1,193 @@
+name: images
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - 'Dockerfile'
+      - '.github/workflows/images.yml'
+
+concurrency:
+  group: images-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions: {}
+
+jobs:
+  build:
+    name: build for ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to the registry
+        if: github.event_name == 'push'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build web
+        id: web
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: web
+          platforms: linux/${{ matrix.arch }}
+          sbom: true
+          provenance: mode=max
+          cache-from: type=gha,scope=images-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=images-${{ matrix.arch }},ignore-error=true
+          outputs: type=image,name=ghcr.io/akogut/flakemetry-web,push-by-digest=true,name-canonical=true,push=${{ github.event_name == 'push' }}
+
+      - name: Build api
+        id: api
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: api
+          platforms: linux/${{ matrix.arch }}
+          sbom: true
+          provenance: mode=max
+          cache-from: type=gha,scope=images-${{ matrix.arch }}
+          outputs: type=image,name=ghcr.io/akogut/flakemetry-api,push-by-digest=true,name-canonical=true,push=${{ github.event_name == 'push' }}
+
+      - name: Build worker
+        id: worker
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: worker
+          platforms: linux/${{ matrix.arch }}
+          sbom: true
+          provenance: mode=max
+          cache-from: type=gha,scope=images-${{ matrix.arch }}
+          outputs: type=image,name=ghcr.io/akogut/flakemetry-worker,push-by-digest=true,name-canonical=true,push=${{ github.event_name == 'push' }}
+
+      - name: Build migrate
+        id: migrate
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: migrate
+          platforms: linux/${{ matrix.arch }}
+          sbom: true
+          provenance: mode=max
+          cache-from: type=gha,scope=images-${{ matrix.arch }}
+          outputs: type=image,name=ghcr.io/akogut/flakemetry-migrate,push-by-digest=true,name-canonical=true,push=${{ github.event_name == 'push' }}
+
+      - name: Record the digests
+        if: github.event_name == 'push'
+        env:
+          ARCH: ${{ matrix.arch }}
+          WEB: ${{ steps.web.outputs.digest }}
+          API: ${{ steps.api.outputs.digest }}
+          WORKER: ${{ steps.worker.outputs.digest }}
+          MIGRATE: ${{ steps.migrate.outputs.digest }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/digests"
+          echo "$WEB" > "$RUNNER_TEMP/digests/web-$ARCH"
+          echo "$API" > "$RUNNER_TEMP/digests/api-$ARCH"
+          echo "$WORKER" > "$RUNNER_TEMP/digests/worker-$ARCH"
+          echo "$MIGRATE" > "$RUNNER_TEMP/digests/migrate-$ARCH"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'push'
+        with:
+          name: digests-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digests
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: publish ${{ matrix.target }}
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [api, worker, web, migrate]
+    steps:
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to the registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: digests
+          pattern: digests-*
+          merge-multiple: true
+
+      - name: Tag the image with the commit
+        id: index
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          image="ghcr.io/akogut/flakemetry-$TARGET"
+          docker buildx imagetools create \
+            --annotation "index:org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --tag "$image:$GITHUB_SHA" \
+            "$image@$(cat "digests/$TARGET-amd64")" \
+            "$image@$(cat "digests/$TARGET-arm64")"
+          digest=$(docker buildx imagetools inspect "$image:$GITHUB_SHA" --format '{{json .Manifest}}' | jq -r .digest)
+          echo "name=$image" >> "$GITHUB_OUTPUT"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Attest the build provenance of the multi-arch image
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.index.outputs.name }}
+          subject-digest: ${{ steps.index.outputs.digest }}
+          push-to-registry: true
+
+  latest:
+    name: move latest
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      packages: write
+    steps:
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to the registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Move latest once every image has its commit tag
+        run: |
+          for target in api worker web migrate; do
+            image="ghcr.io/akogut/flakemetry-$target"
+            docker buildx imagetools create --tag "$image:latest" "$image:$GITHUB_SHA"
+          done

@@ -12,6 +12,8 @@
     "typecheck": "turbo run typecheck",
     "lint": "turbo run lint",
     "test": "turbo run test",
+    "test:coverage": "turbo run test -- --coverage",
+    "coverage:summary": "node scripts/coverage-summary.mjs",
     "dev": "turbo run dev",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
@@ -30,31 +32,34 @@
   "devDependencies": {
     "@arethetypeswrong/core": "^0.18.5",
     "@changesets/cli": "^3.0.3",
-    "eslint": "^10.13.0",
-    "prettier": "^3.9.10",
+    "eslint": "^10.15.0",
+    "prettier": "^3.10.1",
     "publint": "^0.3.25",
-    "tsdown": "0.23.2",
-    "turbo": "^2.11.10",
+    "tsdown": "0.23.7",
+    "turbo": "^2.11.13",
     "typescript": "^6.0.3",
-    "vite": "^7.3.7"
+    "vite": "^8.3.6"
   },
   "pnpm": {
     "overrides": {
       "postcss": "^8.5.23",
       "sharp": "^0.35.5",
       "find-my-way": "^9.7.0",
-      "fast-json-stringify>fast-uri": "^4.2.1",
-      "ajv>fast-uri": "^3.1.8",
+      "fast-json-stringify>fast-uri": "^4.2.3",
+      "ajv>fast-uri": "^3.1.9",
       "brace-expansion": "^2.1.7",
-      "@fastify/ajv-compiler>fast-uri": "^3.1.8",
+      "@fastify/ajv-compiler>fast-uri": "^4.2.3",
       "js-yaml@>=3.0.0 <3.15.2": "^3.15.2",
       "js-yaml@>=4.0.0 <4.3.2": "^4.3.2",
       "@prisma/config>deepmerge-ts": "^8.0.0",
+      "@prisma/config>effect": "^3.22.1",
       "mysql2@<3.22.0": "^3.22.0",
       "baseline-browser-mapping@<2.11.0": "^2.11.0",
       "vitepress>vite": "^6.4.4",
       "launch-editor@<2.14.2": "^2.14.2",
-      "vue@>=3.0.0 <3.5.42": "^3.5.42"
+      "vue@>=3.0.0 <3.5.42": "^3.5.42",
+      "glob@>=9.0.0 <14.0.2": "^14.0.2",
+      "minimatch@>=7.0.0 <11.0.1": "^11.0.1"
     }
   }
 }

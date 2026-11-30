@@ -1,21 +1,31 @@
+const MIN_SLOTS = 14
+
 export const MiniTrend = ({
   values,
   tone = 'var(--accent)',
   max,
   label,
+  flatMessage,
 }: {
-  values: number[]
+  values: (number | null)[]
   tone?: string
   max?: number
   label?: string
+  flatMessage?: string
 }) => {
-  if (values.length === 0) return <div className="muted">No data yet.</div>
+  const present = values.filter((value): value is number => value !== null)
+  if (flatMessage && present.every((value) => value === 0)) {
+    return <div className="muted">{flatMessage}</div>
+  }
+  if (present.length === 0) return <div className="muted">No data yet.</div>
 
-  const ceiling = max ?? Math.max(...values, 1)
+  const ceiling = max ?? Math.max(...present, 1)
   const barWidth = 9
   const gap = 3
   const height = 34
-  const width = values.length * (barWidth + gap) - gap
+  const slots = Math.max(values.length, MIN_SLOTS)
+  const firstSlot = slots - values.length
+  const width = slots * (barWidth + gap) - gap
 
   return (
     <svg
@@ -28,16 +38,17 @@ export const MiniTrend = ({
       aria-label={label ?? 'trend'}
     >
       {values.map((value, index) => {
+        if (value === null) return null
         const barHeight = ceiling > 0 ? Math.max((value / ceiling) * height, 2) : 2
         return (
           <rect
             key={index}
-            x={index * (barWidth + gap)}
+            x={(firstSlot + index) * (barWidth + gap)}
             y={height - barHeight}
             width={barWidth}
             height={barHeight}
             rx={2}
-            fill={tone}
+            fill={value === 0 ? 'var(--border)' : tone}
           />
         )
       })}

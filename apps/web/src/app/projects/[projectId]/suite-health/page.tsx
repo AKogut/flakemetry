@@ -10,14 +10,12 @@ import {
 } from '@flakemetry/queries'
 
 import { MiniTrend } from '@/components/mini-trend'
+import { formatPercent, formatTestDuration, suiteName, testLocation } from '@/lib/format'
 import { requireProjectViewer } from '@/lib/viewer'
 
 const prisma = getPrismaClient()
 
 const WINDOWS = [7, 14, 30]
-
-const percent = (value: number): string => `${Math.round(value * 100)}%`
-const seconds = (ms: number): string => `${(ms / 1000).toFixed(1)}s`
 
 export default async function SuiteHealthPage({
   params,
@@ -61,6 +59,7 @@ export default async function SuiteHealthPage({
               href={`?days=${window}`}
               className="filter-tab"
               data-active={window === days}
+              aria-current={window === days ? 'page' : undefined}
             >
               {window}d
             </a>
@@ -78,18 +77,23 @@ export default async function SuiteHealthPage({
             <div className="card kpi">
               <div className="rca-label">Pass rate</div>
               <div className="kpi-value" style={{ color: 'var(--pass)' }}>
-                {percent(kpis.passRate)}
+                {formatPercent(kpis.passRate)}
               </div>
+              {kpis.skipped > 0 ? (
+                <div className="muted" style={{ fontSize: '0.8rem' }}>
+                  {kpis.skipped.toLocaleString()} skipped, not counted
+                </div>
+              ) : null}
             </div>
             <div className="card kpi">
               <div className="rca-label">Flaky rate</div>
               <div className="kpi-value" style={{ color: 'var(--flaky)' }}>
-                {percent(kpis.flakyRate)}
+                {formatPercent(kpis.flakyRate)}
               </div>
             </div>
             <div className="card kpi">
               <div className="rca-label">Avg test duration</div>
-              <div className="kpi-value">{seconds(kpis.avgDurationMs)}</div>
+              <div className="kpi-value">{formatTestDuration(kpis.avgDurationMs)}</div>
             </div>
             <div className="card kpi">
               <div className="rca-label">Executions</div>
@@ -120,12 +124,13 @@ export default async function SuiteHealthPage({
             </div>
             <div className="card">
               <div className="rca-label" style={{ marginBottom: '0.5rem' }}>
-                Flaky tests over time
+                Tests above the quarantine bar over time
               </div>
               <MiniTrend
                 values={flakyTrend.map((point) => point.flakyCount)}
                 tone="var(--flaky)"
-                label="flaky test count per day"
+                label="tests above the quarantine bar per day"
+                flatMessage="No test was above the quarantine bar in this window."
               />
             </div>
           </div>
@@ -144,12 +149,17 @@ export default async function SuiteHealthPage({
                       <tr key={test.testIdentityId}>
                         <td>
                           <a href={testHref(test.testIdentityId)}>{test.title}</a>
+                          {test.variant ? (
+                            <span className="pill" style={{ marginLeft: '0.4rem' }}>
+                              {test.variant}
+                            </span>
+                          ) : null}
                           <div className="mono muted" style={{ fontSize: '0.72rem' }}>
-                            {test.suite}
+                            {testLocation(test.suite, test.filePath)}
                           </div>
                         </td>
                         <td style={{ textAlign: 'right', fontWeight: 600 }}>
-                          {seconds(test.avgDurationMs)}
+                          {formatTestDuration(test.avgDurationMs)}
                         </td>
                       </tr>
                     ))}
@@ -162,8 +172,11 @@ export default async function SuiteHealthPage({
               <div className="rca-label" style={{ marginBottom: '0.6rem' }}>
                 Most failing tests
               </div>
+              <p className="muted" style={{ fontSize: '0.8rem', margin: '-0.3rem 0 0.6rem' }}>
+                Runs that failed on the first attempt.
+              </p>
               {leaderboards.mostFailing.length === 0 ? (
-                <div className="empty">No failures in this window.</div>
+                <div className="empty">No test failed a first attempt in this window.</div>
               ) : (
                 <table>
                   <tbody>
@@ -171,18 +184,33 @@ export default async function SuiteHealthPage({
                       <tr key={test.testIdentityId}>
                         <td>
                           <a href={testHref(test.testIdentityId)}>{test.title}</a>
+                          {test.variant ? (
+                            <span className="pill" style={{ marginLeft: '0.4rem' }}>
+                              {test.variant}
+                            </span>
+                          ) : null}
                           <div className="mono muted" style={{ fontSize: '0.72rem' }}>
-                            {test.suite}
+                            {testLocation(test.suite, test.filePath)}
                           </div>
                         </td>
                         <td style={{ textAlign: 'right', fontWeight: 600, color: 'var(--fail)' }}>
-                          {percent(test.failRate)}
+                          {formatPercent(test.failRate)}
+                          <div className="muted" style={{ fontSize: '0.72rem', fontWeight: 400 }}>
+                            {test.failedRuns} of {test.runs}
+                          </div>
                         </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               )}
+              {leaderboards.failingHooks > 0 ? (
+                <p className="muted" style={{ fontSize: '0.8rem', margin: '0.6rem 0 0' }}>
+                  {leaderboards.failingHooks} failing{' '}
+                  {leaderboards.failingHooks === 1 ? 'hook' : 'hooks'} not listed: a hook is only
+                  reported when it fails, so it has no rate.
+                </p>
+              ) : null}
             </div>
           </div>
 
@@ -193,7 +221,7 @@ export default async function SuiteHealthPage({
             {suites.length === 0 ? (
               <div className="empty">No suite data yet.</div>
             ) : (
-              <table>
+              <table className="table-stack">
                 <thead>
                   <tr>
                     <th>Suite</th>
@@ -206,8 +234,8 @@ export default async function SuiteHealthPage({
                 <tbody>
                   {suites.map((suite) => (
                     <tr key={suite.suite}>
-                      <td className="mono">
-                        {suite.suite || '(root)'}
+                      <td className="mono stack-main">
+                        {suiteName(suite.suite)}
                         {isSuiteRegressed(suite.days) ? (
                           <span className="pill pill-candidate" style={{ marginLeft: '0.5rem' }}>
                             regressed
@@ -220,25 +248,28 @@ export default async function SuiteHealthPage({
                         ) : null}
                       </td>
                       <td
+                        data-label="Fail rate"
                         style={{
                           textAlign: 'right',
                           color: suite.failRate > 0 ? 'var(--fail)' : undefined,
                         }}
                       >
-                        {percent(suite.failRate)}
+                        {suite.ran === 0 ? '—' : formatPercent(suite.failRate)}
                       </td>
-                      <td style={{ textAlign: 'right' }}>{seconds(suite.avgDurationMs)}</td>
-                      <td style={{ textAlign: 'right' }} className="muted">
+                      <td data-label="Avg duration" style={{ textAlign: 'right' }}>
+                        {formatTestDuration(suite.avgDurationMs)}
+                      </td>
+                      <td data-label="Executions" style={{ textAlign: 'right' }} className="muted">
                         {suite.total}
                       </td>
-                      <td>
+                      <td className="stack-main">
                         <MiniTrend
                           values={suite.days.map((point) =>
-                            point.total > 0 ? (point.failed + point.flaky) / point.total : 0,
+                            point.ran > 0 ? (point.failed + point.flaky) / point.ran : null,
                           )}
                           max={1}
                           tone="var(--fail)"
-                          label={`${suite.suite} fail rate trend`}
+                          label={`${suiteName(suite.suite)} fail rate trend`}
                         />
                       </td>
                     </tr>

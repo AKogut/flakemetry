@@ -5,6 +5,9 @@ hero:
   name: Flakemetry
   text: Test intelligence, OpenTelemetry-native
   tagline: Treat every test run as a trace, not a report. Explainable flaky detection and AI root-cause across every run, branch, and refactor.
+  image:
+    src: /hero-test-page.png
+    alt: A test's page in the live demo, with its flaky score, its last 60 executions and the reasons behind the score
   actions:
     - theme: brand
       text: Get started
@@ -31,7 +34,7 @@ features:
   - title: CI-native, never blocks
     details: The write path returns 202 instantly and does the heavy work asynchronously. A GitHub Action and sticky PR comment ship out of the box.
   - title: Works with any runner
-    details: Native reporters for Playwright, Vitest, and Jest — plus JUnit XML ingestion for pytest, Go, Ruby, PHPUnit, and anything else.
+    details: Native reporters for Playwright, Vitest, Jest, and pytest — plus Allure results, XCUITest summaries, and JUnit XML for Go, Ruby, PHPUnit, and anything else.
 ---
 
 ## Why Flakemetry
@@ -46,3 +49,50 @@ instead of bolted-on hacks. That single decision is the platform's technical moa
 
 Ready to try it? [Self-host in one command](/guide/self-hosting), then
 [send your first run](/guide/reporters).
+
+## See it on real test suites
+
+<video controls muted playsinline preload="metadata" width="100%" src="https://akogut.github.io/flakemetry/flakemetry-demo.mp4"></video>
+
+A one-minute walk through the [live demo](https://akogut.github.io/flakemetry/demo/), which runs on the real CI history of public test suites.
+
+<style>
+.VPHero.has-image .image-src {
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 12px;
+  box-shadow: var(--vp-shadow-3);
+}
+
+@media (max-width: 959px) {
+  .VPHero.has-image .image {
+    order: 3;
+    margin: 40px 0 0;
+  }
+
+  .VPHero.has-image .image-container {
+    width: 100%;
+    max-width: 560px;
+    height: auto;
+  }
+
+  .VPHero.has-image .image-src {
+    position: static;
+    transform: none;
+    width: 100%;
+    max-width: 100%;
+    max-height: none;
+  }
+}
+
+@media (min-width: 960px) {
+  .VPHero.has-image .image-container {
+    transform: none;
+  }
+
+  .VPHero.has-image .image-src {
+    width: 500px;
+    max-width: calc(100% - 24px);
+    max-height: none;
+  }
+}
+</style>

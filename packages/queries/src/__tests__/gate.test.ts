@@ -229,6 +229,17 @@ describe('renderGateComment', () => {
     expect(tableRow).not.toMatch(/``/)
     expect(tableRow).toContain('boom \\|')
   })
+
+  it('keeps a backslash in a test title from opening a cell', () => {
+    const gate = baseGate()
+    gate.tests[0]!.title = 'splits on a\\|b'
+    gate.tests[0]!.filePath = 'tests\\login.spec.ts'
+    const row = renderGateComment(gate)
+      .split('\n')
+      .find((line) => line.includes('splits on'))
+    expect(row).toContain('splits on a\\\\\\|b')
+    expect(row).toContain('`tests/login.spec.ts`')
+  })
 })
 
 describe.skipIf(!hasDb)('getPrGate', () => {

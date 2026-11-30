@@ -1,5 +1,27 @@
 # @flakemetry/playwright-reporter
 
+## 0.3.0
+
+### Minor Changes
+
+- e537939: Node 22.15 or later is now required, and each package declares it in `engines`. `@flakemetry/sdk` moves to OpenTelemetry 3, which needs that Node and `@opentelemetry/api` 1.10; the reporters are tested on Node 22.15 exactly.
+- 8266a7b: A test's browser, platform or target is now part of its identity. Playwright records the project as the variant when a config has more than one, and `FLAKEMETRY_VARIANT` or `flakemetry import --variant` sets it for any other runner, so a test that always fails on one browser no longer reads as flaky everywhere. A single-project config keeps its identities and history. Parameters now travel over OTLP too, which they did not before, so both transports produce the same identity.
+
+### Patch Changes
+
+- Updated dependencies [cd650e8]
+- Updated dependencies [a39cda2]
+- Updated dependencies [52c2efa]
+- Updated dependencies [be44ef1]
+- Updated dependencies [29227ef]
+- Updated dependencies [2621169]
+- Updated dependencies [e537939]
+- Updated dependencies [3b96511]
+- Updated dependencies [d067b41]
+- Updated dependencies [8266a7b]
+  - @flakemetry/contracts@0.5.0
+  - @flakemetry/sdk@0.4.0
+
 ## 0.2.0
 
 ### Minor Changes
