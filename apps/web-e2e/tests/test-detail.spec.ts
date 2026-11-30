@@ -49,6 +49,8 @@ test('an older failure of the regression has no analysis of its own', async ({ p
   await page.getByRole('link', { name: 'Inspect' }).first().click()
 
   await expect(page).toHaveURL(/\?execution=/)
-  await expect(page.getByText('No analysis for this failure yet.', { exact: false })).toBeVisible()
+  await expect(page.getByText('Failure', { exact: true })).toBeVisible()
+  await expect(page.getByText(ANALYSIS.error).first()).toBeVisible()
+  await expect(page.getByText('Root cause analysis')).toHaveCount(0)
   await expect(page.getByText(ANALYSIS.summary)).toHaveCount(0)
 })
