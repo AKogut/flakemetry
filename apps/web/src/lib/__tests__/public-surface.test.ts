@@ -65,6 +65,16 @@ describe('what a visitor can reach', () => {
     expect(page).toMatch(/\{selected \? \(\s*<div[^>]*>\s*<FailurePanel failure=\{selected\} \/>/)
   })
 
+  it('finds the analysis of the selected failure by its signature, against its own history', () => {
+    const page = source(join(PROJECT, 'tests/[testId]/page.tsx'))
+    expect(page).toMatch(
+      /getExecutionRca\(prisma, projectId, selected\.executionId, HISTORY_LIMIT\)/,
+    )
+    expect(page).toMatch(/getTest\(prisma, projectId, testId, HISTORY_LIMIT\)/)
+    expect(page).toMatch(/<RcaPanel report=\{rcaReport\}[^>]*occurrence=\{rcaOccurrence\}/)
+    expect(page).not.toMatch(/\bgetRca\(/)
+  })
+
   it('renders no form on a read page outside the test page, where controls are guarded', () => {
     for (const page of PUBLIC_PAGES.filter((file) => !file.endsWith('[testId]/page.tsx'))) {
       expect(source(page), page).not.toMatch(/<form|action=\{/)

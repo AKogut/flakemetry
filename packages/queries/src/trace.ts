@@ -1,6 +1,8 @@
 import type { ArtifactRef, IngestSpan, TestStatus } from '@flakemetry/contracts'
 import type { PrismaClient } from '@flakemetry/db'
 
+import { analysedExecutionIds } from './rca'
+
 export interface ExecutionTrace {
   id: string
   orgId: string
@@ -40,6 +42,7 @@ export const getExecutionTrace = async (
       errorMessage: true,
       otelTraceId: true,
       otelSpanId: true,
+      errorSignatureId: true,
       spans: true,
       artifactsRef: true,
       identity: { select: { title: true, suite: true, filePath: true } },
@@ -48,6 +51,7 @@ export const getExecutionTrace = async (
     },
   })
   if (!execution) return null
+  const analysed = await analysedExecutionIds(prisma, projectId, [execution])
 
   return {
     id: execution.id,
@@ -65,7 +69,7 @@ export const getExecutionTrace = async (
     branch: execution.run.branch,
     traceId: execution.otelTraceId,
     rootSpanId: execution.otelSpanId,
-    hasRca: execution.rcaReport !== null,
+    hasRca: analysed.has(execution.id),
     spans: ((execution.spans as IngestSpan[] | null) ?? []).map((span) => ({
       ...span,
       startedAt: new Date(span.startedAt),

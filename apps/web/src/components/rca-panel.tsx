@@ -2,6 +2,8 @@ import type { RcaGetResult } from '@flakemetry/contracts'
 
 import { submitRcaFeedback } from '@/lib/actions/rca'
 
+import { type RcaOccurrenceContext, RcaOccurrenceNote } from './rca-occurrence'
+
 const percent = (value: number): string => `${Math.round(value * 100)}%`
 
 export interface RcaFeedbackState {
@@ -15,9 +17,11 @@ export interface RcaFeedbackState {
 export const RcaPanel = ({
   report,
   feedback,
+  occurrence,
 }: {
   report: NonNullable<RcaGetResult>
   feedback?: RcaFeedbackState | null
+  occurrence?: RcaOccurrenceContext | null
 }) => (
   <div className="card rca">
     <div className="row-between" style={{ marginBottom: '0.75rem' }}>
@@ -26,6 +30,8 @@ export const RcaPanel = ({
         {report.llmModel} · {report.tokenCost.toLocaleString()} tokens
       </span>
     </div>
+
+    {occurrence ? <RcaOccurrenceNote {...occurrence} /> : null}
 
     <p style={{ marginBottom: '0.75rem' }}>{report.summary}</p>
 

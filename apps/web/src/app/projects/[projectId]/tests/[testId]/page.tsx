@@ -5,9 +5,9 @@ import {
   getClusterImpact,
   getEffectiveProjectPolicy,
   getExecutionCluster,
+  getExecutionRca,
   getFlakeBisect,
   getParamBuckets,
-  getRca,
   getRcaFeedback,
   getTest,
   listPluginSignals,
@@ -76,7 +76,18 @@ export default async function TestDetailPage({
   const failures = timeline.filter((point) => point.status === 'fail')
   const selected =
     failures.find((point) => point.executionId === selectedExecutionId) ?? failures[0] ?? null
-  const rcaReport = selected ? await getRca(prisma, projectId, selected.executionId) : null
+  const rca = selected
+    ? await getExecutionRca(prisma, projectId, selected.executionId, HISTORY_LIMIT)
+    : null
+  const rcaReport = rca?.report ?? null
+  const rcaOccurrence =
+    rca?.writtenFor && selected
+      ? {
+          writtenFor: rca.writtenFor,
+          shown: { testIdentityId: testId, startedAt: selected.startedAt },
+          projectId,
+        }
+      : null
   const rcaFeedback =
     rcaReport && user && isMember
       ? await getRcaFeedback(prisma, rcaReport.id, user.id).then((existing) => ({
@@ -546,7 +557,7 @@ export default async function TestDetailPage({
 
       {rcaReport ? (
         <div style={{ marginBottom: '1.25rem' }}>
-          <RcaPanel report={rcaReport} feedback={rcaFeedback} />
+          <RcaPanel report={rcaReport} feedback={rcaFeedback} occurrence={rcaOccurrence} />
         </div>
       ) : null}
 
