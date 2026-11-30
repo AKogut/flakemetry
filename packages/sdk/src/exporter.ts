@@ -4,6 +4,7 @@ import { resourceFromAttributes } from '@opentelemetry/resources'
 import { InMemorySpanExporter, SimpleSpanProcessor, TracerProvider } from '@opentelemetry/sdk-trace'
 
 import { CONVENTIONS_VERSION, RESOURCE_ATTR } from './conventions'
+import { trimTrailingSlashes } from './endpoint'
 import type { TestRunRecorder } from './recorder'
 import { emitRunSpans } from './spans'
 
@@ -21,7 +22,7 @@ export const exportRunOverOtlp = async (
   idempotencyKey: string,
   options: OtlpExporterOptions,
 ): Promise<void> => {
-  const endpoint = options.endpoint.replace(/\/+$/, '')
+  const endpoint = trimTrailingSlashes(options.endpoint)
   const { context } = recorder
 
   const resource = resourceFromAttributes({

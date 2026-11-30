@@ -113,8 +113,11 @@ const inlineCode = (value: string): string => `\`${value.replace(/[`\r\n]/g, '')
 const escapeCell = (value: string): string =>
   value
     .replace(/`/g, '')
+    .replace(/\\/g, '\\\\')
     .replace(/\|/g, '\\|')
     .replace(/[\r\n]/g, ' ')
+
+const displayPath = (filePath: string): string => filePath.replaceAll('\\', '/')
 
 export const renderGateComment = (gate: PrGate): string => {
   const verdict =
@@ -136,7 +139,7 @@ export const renderGateComment = (gate: PrGate): string => {
 
   lines.push('', '| Test | In this run | Verdict | On base |', '| --- | --- | --- | --- |')
   for (const test of gate.tests) {
-    const label = `${inlineCode(escapeCell(test.filePath))} › ${escapeCell(testLabel(test))}`
+    const label = `${inlineCode(escapeCell(displayPath(test.filePath)))} › ${escapeCell(testLabel(test))}`
     const state = test.status === 'fail' ? 'failed' : 'flaked'
     const flag =
       test.classification === 'new_failure'

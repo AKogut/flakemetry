@@ -18,9 +18,15 @@ interface OllamaChatResponse {
   eval_count?: number
 }
 
+const trimTrailingSlashes = (value: string): string => {
+  let end = value.length
+  while (end > 0 && value[end - 1] === '/') end -= 1
+  return value.slice(0, end)
+}
+
 export const createOllamaProvider = (options: OllamaProviderOptions = {}): LlmProvider => {
   const model = options.model ?? DEFAULT_OLLAMA_MODEL
-  const endpoint = (options.endpoint ?? DEFAULT_OLLAMA_ENDPOINT).replace(/\/+$/, '')
+  const endpoint = trimTrailingSlashes(options.endpoint ?? DEFAULT_OLLAMA_ENDPOINT)
   const timeoutMs = options.timeoutMs ?? DEFAULT_OLLAMA_TIMEOUT_MS
   const fetchImpl = options.fetchImpl ?? globalThis.fetch
 
