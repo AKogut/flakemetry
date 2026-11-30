@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
+import { trimTrailingSlashes } from './endpoint'
+
 const LOCATIONS = ['CODEOWNERS', join('.github', 'CODEOWNERS'), join('docs', 'CODEOWNERS')]
 
 export interface FindCodeownersDeps {
@@ -45,7 +47,7 @@ export interface UploadCodeownersParams {
 
 export const uploadCodeowners = async (params: UploadCodeownersParams): Promise<boolean> => {
   const fetchImpl = params.fetchImpl ?? fetch
-  const endpoint = params.endpoint.replace(/\/+$/, '')
+  const endpoint = trimTrailingSlashes(params.endpoint)
   const response = await fetchImpl(`${endpoint}/v1/codeowners`, {
     method: 'PUT',
     headers: {

@@ -20,6 +20,9 @@ on:
         type: choice
         options: [testpypi, pypi]
 
+permissions:
+  contents: read
+
 defaults:
   run:
     working-directory: packages/pytest-flakemetry

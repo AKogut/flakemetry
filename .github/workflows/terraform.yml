@@ -13,6 +13,9 @@ on:
       - 'deploy/helm/flakemetry/values.yaml'
       - '.github/workflows/terraform.yml'
 
+permissions:
+  contents: read
+
 jobs:
   module:
     name: terraform module

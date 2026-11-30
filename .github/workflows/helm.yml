@@ -15,6 +15,9 @@ on:
       - 'packages/db/prisma/**'
       - '.github/workflows/helm.yml'
 
+permissions:
+  contents: read
+
 jobs:
   chart:
     name: lint + template (helm ${{ matrix.helm }})

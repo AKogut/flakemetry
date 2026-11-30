@@ -4,6 +4,8 @@ import { dirname, join } from 'node:path'
 import { flakemetryConfigSchema, type NotificationRouting } from '@flakemetry/contracts'
 import { parse } from 'yaml'
 
+import { trimTrailingSlashes } from './endpoint'
+
 const CONFIG_FILENAMES = ['flakemetry.yml', 'flakemetry.yaml']
 
 export interface FindRoutingDeps {
@@ -43,7 +45,7 @@ export interface UploadRoutingParams {
 
 export const uploadNotificationRouting = async (params: UploadRoutingParams): Promise<boolean> => {
   const fetchImpl = params.fetchImpl ?? fetch
-  const endpoint = params.endpoint.replace(/\/+$/, '')
+  const endpoint = trimTrailingSlashes(params.endpoint)
   const response = await fetchImpl(`${endpoint}/v1/notifications/routing`, {
     method: 'PUT',
     headers: {

@@ -13,6 +13,9 @@ on:
       - '.github/workflows/audit.yml'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   advisories:
     name: no high-severity advisories in production dependencies
