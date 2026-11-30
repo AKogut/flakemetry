@@ -32,6 +32,14 @@ If the command fails without writing results, for example because a readiness ch
 the device never started, the run is reported as failed with no tests, so the worst nights do not
 look like nights nobody ran anything. The exit code is still the command's.
 
+A `flakemetry.yml` that does not parse or validate does not stop the command either. `run` names
+the problem on stderr, carries on without the file, and still exits with the command's code:
+
+```
+flakemetry: ignoring the config — /work/web/flakemetry.yml is not valid YAML:
+  - line 3, column 1: Tabs are not allowed as indentation
+```
+
 ## `flakemetry flaky`
 
 Lists flaky tests for the project, worst first. Needs a token with the **`read`** scope — see
@@ -76,6 +84,10 @@ Checks the configuration file, the endpoint, whether it answers, and what the to
 allowed to do.
 
 ```
+✓ config: found /work/web/flakemetry.yml
+! config keys: these keys in flakemetry.yml take no effect:
+  flaky.threshold — set it on the Policy page (Flaky threshold) or with FLAKEMETRY_FLAKY_THRESHOLD
+  ignore — it has no equivalent, and every test that reports is analysed
 ✓ endpoint: https://flakemetry.internal
 ✓ reachable: answered 200
 ✓ token: present (fmk_…037e)
@@ -85,9 +97,28 @@ allowed to do.
 The token is always redacted: this is the command people paste into a chat when something is
 wrong.
 
-A missing **read** scope is a warning, not a failure, and `doctor` still exits `0` — an
-upload-only token is a perfectly good CI setup, and failing would break the pipeline that has
-one. Only a missing endpoint, an unreachable server or a rejected token exit non-zero.
+`config keys` appears when `flakemetry.yml` sets keys that validate but are never sent to the
+server, and says where each setting lives instead. See
+[Keys with no effect](/reference/configuration#keys-with-no-effect). With `--json` the check
+lists them under `keys`, each with its `key`, `value` and `instead`.
+
+A missing **read** scope and keys that take no effect are warnings, not failures, and `doctor`
+still exits `0` — an upload-only token is a perfectly good CI setup, and failing would break the
+pipeline that has one. A config file that does not parse or validate, a missing endpoint, an
+unreachable server or a rejected token exit `1`.
+
+A config file that does not parse or validate is a failed `config` check that names each problem.
+The other checks still run, taking the endpoint from `FLAKEMETRY_ENDPOINT` because the file's
+cannot be read:
+
+```
+✗ config: /work/web/flakemetry.yml is not valid YAML:
+  - line 3, column 1: Tabs are not allowed as indentation
+✓ endpoint: https://flakemetry.internal
+✓ reachable: answered 200
+✓ token: present (fmk_…037e)
+! read scope: valid token without the read scope — uploads will work, queries will not
+```
 
 ## `flakemetry upload [file]`
 
@@ -172,11 +203,71 @@ Anything unparseable or empty is named on stderr rather than dropped quietly.
 
 ## `flakemetry config`
 
-Prints the resolved configuration and where each value came from — the config file (if
-any), environment, and whether a token is present (redacted). Add `--json` for machine
-output.
+Prints the config file in use (if any), whether a token is present (redacted), and the values
+in force after the file and the environment are merged: `endpoint` and `notifications`, the only
+two keys that take effect from the file.
 
 ```bash
 flakemetry config
 flakemetry config --json
 ```
+
+With a file that also sets `flaky.threshold`, it prints:
+
+```
+config file: /work/web/flakemetry.yml
+token: fmk_…037e
+in force:
+{
+  "endpoint": "https://flakemetry.internal",
+  "notifications": {
+    "channels": []
+  }
+}
+flakemetry: these keys in flakemetry.yml take no effect:
+  flaky.threshold — set it on the Policy page (Flaky threshold) or with FLAKEMETRY_FLAKY_THRESHOLD
+```
+
+The last two lines go to stderr, and only when the file sets keys that take no effect. With
+`--json` stderr stays quiet and those keys are listed under `withoutEffect` instead:
+
+```json
+{
+  "configPath": "/work/web/flakemetry.yml",
+  "config": {
+    "endpoint": "https://flakemetry.internal",
+    "notifications": {
+      "channels": []
+    }
+  },
+  "withoutEffect": [
+    {
+      "key": "flaky.threshold",
+      "value": 0.7,
+      "instead": "set it on the Policy page (Flaky threshold) or with FLAKEMETRY_FLAKY_THRESHOLD"
+    }
+  ],
+  "tokenPresent": true
+}
+```
+
+## When `flakemetry.yml` is wrong
+
+A config file that is not valid YAML, or that sets a value the schema rejects, is reported on
+stderr with each problem it found, and the command exits `1`. A parse error names the file, the
+line and the column:
+
+```
+flakemetry: /work/web/flakemetry.yml is not valid YAML:
+  - line 3, column 1: Tabs are not allowed as indentation
+```
+
+```
+flakemetry: invalid flakemetry configuration:
+  - flaky.threshold: Too big: expected number to be <=1
+```
+
+That is what `config` does, and what `upload`, `junit`, `allure`, `xcresult`, `import`, `flaky`
+and `quarantine` do when they need the endpoint from the file. With `--endpoint` or
+`FLAKEMETRY_ENDPOINT` set they do not read it. `doctor` reports the problem as a failed `config`
+check, and `run` names it and runs the command anyway.
