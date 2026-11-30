@@ -71,10 +71,10 @@ jobs:
       - name: Build the dashboard and the suite
         run: pnpm turbo run build --filter @flakemetry/web... --filter @flakemetry/web-e2e...
 
-      - name: Install Chromium
-        run: pnpm --filter @flakemetry/web-e2e exec playwright install --with-deps chromium
+      - name: Install Chromium and WebKit
+        run: pnpm --filter @flakemetry/web-e2e exec playwright install --with-deps chromium webkit
 
-      - name: Run the browser tests against next start
+      - name: Run the browser tests against next start, over plain http
         env:
           REPEAT_EACH: ${{ inputs.repeat-each || '1' }}
         run: pnpm --filter @flakemetry/web-e2e e2e --repeat-each="$REPEAT_EACH"

@@ -76,6 +76,7 @@ jobs:
       - name: Run the browser tests through our own Playwright reporter
         if: ${{ !cancelled() }}
         env:
+          E2E_BROWSERS: chromium
           FLAKEMETRY_OUTPUT_FILE: ${{ github.workspace }}/apps/web-e2e/flakemetry-results.json
         run: pnpm --filter @flakemetry/web-e2e e2e --retries=1
 
