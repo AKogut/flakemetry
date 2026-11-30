@@ -1,5 +1,33 @@
 # @flakemetry/sdk
 
+## 0.4.0
+
+### Minor Changes
+
+- e537939: Node 22.15 or later is now required, and each package declares it in `engines`. `@flakemetry/sdk` moves to OpenTelemetry 3, which needs that Node and `@opentelemetry/api` 1.10; the reporters are tested on Node 22.15 exactly.
+- d067b41: A run that fails before any test executes is no longer invisible. `flakemetry run` reports a failed run with no tests when the command fails without writing results, and still exits with the command's code. A run now also records its variant from `FLAKEMETRY_VARIANT`.
+- 8266a7b: A test's browser, platform or target is now part of its identity. Playwright records the project as the variant when a config has more than one, and `FLAKEMETRY_VARIANT` or `flakemetry import --variant` sets it for any other runner, so a test that always fails on one browser no longer reads as flaky everywhere. A single-project config keeps its identities and history. Parameters now travel over OTLP too, which they did not before, so both transports produce the same identity.
+
+### Patch Changes
+
+- 2621169: Jobs of a CI matrix no longer lose their results. Reporters add a digest of the results to the idempotency key, so jobs that share a CI run id get their own key and their artifacts no longer overwrite each other. `flakemetry upload`, `flakemetry junit` and `flakemetry import` now say when the server already had a run, instead of reporting it as uploaded.
+- Updated dependencies [cd650e8]
+- Updated dependencies [a39cda2]
+- Updated dependencies [52c2efa]
+- Updated dependencies [6d1a75e]
+- Updated dependencies [be44ef1]
+- Updated dependencies [29227ef]
+- Updated dependencies [ecf9da1]
+- Updated dependencies [2621169]
+- Updated dependencies [e537939]
+- Updated dependencies [5644555]
+- Updated dependencies [3b96511]
+- Updated dependencies [d067b41]
+- Updated dependencies [a8c2e78]
+- Updated dependencies [8266a7b]
+  - @flakemetry/contracts@0.5.0
+  - @flakemetry/core@0.3.0
+
 ## 0.3.0
 
 ### Minor Changes
