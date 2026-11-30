@@ -2,6 +2,8 @@ import { z } from 'zod'
 
 import { idSchema, timestampSchema } from '../common'
 
+export const KNOWN_ISSUE_MODEL = 'known-issue'
+
 export const rcaSimilarPastSchema = z.object({
   signatureId: idSchema,
   summary: z.string(),
@@ -11,7 +13,7 @@ export const rcaSimilarPastSchema = z.object({
 export const rcaReportSchema = z.object({
   id: idSchema,
   projectId: idSchema,
-  executionId: idSchema,
+  executionId: idSchema.nullable(),
   signatureId: idSchema,
   summary: z.string().min(1),
   likelyCause: z.string().min(1),

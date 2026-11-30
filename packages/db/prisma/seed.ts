@@ -247,6 +247,7 @@ async function main() {
   const executions: Prisma.TestExecutionCreateManyInput[] = []
   const signatureCounts: Record<string, number> = { timeout: 0, race: 0, assertion: 0 }
   let latestOrdersFailureId: string | null = null
+  let latestOrdersFailureAt: Date | null = null
 
   for (let runIndex = 0; runIndex < RUN_COUNT; runIndex += 1) {
     const isRerun = runIndex % 6 === 5
@@ -303,6 +304,7 @@ async function main() {
 
       if (test.behavior === 'regression' && firstStatus === 'fail') {
         latestOrdersFailureId = firstId
+        latestOrdersFailureAt = new Date(executionStart)
       }
 
       if (needsRetry) {
@@ -424,6 +426,7 @@ async function main() {
       data: {
         ...tenant,
         executionId: latestOrdersFailureId,
+        executionStartedAt: latestOrdersFailureAt,
         signatureId: signatures.assertion?.id ?? '',
         summary: 'Orders API rejects the payload the test sends since the last five runs',
         likelyCause:

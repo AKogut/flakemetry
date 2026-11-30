@@ -1,9 +1,10 @@
 import type { LlmProvider } from '@flakemetry/ai'
+import { KNOWN_ISSUE_MODEL } from '@flakemetry/contracts'
 import { createPrismaClient } from '@flakemetry/db'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createEventBus, type DomainEventMap } from '../events'
-import { type FailureRecord, KNOWN_ISSUE_MODEL, processFailures } from '../rca'
+import { type FailureRecord, processFailures } from '../rca'
 
 const hasDb = Boolean(process.env.DATABASE_URL)
 const prisma = createPrismaClient()
@@ -489,6 +490,35 @@ describe.skipIf(!hasDb)('known-issue fast path', () => {
     const report = await prisma.rcaReport.findUniqueOrThrow({ where: { executionId: second } })
     expect(report.llmModel).toBe(KNOWN_ISSUE_MODEL)
     expect(report.tokenCost).toBe(0)
+  })
+
+  it('keeps on each report when the failure it was written for started', async () => {
+    const first = await seed()
+    const options = {
+      orgId: first.orgId,
+      projectId: first.projectId,
+      now: new Date(NOW.getTime() + 60_000),
+      provider: fakeProvider(),
+      aiEnabled: true,
+      dailyTokenBudget: 10_000,
+    }
+    await processFailures(prisma, options, [failure(first.executionId)])
+    await markClusterKnown(first.projectId, 'JIRA-42')
+    const second = await seedExecution(first, 'Timeout 30000ms exceeded for someone@example.com')
+    await processFailures(prisma, options, [
+      failure(second, 'Timeout 30000ms exceeded for someone@example.com'),
+    ])
+
+    const reports = await prisma.rcaReport.findMany({
+      where: { projectId: first.projectId },
+      orderBy: { llmModel: 'asc' },
+      select: { llmModel: true, executionStartedAt: true },
+    })
+
+    expect(reports).toEqual([
+      { llmModel: 'fake-model', executionStartedAt: NOW },
+      { llmModel: KNOWN_ISSUE_MODEL, executionStartedAt: NOW },
+    ])
   })
 
   it('labels a known failure even when no provider is configured at all', async () => {

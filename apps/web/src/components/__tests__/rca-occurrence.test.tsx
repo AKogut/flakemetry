@@ -1,4 +1,4 @@
-import type { RcaOccurrence } from '@flakemetry/queries'
+import type { RcaOccurrence, RetainedOccurrence } from '@flakemetry/queries'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 
@@ -9,7 +9,8 @@ const TEST = '22222222-2222-4222-8222-222222222222'
 const OTHER_TEST = '33333333-3333-4333-8333-333333333333'
 const FIRST = '44444444-4444-4444-8444-444444444444'
 
-const writtenFor = (over: Partial<RcaOccurrence> = {}): RcaOccurrence => ({
+const writtenFor = (over: Partial<RetainedOccurrence> = {}): RetainedOccurrence => ({
+  retained: true,
   executionId: FIRST,
   testIdentityId: TEST,
   testTitle: 'adds an item to the cart',
@@ -51,6 +52,26 @@ describe('RcaOccurrenceNote', () => {
     expect(markup).toContain(
       `>Written for an earlier failure with the same error, on ${link(OTHER_TEST)}, in another test: logs in.</p>`,
     )
+  })
+
+  it('says the failure it was written for is no longer retained, with its date and no link', () => {
+    const pruned: RcaOccurrence = { retained: false, startedAt: new Date('2026-11-03T14:30:00Z') }
+    const markup = note(pruned)
+
+    expect(markup).toContain(
+      '>Written for an earlier failure with the same error, on Nov 3, 14:30. That failure is no longer retained.</p>',
+    )
+    expect(markup).not.toContain('<a ')
+    expect(occurrenceHref(PROJECT, pruned)).toBeNull()
+  })
+
+  it('says only that the failure is gone when the report never recorded its date', () => {
+    const markup = note({ retained: false, startedAt: null })
+
+    expect(markup).toContain(
+      '>Written for a failure with the same error that is no longer retained.</p>',
+    )
+    expect(markup).not.toContain('earlier')
   })
 
   it('does not call a later failure an earlier one', () => {
