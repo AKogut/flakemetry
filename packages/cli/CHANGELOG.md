@@ -1,5 +1,18 @@
 # @flakemetry/cli
 
+## 0.4.1
+
+### Patch Changes
+
+- 56bc190: The CLI now says when `flakemetry.yml` sets a key that takes no effect. Only `endpoint` and `notifications.channels` are used from the file. `project`, `flaky`, `quarantine`, `ai`, `ignore` and `retention` still validate but never reach the server, so anyone who can push cannot change scoring or quarantine for the whole project. Every command that reads the file names those keys once on stderr and says where each setting lives instead: the Policy page and its `FLAKEMETRY_*` variable. `ignore` has no equivalent. `flakemetry doctor` lists them as a warning without changing its exit code. `flakemetry config` prints only the values in force, and with `--json` it lists the rest under `withoutEffect`. The schema describes those keys as having no effect, and `configKeysWithoutEffect` returns the ones a file sets.
+- 0b4dd81: A `flakemetry.yml` that is not valid YAML is now a diagnosis instead of a crash. A tab in the indentation, an unclosed quote or a duplicate key used to print a `YAMLParseError` stack trace and exit 7. The CLI now names the file and the line and column of each problem, with no stack, and exits 1, the same as for a file that does not validate. An unclosed quote is pointed at where it opens rather than at the end of the file, and a file that cannot be read at all is named too. `flakemetry doctor` reports a file that does not parse or validate as a failed `config` check and still runs the other checks. `flakemetry run` still names the problem, runs the command and exits with its code.
+- Updated dependencies [56bc190]
+- Updated dependencies [d6be269]
+- Updated dependencies [c904d7b]
+- Updated dependencies [13a3128]
+  - @flakemetry/contracts@0.6.0
+  - @flakemetry/sdk@0.4.1
+
 ## 0.4.0
 
 ### Minor Changes

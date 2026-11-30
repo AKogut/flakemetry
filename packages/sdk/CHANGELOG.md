@@ -1,5 +1,16 @@
 # @flakemetry/sdk
 
+## 0.4.1
+
+### Patch Changes
+
+- 13a3128: The SDK strips trailing slashes from an endpoint without a regular expression. The old one took time that grew with the square of the number of slashes inside the URL, which a long run of slashes could turn into seconds.
+- Updated dependencies [56bc190]
+- Updated dependencies [d6be269]
+- Updated dependencies [c904d7b]
+  - @flakemetry/contracts@0.6.0
+  - @flakemetry/core@0.3.1
+
 ## 0.4.0
 
 ### Minor Changes

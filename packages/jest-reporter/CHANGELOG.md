@@ -1,5 +1,16 @@
 # @flakemetry/jest-reporter
 
+## 0.3.1
+
+### Patch Changes
+
+- Updated dependencies [56bc190]
+- Updated dependencies [d6be269]
+- Updated dependencies [c904d7b]
+- Updated dependencies [13a3128]
+  - @flakemetry/contracts@0.6.0
+  - @flakemetry/sdk@0.4.1
+
 ## 0.3.0
 
 ### Minor Changes
