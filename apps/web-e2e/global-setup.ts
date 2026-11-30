@@ -83,12 +83,12 @@ const signIn = async (
 
 const giveTheRegressionATrace = async (prisma: PrismaClient, projectId: string) => {
   const report = await prisma.rcaReport.findFirst({
-    where: { projectId },
+    where: { projectId, executionId: { not: null } },
     select: { execution: { select: { id: true, startedAt: true, testIdentityId: true } } },
   })
-  if (!report) throw new Error('The demo dataset has no root-cause analysis. Run `pnpm demo`.')
+  const execution = report?.execution
+  if (!execution) throw new Error('The demo dataset has no root-cause analysis. Run `pnpm demo`.')
 
-  const { execution } = report
   await prisma.testExecution.update({
     where: { id: execution.id },
     data: {

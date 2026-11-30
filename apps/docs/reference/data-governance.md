@@ -77,6 +77,13 @@ Daily rollups outlive the raw executions they were computed from. That is delibe
 they carry no error text, no artifact keys and no identifiers beyond the test itself, which
 is what makes long-range trends possible on a short retention window.
 
+Error signatures and their root-cause analyses outlive the executions too. An analysis is
+written once per signature, on the first failure that has it, and every later failure with the
+same error shows it; the model is not asked again about a signature it has already seen. So
+when retention prunes the failure an analysis was written for, the analysis stays and keeps
+that failure's start time, and the test page says the failure is no longer retained. Deleting
+the project removes them with everything else.
+
 ## Deletion
 
 **Data → Delete** on the project settings page. Owners only, and the project or workspace

@@ -557,7 +557,12 @@ export default async function TestDetailPage({
 
       {rcaReport ? (
         <div style={{ marginBottom: '1.25rem' }}>
-          <RcaPanel report={rcaReport} feedback={rcaFeedback} occurrence={rcaOccurrence} />
+          <RcaPanel
+            report={rcaReport}
+            feedback={rcaFeedback}
+            occurrence={rcaOccurrence}
+            knownIssue={rca?.knownIssue ?? null}
+          />
         </div>
       ) : null}
 

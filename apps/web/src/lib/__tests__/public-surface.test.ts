@@ -61,7 +61,7 @@ describe('what a visitor can reach', () => {
 
   it('shows the analysis block only where a report exists', () => {
     const page = source(join(PROJECT, 'tests/[testId]/page.tsx'))
-    expect(page).toMatch(/\{rcaReport \? \(\s*<div[^>]*>\s*<RcaPanel report=\{rcaReport\}/)
+    expect(page).toMatch(/\{rcaReport \? \(\s*<div[^>]*>\s*<RcaPanel\s+report=\{rcaReport\}/)
     expect(page).toMatch(/\{selected \? \(\s*<div[^>]*>\s*<FailurePanel failure=\{selected\} \/>/)
   })
 
@@ -71,7 +71,9 @@ describe('what a visitor can reach', () => {
       /getExecutionRca\(prisma, projectId, selected\.executionId, HISTORY_LIMIT\)/,
     )
     expect(page).toMatch(/getTest\(prisma, projectId, testId, HISTORY_LIMIT\)/)
-    expect(page).toMatch(/<RcaPanel report=\{rcaReport\}[^>]*occurrence=\{rcaOccurrence\}/)
+    expect(page).toMatch(
+      /<RcaPanel\s+report=\{rcaReport\}[^>]*occurrence=\{rcaOccurrence\}[^>]*knownIssue=\{rca\?\.knownIssue \?\? null\}/,
+    )
     expect(page).not.toMatch(/\bgetRca\(/)
   })
 
