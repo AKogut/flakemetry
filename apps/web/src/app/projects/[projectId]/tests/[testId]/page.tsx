@@ -3,10 +3,11 @@ import { getPrismaClient } from '@flakemetry/db'
 import {
   findMergeCandidates,
   getClusterImpact,
+  getEffectiveProjectPolicy,
   getExecutionCluster,
+  getExecutionRca,
   getFlakeBisect,
   getParamBuckets,
-  getRca,
   getRcaFeedback,
   getTest,
   listPluginSignals,
@@ -14,16 +15,13 @@ import {
 } from '@flakemetry/queries'
 import { notFound } from 'next/navigation'
 
+import { FailurePanel } from '@/components/failure-panel'
 import { RcaPanel } from '@/components/rca-panel'
 import { ReasonCodes, ScoreBadge } from '@/components/score'
 import { Sparkline } from '@/components/sparkline'
-import {
-  mergeTestIdentity,
-  setTestQuarantine,
-  splitTestIdentity,
-  unmergeTestIdentity,
-  updateClusterKnownIssue,
-} from '@/lib/actions'
+import { mergeTestIdentity, splitTestIdentity, unmergeTestIdentity } from '@/lib/actions/identity'
+import { setTestQuarantine } from '@/lib/actions/quarantine'
+import { updateClusterKnownIssue } from '@/lib/actions/rca'
 import { formatExecutionDuration, formatPercent, formatWhen, testLocation } from '@/lib/format'
 import { describeRelatedFailures } from '@/lib/related-failures'
 import { requireProjectViewer } from '@/lib/viewer'
@@ -71,12 +69,25 @@ export default async function TestDetailPage({
   const mergeCandidates = canSplit ? await findMergeCandidates(prisma, projectId, testId) : []
   const paramBuckets = await getParamBuckets(prisma, projectId, testId)
   const pluginSignals = await listPluginSignals(prisma, projectId, testId)
+  const policy = await getEffectiveProjectPolicy(prisma, projectId)
+  const bar = policy.effective.flakyThreshold.value
 
   const timeline = [...test.history].reverse()
   const failures = timeline.filter((point) => point.status === 'fail')
   const selected =
     failures.find((point) => point.executionId === selectedExecutionId) ?? failures[0] ?? null
-  const rcaReport = selected ? await getRca(prisma, projectId, selected.executionId) : null
+  const rca = selected
+    ? await getExecutionRca(prisma, projectId, selected.executionId, HISTORY_LIMIT)
+    : null
+  const rcaReport = rca?.report ?? null
+  const rcaOccurrence =
+    rca?.writtenFor && selected
+      ? {
+          writtenFor: rca.writtenFor,
+          shown: { testIdentityId: testId, startedAt: selected.startedAt },
+          projectId,
+        }
+      : null
   const rcaFeedback =
     rcaReport && user && isMember
       ? await getRcaFeedback(prisma, rcaReport.id, user.id).then((existing) => ({
@@ -135,7 +146,7 @@ export default async function TestDetailPage({
         </div>
         <div style={{ textAlign: 'right' }}>
           <div style={{ fontSize: '1.6rem' }}>
-            <ScoreBadge score={test.score} />
+            <ScoreBadge score={test.score} threshold={bar} />
           </div>
           {test.quarantined ? <span className="pill pill-quarantined">quarantined</span> : null}
           {test.quarantineOverride ? (
@@ -307,7 +318,7 @@ export default async function TestDetailPage({
                     ) : null}
                   </td>
                   <td style={{ textAlign: 'right' }}>
-                    <ScoreBadge score={bucket.score} />
+                    <ScoreBadge score={bucket.score} threshold={bar} />
                   </td>
                   <td style={{ textAlign: 'right' }} className="muted">
                     {bucket.total}
@@ -521,7 +532,7 @@ export default async function TestDetailPage({
               <form action={mergeTestIdentity} className="row-between" style={{ gap: '0.6rem' }}>
                 <input type="hidden" name="projectId" value={projectId} />
                 <input type="hidden" name="testId" value={testId} />
-                <select name="sourceId" required style={{ flex: 1 }}>
+                <select name="sourceId" required aria-label="Test to fold in" style={{ flex: 1 }}>
                   <option value="">Choose the test to fold in…</option>
                   {mergeCandidates.map((candidate) => (
                     <option key={candidate.id} value={candidate.id}>
@@ -540,12 +551,13 @@ export default async function TestDetailPage({
 
       {selected ? (
         <div style={{ marginBottom: '1.25rem' }}>
-          <RcaPanel
-            report={rcaReport}
-            errorMessage={selected.errorMessage}
-            feedback={rcaFeedback}
-            readOnly={!isMember}
-          />
+          <FailurePanel failure={selected} />
+        </div>
+      ) : null}
+
+      {rcaReport ? (
+        <div style={{ marginBottom: '1.25rem' }}>
+          <RcaPanel report={rcaReport} feedback={rcaFeedback} occurrence={rcaOccurrence} />
         </div>
       ) : null}
 

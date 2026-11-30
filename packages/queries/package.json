@@ -1,6 +1,6 @@
 {
   "name": "@flakemetry/queries",
-  "version": "0.0.5",
+  "version": "0.0.6",
   "private": true,
   "description": "Tenant-scoped read queries shared by the api and the dashboard",
   "type": "module",
@@ -28,6 +28,7 @@
     "@flakemetry/storage": "workspace:*",
     "@flakemetry/tsconfig": "workspace:*",
     "@types/node": "^22.20.5",
+    "@vitest/coverage-v8": "^5.1.1",
     "vitest": "^5.1.1"
   },
   "dependencies": {

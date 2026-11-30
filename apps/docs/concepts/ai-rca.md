@@ -15,8 +15,9 @@ reuse the cached analysis for their cluster. Root-cause without a per-failure bi
 
 AI RCA is off until a provider is configured. When on, the worker sends only new
 deduplicated signatures and **stops for the day once the token budget is spent**, so the
-cost is bounded and predictable. The provider is pluggable — hosted **Claude** or a local
-**Ollama** model — so you can keep failure data entirely on your own infrastructure.
+cost is bounded and predictable. The provider is pluggable — hosted **Claude**, a local
+**Ollama** model, or any server that speaks the **OpenAI** chat completions API, such as vLLM or
+LM Studio — so you can keep failure data entirely on your own infrastructure.
 
 ## What you get
 
@@ -25,9 +26,17 @@ cause and a suggested next action, grounded in the normalized failure and its hi
 is a starting point that collapses the first 20 minutes of triage, not a replacement for
 judgement.
 
-The architecture is documented in the
-[AI RCA wiki page](https://github.com/AKogut/flakemetry/wiki/AI-RCA-Architecture). Provider
-and budget configuration live in the [Configuration reference](/reference/configuration).
+Provider and budget configuration live in the [Configuration reference](/reference/configuration).
+
+## Known issues cost nothing
+
+A cluster can be marked as a known issue from the test page, with a tracker reference such as
+`JIRA-123`. Every later failure that lands in that cluster is explained from it at once: the
+latest analysis of the cluster if there is one, otherwise a pointer to the tracked issue. That
+spends no tokens and runs before the provider is considered, so known failures are labelled
+even when AI analysis is off or the day's budget is spent. Clustering itself is lexical and
+needs no model; [ADR-0006](https://github.com/AKogut/flakemetry/blob/main/docs/adr/0006-lexical-error-clustering.md)
+records why.
 
 ## Keeping it honest
 

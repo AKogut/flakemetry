@@ -1,4 +1,4 @@
-import { createProject } from '@/lib/actions'
+import { createProject } from '@/lib/actions/projects'
 import { requireUser } from '@/lib/session'
 import { listAccessibleProjects } from '@/lib/tenant'
 
@@ -21,7 +21,7 @@ export default async function ProjectsPage() {
   }
 
   return (
-    <div className="container">
+    <main className="container">
       <div className="row-between">
         <h1 className="page-title">Projects</h1>
         {[...workspaces.values()].some((workspace) => canManage(workspace.role)) ? (
@@ -86,6 +86,6 @@ export default async function ProjectsPage() {
           ) : null}
         </div>
       ))}
-    </div>
+    </main>
   )
 }

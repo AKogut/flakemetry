@@ -1,7 +1,9 @@
 import type { ReasonCode, TestDetail } from '@flakemetry/contracts'
 import type { PrismaClient } from '@flakemetry/db'
 
+import { TEST_HISTORY_ORDER } from './history'
 import { variantOf } from './params'
+import { analysedExecutionIds } from './rca'
 
 interface ExecutionFacts {
   id: string
@@ -74,7 +76,7 @@ export const getTest = async (
 
   const executions = await prisma.testExecution.findMany({
     where: { testIdentityId, projectId },
-    orderBy: [{ startedAt: 'desc' }, { attempt: 'desc' }],
+    orderBy: TEST_HISTORY_ORDER,
     take: historyLimit,
     select: {
       id: true,
@@ -83,6 +85,7 @@ export const getTest = async (
       durationMs: true,
       startedAt: true,
       errorMessage: true,
+      errorSignatureId: true,
       run: { select: { id: true, commitSha: true, branch: true } },
       rcaReport: { select: { id: true } },
     },
@@ -92,6 +95,7 @@ export const getTest = async (
     prisma,
     executions.map((execution) => execution.id),
   )
+  const analysed = await analysedExecutionIds(prisma, projectId, executions)
   const reasonCodes = (identity.flakyScore?.reasonCodes ?? []) as ReasonCode[]
 
   return {
@@ -131,7 +135,7 @@ export const getTest = async (
           durationMs: execution.durationMs,
           durationKnown: fact?.duration_known ?? false,
           errorMessage: execution.errorMessage,
-          hasRca: execution.rcaReport !== null,
+          hasRca: analysed.has(execution.id),
           hasSpans: fact?.has_spans === true,
           hasArtifacts: fact?.has_artifacts === true,
         }

@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest'
+import { z } from 'zod'
 
 import {
+  CONFIG_KEYS_WITHOUT_EFFECT,
   configFromEnv,
+  configKeysWithoutEffect,
   ConfigValidationError,
+  flakemetryConfigSchema,
   mergeConfigLayers,
   parseFlakemetryConfig,
 } from '../config'
+import { POLICY_ENV_VARIABLES } from '../policy'
 
 describe('flakemetry config schema', () => {
   it('applies defaults on an empty config', () => {
@@ -76,5 +81,80 @@ describe('config precedence', () => {
     expect(config.endpoint).toBe('https://ingest.flakemetry.dev')
     expect(config.quarantine.enabled).toBe(true)
     expect(config.ai.dailyTokenBudget).toBe(50_000)
+  })
+})
+
+describe('keys without effect', () => {
+  const everything = {
+    project: 'acme/web',
+    endpoint: 'https://ingest.flakemetry.dev',
+    flaky: { threshold: 0.7, minSamples: 3 },
+    quarantine: { enabled: true, cooldownRuns: 10 },
+    ai: { rca: false, dailyTokenBudget: 1000 },
+    ignore: ['**/*.setup.ts'],
+    retention: { rawDays: 30 },
+    notifications: { channels: [{ kind: 'email', target: 'alerts@acme.com' }] },
+  }
+
+  it('still validates a file that sets them', () => {
+    expect(() => parseFlakemetryConfig(everything)).not.toThrow()
+  })
+
+  it('names every key the file sets that the server never reads, with its value', () => {
+    const found = configKeysWithoutEffect(everything)
+
+    expect(found.map((entry) => entry.key)).toEqual([
+      'project',
+      'flaky.threshold',
+      'flaky.minSamples',
+      'quarantine.enabled',
+      'quarantine.cooldownRuns',
+      'ai.rca',
+      'ai.dailyTokenBudget',
+      'ignore',
+      'retention.rawDays',
+    ])
+    expect(found.find((entry) => entry.key === 'flaky.threshold')?.value).toBe(0.7)
+  })
+
+  it('leaves out the keys that take effect and the ones the file does not set', () => {
+    expect(
+      configKeysWithoutEffect({
+        endpoint: 'https://ingest.flakemetry.dev',
+        flaky: { minSamples: 3 },
+        notifications: { channels: [] },
+      }).map((entry) => entry.key),
+    ).toEqual(['flaky.minSamples'])
+    expect(configKeysWithoutEffect(null)).toEqual([])
+    expect(configKeysWithoutEffect('flaky: 1')).toEqual([])
+  })
+
+  it('points each policy key at a variable the environment tier really reads', () => {
+    const named = Object.values(CONFIG_KEYS_WITHOUT_EFFECT).flatMap(
+      (instead) => instead.match(/FLAKEMETRY_[A-Z_]+/g) ?? [],
+    )
+
+    for (const variable of named) {
+      expect([...POLICY_ENV_VARIABLES, 'FLAKEMETRY_EXECUTION_RETENTION_DAYS']).toContain(variable)
+    }
+    expect(CONFIG_KEYS_WITHOUT_EFFECT.ignore).not.toMatch(/FLAKEMETRY_/)
+  })
+
+  it('marks them in the schema and leaves the keys that take effect unmarked', () => {
+    const schema = z.toJSONSchema(flakemetryConfigSchema, { io: 'input' }) as {
+      properties: Record<
+        string,
+        { description?: string; properties?: Record<string, { description?: string }> }
+      >
+    }
+
+    expect(schema.properties.flaky?.description).toMatch(/^No effect/)
+    expect(schema.properties.flaky?.properties?.threshold?.description).toContain(
+      'FLAKEMETRY_FLAKY_THRESHOLD',
+    )
+    expect(schema.properties.ignore?.description).toMatch(/^No effect/)
+    expect(schema.properties.project?.description).toMatch(/^No effect/)
+    expect(schema.properties.endpoint?.description).toBeUndefined()
+    expect(schema.properties.notifications?.description).toBeUndefined()
   })
 })

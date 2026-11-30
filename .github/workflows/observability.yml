@@ -22,9 +22,12 @@ on:
       - '.github/workflows/observability.yml'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: observability-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   rules:

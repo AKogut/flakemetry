@@ -23,6 +23,12 @@ const REPOSITORY_PATTERN = /^[\w.-]+\/[\w.-]+$/
 const GITLAB_PREFIX = 'gitlab:'
 const GITLAB_PROJECT_PATTERN = /^[\w.-]+(?:\/[\w.-]+)+$/
 
+const trimTrailingSlashes = (value: string): string => {
+  let end = value.length
+  while (end > 0 && value[end - 1] === '/') end -= 1
+  return value.slice(0, end)
+}
+
 const isGitlabRepository = (value: string): boolean =>
   value.startsWith(GITLAB_PREFIX) && GITLAB_PROJECT_PATTERN.test(value.slice(GITLAB_PREFIX.length))
 
@@ -111,7 +117,7 @@ class GitlabTracker implements TrackerProvider {
   private readonly fetchImpl: typeof fetch
 
   constructor(private readonly options: GitlabTrackerOptions) {
-    const base = (options.apiBase ?? 'https://gitlab.com').replace(/\/+$/, '')
+    const base = trimTrailingSlashes(options.apiBase ?? 'https://gitlab.com')
     this.projectUrl = `${base}/api/v4/projects/${encodeURIComponent(options.project)}`
     this.fetchImpl = options.fetchImpl ?? fetch
   }

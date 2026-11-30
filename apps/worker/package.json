@@ -1,6 +1,6 @@
 {
   "name": "@flakemetry/worker",
-  "version": "0.0.5",
+  "version": "0.0.6",
   "private": true,
   "description": "Processing workers: identity, scoring, clustering, RCA",
   "type": "module",
@@ -25,6 +25,7 @@
     "@flakemetry/sdk": "workspace:*",
     "@flakemetry/tsconfig": "workspace:*",
     "@types/node": "^22.20.5",
+    "@vitest/coverage-v8": "^5.1.1",
     "tsx": "^4.23.13",
     "vitest": "^5.1.1"
   },

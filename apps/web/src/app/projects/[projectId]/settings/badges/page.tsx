@@ -1,7 +1,7 @@
 import { getPrismaClient } from '@flakemetry/db'
 import { BADGE_VARIANTS, getBadgeMetrics, toBadge } from '@flakemetry/queries'
 
-import { disableBadges, rotateBadgeToken } from '@/lib/actions'
+import { disableBadges, rotateBadgeToken } from '@/lib/actions/badges'
 import { requireUser } from '@/lib/session'
 import { requireProjectAccess } from '@/lib/tenant'
 

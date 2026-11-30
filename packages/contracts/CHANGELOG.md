@@ -1,5 +1,23 @@
 # @flakemetry/contracts
 
+## 0.5.0
+
+### Minor Changes
+
+- a39cda2: Query results say more about what is actually known. A run list item carries `durationEstimated`, set when `durationMs` was added up from test durations because the report recorded no run time. A test history point carries `durationKnown`, `hasSpans` and `hasArtifacts`, so a page can leave out a trace link with nothing behind it and tell a duration that was never measured from a 0ms test. A stitch carries `runStartedAt`, the time of the run it happened in.
+- 52c2efa: Test health no longer calls a project free of flakes because nothing reached the quarantine bar. `health.metrics` adds `passedOnRetry`, the tests that failed and then passed on a retry, per week and in total, and `highestScore`. Scores, health events and trend rows are now dated from a test's newest execution rather than the time of processing, so replaying or importing old results gives real history. The model version moves to `0.4.0`, and existing scores change the next time a test runs.
+- be44ef1: New `flakemetry allure` and `flakemetry xcresult` commands upload Allure results and the JSON from `xcresulttool`. Unlike JUnit, both keep every attempt, so a test that failed and then passed on retry is recorded as flaky.
+- e537939: Node 22.15 or later is now required, and each package declares it in `engines`. `@flakemetry/sdk` moves to OpenTelemetry 3, which needs that Node and `@opentelemetry/api` 1.10; the reporters are tested on Node 22.15 exactly.
+- d067b41: A run that fails before any test executes is no longer invisible. `flakemetry run` reports a failed run with no tests when the command fails without writing results, and still exits with the command's code. A run now also records its variant from `FLAKEMETRY_VARIANT`.
+- 8266a7b: A test's browser, platform or target is now part of its identity. Playwright records the project as the variant when a config has more than one, and `FLAKEMETRY_VARIANT` or `flakemetry import --variant` sets it for any other runner, so a test that always fails on one browser no longer reads as flaky everywhere. A single-project config keeps its identities and history. Parameters now travel over OTLP too, which they did not before, so both transports produce the same identity.
+
+### Patch Changes
+
+- cd650e8: `flakemetry allure` records a test that never ran because a hook failed as skipped instead of failed, so the pass when its spec file is retried is no longer called flaky. Hooks with an empty history id are no longer treated as retries of each other.
+- 29227ef: A JUnit `classname` that is already a path, which is what Vitest writes, is kept as a path instead of having its dots turned into slashes.
+- 2621169: Jobs of a CI matrix no longer lose their results. Reporters add a digest of the results to the idempotency key, so jobs that share a CI run id get their own key and their artifacts no longer overwrite each other. `flakemetry upload`, `flakemetry junit` and `flakemetry import` now say when the server already had a run, instead of reporting it as uploaded.
+- 3b96511: A run imported from Allure or `xcresulttool` is no longer marked failed when a retry recovered its only failure.
+
 ## 0.4.0
 
 ### Minor Changes

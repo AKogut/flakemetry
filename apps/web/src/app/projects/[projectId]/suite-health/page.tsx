@@ -59,6 +59,7 @@ export default async function SuiteHealthPage({
               href={`?days=${window}`}
               className="filter-tab"
               data-active={window === days}
+              aria-current={window === days ? 'page' : undefined}
             >
               {window}d
             </a>

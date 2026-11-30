@@ -19,9 +19,12 @@ export const formatEmail = (event: NotificationEvent): EmailMessage => {
   return { subject: `[Flakemetry] ${event.heading}`, text: lines.join('\n') }
 }
 
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const EMAIL_PATTERN = /^[^\s@]+@([^\s@]+)$/
 
-export const isEmailAddress = (value: string): boolean => EMAIL_PATTERN.test(value)
+export const isEmailAddress = (value: string): boolean => {
+  const domain = EMAIL_PATTERN.exec(value)?.[1]
+  return domain !== undefined && domain.slice(1, -1).includes('.')
+}
 
 export interface SmtpConfig {
   host: string

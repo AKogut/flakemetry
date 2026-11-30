@@ -9,12 +9,14 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write
-  id-token: write
+  contents: read
 
 jobs:
   release:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
     # Only main may deploy to this environment, so the release secrets kept in it
     # never reach a workflow on any other branch, whoever pushed it.
     environment: release
@@ -55,11 +57,50 @@ jobs:
       - run: pnpm build
 
       - uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
+        id: changesets
         with:
           publish-script: pnpm changeset publish
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           NPM_CONFIG_PROVENANCE: 'true'
+
+      - name: The published commit gets a product release
+        if: steps.changesets.outputs.published == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PUBLISHED: ${{ steps.changesets.outputs.published-packages }}
+        run: |
+          day="v$(date -u +%Y.%m.%d)"
+          tag="$day"
+          suffix=2
+          while gh release view "$tag" > /dev/null 2>&1; do
+            tag="$day.$suffix"
+            suffix=$((suffix + 1))
+          done
+          previous=$(gh release list --limit 100 --json tagName --jq '[.[].tagName | select(test("^v[0-9]{4}\\."))][0] // empty')
+          {
+            echo "## Packages"
+            echo
+            echo "| Package | Version |"
+            echo "| --- | --- |"
+            echo "$PUBLISHED" | jq -r --arg repo "$GITHUB_REPOSITORY" \
+              '.[] | "| [`\(.name)`](https://github.com/\($repo)/releases/tag/\("\(.name)@\(.version)" | @uri)) | \(.version) |"'
+            echo
+            echo "Each package's release holds its changelog."
+            echo
+            echo "## Images"
+            echo
+            echo "\`ghcr.io/akogut/flakemetry-{api,worker,web,migrate}:$GITHUB_SHA\`"
+            echo
+          } > "$RUNNER_TEMP/product-release.md"
+          gh release create "$tag" \
+            --target "$GITHUB_SHA" \
+            --title "Flakemetry ${tag#v}" \
+            --notes-file "$RUNNER_TEMP/product-release.md" \
+            --generate-notes \
+            ${previous:+--notes-start-tag "$previous"} \
+            --latest
 
   docs-snapshot:
     needs: release

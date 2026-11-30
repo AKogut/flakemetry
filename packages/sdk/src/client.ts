@@ -15,6 +15,8 @@ import {
   ingestRunBatchSchema,
 } from '@flakemetry/contracts'
 
+import { trimTrailingSlashes } from './endpoint'
+
 export interface IngestClientOptions {
   endpoint: string
   token: string
@@ -46,7 +48,7 @@ export class IngestClient {
   private readonly now: () => number
 
   constructor(options: IngestClientOptions) {
-    this.endpoint = options.endpoint.replace(/\/+$/, '')
+    this.endpoint = trimTrailingSlashes(options.endpoint)
     this.token = options.token
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch
     this.bufferDir = options.bufferDir ?? null

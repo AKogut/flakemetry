@@ -36,7 +36,30 @@ const FAILED_THAT_NIGHT = [
   { testIdentityId: 'c', errorMessage: 'AssertionError: expected undefined to be defined' },
 ]
 
-const fakePrisma = ({ runCount = 3, first = FIRST, last = LAST, outage = OUTAGE } = {}) => ({
+const scoreRow = (score, title) => ({
+  score,
+  reasonCodes: [{ code: 'PASS_ON_RERUN' }],
+  identity: { title, params: null, fingerprint: `sha256:${title.padEnd(16, '0')}` },
+})
+
+const BROWSER_TESTS = [
+  { id: 'trace', title: 'a span opens in the drawer', fingerprint: 'sha256:0123456789abcdefff' },
+  {
+    id: 'cost',
+    title: 'cost switches to a shorter window',
+    fingerprint: 'sha256:fedcba9876543210ff',
+  },
+]
+
+const fakePrisma = ({
+  runCount = 3,
+  first = FIRST,
+  last = LAST,
+  outage = OUTAGE,
+  scores = [],
+  policy = null,
+  browserTests = [],
+} = {}) => ({
   run: {
     count: async () => runCount,
     findFirst: async ({ orderBy }) => {
@@ -52,11 +75,21 @@ const fakePrisma = ({ runCount = 3, first = FIRST, last = LAST, outage = OUTAGE 
   },
   testExecution: {
     count: async () => 1,
-    groupBy: async () => [],
+    groupBy: async ({ where }) =>
+      where.identity
+        ? browserTests.map((test, index) => ({
+            testIdentityId: test.id,
+            _avg: { durationMs: 2400 - index * 1000 },
+          }))
+        : [],
     findMany: async () => FAILED_THAT_NIGHT,
   },
-  testIdentity: { count: async () => 1, findMany: async () => [] },
-  flakyScore: { findMany: async () => [] },
+  testIdentity: {
+    count: async () => 1,
+    findMany: async ({ where }) => (where.id ? browserTests : []),
+  },
+  flakyScore: { findMany: async ({ where }) => (where.projectId === 'mobile' ? scores : []) },
+  projectPolicy: { findUnique: async () => policy },
 })
 
 const text = (html) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
@@ -119,6 +152,53 @@ describe('renderOverview', () => {
     expect(rowOf(html, 'Cancelled before it finished')).toEqual(['0', '1', '0', '0'])
     expect(rowOf(html, 'Went red')).toEqual(['0', '1', '0', '0'])
     expect(text(html)).toContain('A cancelled job was stopped before it finished')
+  })
+
+  it('marks a score against the project bar and never as healthy', async () => {
+    const scores = [scoreRow(0.9, 'over'), scoreRow(0.45, 'near'), scoreRow(0.29, 'below')]
+    const html = await renderOverview(fakePrisma({ scores }), PROJECTS)
+
+    expect(html).toContain('<span class="score-badge" data-band="reached">0.90</span>')
+    expect(html).toContain('<span class="score-badge" data-band="approaching">0.45</span>')
+    expect(html).toContain('<span class="score-badge" data-band="below">0.29</span>')
+  })
+
+  it('reads the bar from the project policy', async () => {
+    const html = await renderOverview(
+      fakePrisma({ scores: [scoreRow(0.29, 'below')], policy: { flakyThreshold: 0.3 } }),
+      PROJECTS,
+    )
+
+    expect(html).toContain('<span class="score-badge" data-band="approaching">0.29</span>')
+  })
+
+  it('links back to the docs and the repository from the top of the page', async () => {
+    const html = await renderOverview(fakePrisma(), PROJECTS)
+    const header = /<header class="overview-header">([\s\S]*?)<\/header>/.exec(html)[1]
+
+    expect(header).toContain('<a href="https://akogut.github.io/flakemetry/">Docs</a>')
+    expect(header).toContain('<a href="https://github.com/AKogut/flakemetry">GitHub</a>')
+  })
+
+  it('lists the browser tests of its own suite, slowest first, linked to their pages', async () => {
+    const withBrowserSuite = PROJECTS.map((project) =>
+      project.slug === 'flakemetry' ? { ...project, browserSuite: 'apps/web-e2e/' } : project,
+    )
+    const html = await renderOverview(fakePrisma({ browserTests: BROWSER_TESTS }), withBrowserSuite)
+
+    expect(html).toContain(
+      '<a href="flakemetry/tests/0123456789abcdef.html">a span opens in the drawer</a>',
+    )
+    expect(html.indexOf('a span opens in the drawer')).toBeLessThan(
+      html.indexOf('cost switches to a shorter window'),
+    )
+    expect(text(html)).toContain('2.4s')
+    expect(text(html)).toContain('then a trace to see what the browser did')
+  })
+
+  it('says nothing about browser tests when no project has a browser suite', async () => {
+    const html = await renderOverview(fakePrisma({ browserTests: BROWSER_TESTS }), PROJECTS)
+    expect(html).not.toContain('Browser test')
   })
 
   it('does not count the suites in its description', async () => {

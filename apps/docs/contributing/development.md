@@ -42,6 +42,7 @@ else ships inside the Docker images.
 | `apps/api` | Fastify service: ingestion (`/v1/ingest`, OTLP `/v1/traces`), the REST read API, badges, tRPC | no |
 | `apps/worker` | Queue consumer: identity, scoring, rollups, clustering, AI analysis, notifications, retention | no |
 | `apps/web` | Next.js dashboard | no |
+| `apps/web-e2e` | Browser tests for the dashboard: Playwright and axe, against a production build | no |
 | `apps/docs` | This documentation site (VitePress) | no |
 | `packages/contracts` | zod schemas shared by everything: ingestion payloads, config, policy, REST surface | yes |
 | `packages/core` | Pure domain logic: test identity, fingerprints, flaky scoring. No I/O | yes |
@@ -59,7 +60,7 @@ else ships inside the Docker images.
 | `packages/storage` | Object store for artifacts (S3, MinIO, in-memory) | no |
 | `packages/eslint-config` | Shared lint rules | no |
 | `packages/tsconfig` | Shared TypeScript presets | no |
-| `packages/build-config` | Shared tsdown build presets; published packages are checked with publint and arethetypeswrong | no |
+| `packages/build-config` | Shared tsdown build presets, and the coverage settings every Vitest config uses; published packages are checked with publint and arethetypeswrong | no |
 
 A test run travels like this:
 
@@ -117,7 +118,77 @@ deliberate: that is how interference between suites shows up.
 
 **Checks that run the real thing** live in `.github/workflows`: `stack` runs the README
 quickstart, `reporters` runs every reporter inside its real runner against a live API and
-worker, `backup` destroys and restores the database, and `e2e` runs nightly.
+worker, `backup` destroys and restores the database, `dashboard` runs the browser tests
+against a production build, and `e2e` runs nightly.
+
+### Browser tests
+
+`apps/web-e2e` drives the dashboard in Chromium, against `next build && next start` and a real
+database loaded with the demo dataset. It signs in the way Auth.js does with database
+sessions: it writes a session for a seeded owner and a seeded member into the database and
+hands the browser the cookie. The dashboard has no test-only way in, and the suite needs no
+GitHub OAuth app.
+
+```bash
+export DATABASE_URL="postgresql://flakemetry:flakemetry@localhost:5432/flakemetry?schema=public"
+pnpm --filter @flakemetry/db exec prisma migrate deploy
+pnpm demo
+pnpm turbo run build --filter @flakemetry/web... --filter @flakemetry/web-e2e...
+pnpm --filter @flakemetry/web-e2e exec playwright install chromium
+pnpm --filter @flakemetry/web-e2e e2e
+```
+
+`pnpm demo` replaces everything in that database, so point `DATABASE_URL` at one you can lose.
+The suite starts the dashboard on port 3000, or uses one already running there. Set
+`E2E_BASE_URL` to test another address, and open the last report with
+`pnpm --filter @flakemetry/web-e2e e2e:report`.
+
+- Tests assert what the demo dataset guarantees: which test is quarantined, which one has an
+  analysis, the order of the flaky board. They do not assert counts that change when the seed
+  does. The suite adds a trace to the regression's latest failure, because the seed has none.
+- Every page is checked with axe, and a serious or critical violation fails it. One that
+  cannot be fixed yet goes in `KNOWN_VIOLATIONS` in `apps/web-e2e/support/accessibility.ts`,
+  with its reason. An entry that stops happening fails as well, so the list cannot go stale.
+- A known defect is covered by a test marked `test.fail` with a link to its issue. When the
+  defect is fixed, the test passes, Playwright reports that as a failure, and the mark comes
+  off.
+- Before trusting a new test, run it many times with
+  `pnpm --filter @flakemetry/web-e2e e2e --repeat-each=5`. The `dashboard` workflow takes the
+  same count when started by hand.
+
+## Coverage
+
+CI measures coverage on the Node 24 leg, for every package and with the database tests, and
+writes a table per package to the job summary of every pull request and every `main` run. That
+leg runs the whole suite on pull requests too, rather than only the affected packages, so a
+pull request sees the same table `main` does. The coverage badge is the total line figure of
+the latest `main` run, kept as a Shields endpoint on the `badges` branch. Coverage is reported,
+not gated: there is no threshold, so there is nothing to tune the number towards.
+
+To measure the same way on your machine:
+
+```bash
+DATABASE_URL="postgresql://flakemetry:flakemetry@localhost:5432/flakemetry?schema=public" \
+  REQUIRE_DB=1 pnpm test:coverage
+pnpm coverage:summary
+```
+
+`pnpm coverage:summary` prints the table CI writes, and fails when a package with a Vitest
+suite left no summary behind. Each package also writes an HTML report to
+`coverage/index.html`. For a single package, run
+`pnpm --filter @flakemetry/core test --coverage`.
+
+**What counts.** Every source file under each package's `src`, and the code that runs from
+outside it: the database seeder (`packages/db/prisma/seed.ts`) and the public demo's scripts.
+A file no test imports counts as 0%, not as absent. Left out of the denominator: tests and
+everything beside them in `__tests__`, build output (`dist`), and the Prisma client, which is
+generated into `node_modules`. Configuration files and the queries benchmark sit outside
+`src` and are not measured. There is no other generated source in the tree to leave out.
+
+A package counts only what its own tests reach: query code that the API tests exercise does
+not raise the figure for `packages/queries`. The settings live in one place, `coverage()` in
+`packages/build-config/vitest.js`, and a new package's `vitest.config.ts` takes them from
+there.
 
 ## Changes that cross packages
 

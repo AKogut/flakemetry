@@ -44,7 +44,7 @@ export, or if an ingestion route falls outside the SLO's route selector.
 | --- | --- | --- |
 | `flakemetry.http.server.duration` | histogram, ms | Every api request, by `route` and `status`. The ingestion SLOs read it on `/v1/ingest*` and `/v1/traces` |
 | `flakemetry.ingest.runs_accepted`, `…executions_accepted` | counter | Accepted for processing |
-| `flakemetry.ingest.rate_limited`, `…backpressured` | counter | Refused with 429 or 503 before anything was queued |
+| `flakemetry.ingest.rate_limited`, `…backpressured` | counter | Refused with 429 or 503 before anything was queued. A refusal by a per-address limit carries `limit`: `failed_auth` for an address with too many bad tokens, `address` for the per-address ceiling. The per-project limit sets none |
 | `flakemetry.queue.depth` | gauge | Jobs waiting, as the api sees it; alerts use this one because it keeps reporting when every worker is down |
 | `flakemetry.worker.time_to_processed` | histogram, ms | From accepted to processed: the processing SLO |
 | `flakemetry.worker.processing_lag`, `…processing_duration` | histogram, ms | The two halves of it: waiting for a worker, and the work itself |

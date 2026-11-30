@@ -40,5 +40,17 @@ Higher levels (moved, renamed) carry a confidence signal, and manual merge/split
 history re-stitching let a human correct the rare mismatch. Those controls are being
 expanded on the [roadmap](https://github.com/users/AKogut/projects/14).
 
-The full algorithm lives in the
-[Test Identity Engine wiki page](https://github.com/AKogut/flakemetry/wiki/Test-Identity-Engine).
+## Preferring a new identity to a wrong merge
+
+A wrong merge is worse than a new identity, because it pours two tests' histories into one
+score. A rename is matched only within the same file, suite and parameters, only when the old
+and new titles have a word overlap of at least 0.5 (shared words over all distinct words), and
+only when no second candidate comes within 0.2 of the best one. Anything less certain starts a
+new identity. Parameters are hashed with their keys sorted, so the same parameters in another
+order stay one identity.
+
+Every stitch is stored with its level and its confidence, so an identity decision can be read
+back and undone. The resolver is pure code in
+[`packages/core/src/identity.ts`](https://github.com/AKogut/flakemetry/blob/main/packages/core/src/identity.ts),
+with property-based tests: a moved file keeps its identity, a different title at the same path
+does not, and parameter order never changes the hash.

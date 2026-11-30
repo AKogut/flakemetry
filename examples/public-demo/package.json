@@ -1,6 +1,6 @@
 {
   "name": "flakemetry-public-demo",
-  "version": "0.0.0",
+  "version": "0.0.1",
   "private": true,
   "description": "Builds the public demo from the real CI results of public test suites.",
   "type": "module",
@@ -20,7 +20,9 @@
     "cheerio": "^1.1.2"
   },
   "devDependencies": {
-    "vitest": "^5.1.1",
-    "playwright-core": "^1.65.1"
+    "@flakemetry/build-config": "workspace:*",
+    "@vitest/coverage-v8": "^5.1.1",
+    "playwright-core": "^1.65.1",
+    "vitest": "^5.1.1"
   }
 }

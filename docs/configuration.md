@@ -9,31 +9,12 @@ Flakemetry reads its configuration in two places, and which one applies depends 
 
 Two keys take effect from the file: `endpoint`, and `notifications.channels`, which the reporter syncs to the server on each run.
 
-The file's other keys are validated, so a typo fails fast, but they are not sent to the server. Setting `flaky.threshold` here does not change the threshold a project is scored against. Use the Policy page or the environment variable for that.
+The file's other keys still validate, so a file that worked before keeps working, but they are never sent to the server, and the CLI names them on stderr whenever it reads the file. That is deliberate: a repository file can be changed by anyone who can push, on any branch or in a fork's run, and that must not change scoring and quarantine for the whole project.
 
 ## flakemetry.yml
 
 ```yaml
-project: acme/web
 endpoint: https://ingest.flakemetry.example.com
-
-flaky:
-  threshold: 0.8
-  minSamples: 5
-
-quarantine:
-  enabled: false
-  cooldownRuns: 20
-
-ai:
-  rca: true
-  dailyTokenBudget: 200000
-
-ignore:
-  - '**/*.setup.ts'
-
-retention:
-  rawDays: 90
 
 notifications:
   channels:
@@ -48,17 +29,24 @@ notifications:
 
 | Key | Type | Default | Description |
 |---|---|---|---|
-| `project` | string | — | Project slug the results belong to |
 | `endpoint` | url | — | Ingestion endpoint |
-| `flaky.threshold` | number 0..1 | `0.8` | Flaky score above which a test becomes a quarantine candidate |
-| `flaky.minSamples` | int ≥ 1 | `5` | Minimum executions before a score is trusted |
-| `quarantine.enabled` | boolean | `false` | Allow automatic quarantining of flaky tests |
-| `quarantine.cooldownRuns` | int ≥ 1 | `20` | Clean runs required before automatic un-quarantine |
-| `ai.rca` | boolean | `true` | Enable AI root-cause analysis |
-| `ai.dailyTokenBudget` | int ≥ 0 | `200000` | Per-project daily LLM token cap, counted per UTC day; RCA pauses when it is spent, and `0` turns RCA off |
-| `ignore` | string[] | `[]` | Glob patterns of test files excluded from analysis |
-| `retention.rawDays` | int ≥ 1 | `90` | Days raw executions are kept; rollups live longer |
 | `notifications.channels` | array | `[]` | Notification channels declared in code. Each is `{ kind: slack \| discord \| email, target, events? }` — `target` is a webhook URL (Slack/Discord) or address (email); `events` filters by type (default: all). Synced to the project on each run and shown read-only in **Settings → Notifications** alongside dashboard-added channels. |
+
+### Keys with no effect
+
+These are accepted and validated, and nothing reads them. Each setting lives on the project's **Policy** page, or in an environment variable on the web and worker services.
+
+| Key | What the setting does | Set it instead |
+|---|---|---|
+| `project` | Project the results belong to | Nowhere: a run belongs to the project its ingest token was created for |
+| `flaky.threshold` | Flaky score above which a test becomes a quarantine candidate | **Flaky threshold**, or `FLAKEMETRY_FLAKY_THRESHOLD` |
+| `flaky.minSamples` | Minimum executions before a score is trusted | **Minimum samples**, or `FLAKEMETRY_FLAKY_MIN_SAMPLES` |
+| `quarantine.enabled` | Allow automatic quarantining of flaky tests | **Auto-quarantine**, or `FLAKEMETRY_QUARANTINE_ENABLED` |
+| `quarantine.cooldownRuns` | Clean runs required before automatic un-quarantine | **Quarantine cooldown (runs)**, or `FLAKEMETRY_QUARANTINE_COOLDOWN_RUNS` |
+| `ai.rca` | Enable AI root-cause analysis | **AI root-cause analysis**, or `FLAKEMETRY_AI_RCA` |
+| `ai.dailyTokenBudget` | Per-project daily LLM token cap, counted per UTC day; RCA pauses when it is spent, and `0` turns RCA off | **Daily LLM token budget**, or `FLAKEMETRY_AI_DAILY_TOKEN_BUDGET` |
+| `ignore` | Glob patterns of test files excluded from analysis | No equivalent. Every test that reports is analysed |
+| `retention.rawDays` | Days raw executions are kept; rollups live longer | **Execution retention (days)**, or `FLAKEMETRY_EXECUTION_RETENTION_DAYS` |
 
 Unknown keys are rejected with an error naming the offending path — typos fail fast instead of being silently ignored.
 
@@ -118,8 +106,35 @@ The reporter also syncs the repo's CODEOWNERS to the project on each run, so the
 | `FLAKEMETRY_MAX_QUEUE_DEPTH` | Backpressure threshold — return `503` once pending jobs reach it. Defaults to `10000`; set `0` to disable |
 | `FLAKEMETRY_SELF_OTEL_ENDPOINT` | OTLP/HTTP endpoint to export the API's own metrics to, such as `http://otel-collector:4318`; metrics are no-ops when unset. See [`deploy/observability`](https://github.com/AKogut/flakemetry/tree/main/deploy/observability) |
 | `OTEL_METRIC_EXPORT_INTERVAL` | How often self-telemetry is exported, in milliseconds (default `30000`) |
+| `FLAKEMETRY_TRUST_PROXY` | Which peers the API believes when they name the client in `X-Forwarded-For`. Unset or `false`, the default, uses the address of the connection itself. `true` believes every peer. Otherwise a comma-separated list of addresses and CIDRs, such as `10.0.0.5` or `172.16.0.0/12`, which may also use the names `loopback`, `linklocal` and `uniquelocal` (every private range). A hop count such as `1` is refused: Fastify no longer honours one, since a client that can reach the API directly could then choose its own address. A value that is none of these stops the API at startup. See [Rate limits and the client address](#rate-limits-and-the-client-address) |
 
-The API also rate-limits per project token (fixed window) and returns `429` with `Retry-After` when exceeded.
+### Rate limits and the client address
+
+The API applies three limits, each a fixed window, and answers `429` with `Retry-After` when one is exceeded.
+
+| Limit | Counted per | Default | Counts |
+|---|---|---|---|
+| Per project | Project the token belongs to | 600 a minute | Every authenticated request |
+| Failed authentication | Client address | 100 a minute | Requests answered `401`: a missing, unknown or revoked token |
+| Per address | Client address | 10,000 a minute | Every request to an authenticated route |
+
+The failed-authentication limit is checked before the token is looked up. Once an address has had 100 requests refused with `401` in a minute, every request from it is refused with `429`, without touching the database, until the minute that began with its first failure is over. Requests that authenticate never count toward it. Because the check comes before the lookup, it refuses a valid token from that address too, so a job with a wrong token can hold up other jobs behind the same NAT address for up to a minute. A run of the reporter makes a handful of requests, so it takes a couple of dozen failing jobs in one minute to get there. Tokens are 192 random bits, so the limit is not what stops guessing; it stops one address from making the API query the database as fast as it can send.
+
+The per-address limit is a ceiling. A seven-shard run costs about thirty requests, so 10,000 is more than three hundred such runs a minute from one address. `/health`, `/openapi.json` and the badges are outside it. GitHub fetches a README's badges through its image proxy, from a handful of addresses, for every reader of that README, so a limit per address would ration all of them together; badges keep their own limit per badge token instead. The health check and the OpenAPI document never touch the database.
+
+The client address is the address of the connection unless `FLAKEMETRY_TRUST_PROXY` names that connection as a proxy, in which case it is the address the proxy reports. IPv6 addresses are counted per `/64`.
+
+- **Leave it unset** when clients connect to the API directly, as they do in the quickstart.
+- **Set it** when a reverse proxy, load balancer or ingress controller is in front, to the addresses that proxy connects from. [`deploy/compose`](https://github.com/AKogut/flakemetry/tree/main/deploy/compose) sets `uniquelocal`, which covers the Docker network Caddy is on. The Helm chart sets `api.trustProxy`, also `uniquelocal` by default, which covers the pod network of most clusters.
+
+If it is wrong, the limits are wrong with it:
+
+- **Unset behind a proxy:** every request seems to come from the proxy. All clients share one address, so one client with a bad token locks every client out for a minute, and the per-address ceiling becomes a ceiling for the whole instance.
+- **Set where clients can connect directly, or to a range that includes them:** a client sends its own `X-Forwarded-For`, claims a new address on every request, and never reaches either per-address limit. The logs show whatever address it claimed.
+
+With a list, the API walks `X-Forwarded-For` from the right and takes the first address not in it, so a client can only choose its own address if it is inside a trusted range itself. `true` takes the leftmost address, which is safe only behind a proxy that replaces the header with the address it sees instead of appending to what the client sent. Caddy replaces it by default, and so does ingress-nginx unless `use-forwarded-headers` is on. If something sits in front of that proxy as well, such as a CDN, the proxy has to trust the CDN and so does the API: add the CDN's ranges here.
+
+None of the three limits is read from the environment. They are `buildApp` options: `rateLimit`, `failedAuthLimit` and `addressLimit`, each `{ max, windowMs }`.
 
 Rate-limit and backpressure state are held per API process (in-memory). Running multiple API replicas multiplies the effective limits — each replica counts only its own traffic — so front them with a shared gateway limiter if you need a cluster-wide cap.
 
@@ -143,11 +158,24 @@ without a provider gets you nothing — the worker has nothing to ask.
 
 | Variable | Effect |
 |---|---|
-| `FLAKEMETRY_AI_PROVIDER` | `anthropic` or `ollama`. Unset means RCA stays off however `ai.rca` is set |
-| `FLAKEMETRY_AI_API_KEY` | Provider credentials. `ANTHROPIC_API_KEY` is also read, so an existing environment works unchanged |
-| `FLAKEMETRY_AI_MODEL` | Model id; each provider has a sensible default |
-| `FLAKEMETRY_AI_ENDPOINT` | Base URL, for a self-hosted Ollama or a proxy |
+| `FLAKEMETRY_AI_PROVIDER` | `anthropic` (or `claude`), `ollama`, or `openai` for any server that speaks the OpenAI chat completions API: OpenAI itself, vLLM, LM Studio, llama.cpp's `llama-server` and the like. Unset means `anthropic` when a key is set, and no analysis otherwise |
+| `FLAKEMETRY_AI_API_KEY` | Provider credentials. For `anthropic`, `ANTHROPIC_API_KEY` is also read, so an existing environment works unchanged. For `openai` it is sent as a bearer token, and a local server that needs none can go without it. `ANTHROPIC_API_KEY` is never sent to an `openai` endpoint |
+| `FLAKEMETRY_AI_MODEL` | Model id. `anthropic` and `ollama` have a default. `openai` has none, because only the server knows what it serves, so analysis stays off until this is set |
+| `FLAKEMETRY_AI_ENDPOINT` | Base URL. For `ollama`, the Ollama server. For `openai`, the API root including `/v1`, such as `http://localhost:8000/v1` for vLLM or `http://localhost:1234/v1` for LM Studio. It defaults to `https://api.openai.com/v1` |
 | `FLAKEMETRY_AI_TIMEOUT_MS` | Per-request ceiling. RCA is best-effort — a slow provider must not hold up processing |
+
+A self-hosted model behind vLLM, for example:
+
+```bash
+FLAKEMETRY_AI_PROVIDER=openai
+FLAKEMETRY_AI_ENDPOINT=http://vllm:8000/v1
+FLAKEMETRY_AI_MODEL=Qwen/Qwen2.5-7B-Instruct
+```
+
+The `openai` provider sends a plain chat completion with `max_tokens`, the field these servers
+share. OpenAI's reasoning models accept only `max_completion_tokens`, so point it at a model
+that takes `max_tokens`. Token counts come from the response's `usage`; a server that reports
+none counts as spending nothing against the daily budget.
 
 Spend is bounded by `ai.dailyTokenBudget` per project, and only genuinely new error
 signatures reach the model at all; the rest are answered from the cluster's cached analysis.
@@ -229,4 +257,4 @@ npx @flakemetry/cli config
 npx @flakemetry/cli config --json
 ```
 
-Prints the config file in use (if any), whether a token is present (redacted), and the fully resolved configuration after all layers.
+Prints the config file in use (if any), whether a token is present (redacted), and the values in force, `endpoint` and `notifications`. Keys the file sets that take no effect are named on stderr, or listed under `withoutEffect` with `--json`. `flakemetry doctor` reports them as a warning, which does not change its exit code.

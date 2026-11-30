@@ -2,7 +2,7 @@ import { getPrismaClient, hashToken } from '@flakemetry/db'
 import { findInvitationByHash, type InvitationState } from '@flakemetry/queries'
 import { redirect } from 'next/navigation'
 
-import { acceptInvite } from '@/lib/actions'
+import { acceptInvite } from '@/lib/actions/members'
 import { auth } from '@/lib/auth'
 
 const prisma = getPrismaClient()

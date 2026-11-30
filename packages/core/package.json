@@ -1,6 +1,6 @@
 {
   "name": "@flakemetry/core",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Pure domain logic: test identity and flaky scoring",
   "license": "MIT",
   "engines": {
@@ -49,6 +49,7 @@
     "@flakemetry/eslint-config": "workspace:*",
     "@flakemetry/tsconfig": "workspace:*",
     "@types/node": "^22.20.5",
+    "@vitest/coverage-v8": "^5.1.1",
     "fast-check": "^4.11.0",
     "vitest": "^5.1.1"
   },

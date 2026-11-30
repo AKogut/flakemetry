@@ -161,7 +161,10 @@ export const testLabel = (test: { title: string; variant: string | null }): stri
 
 const shortSha = (sha: string): string => sha.slice(0, 7)
 
-const escapeCell = (value: string): string => value.replace(/\|/g, '\\|').replace(/\n/g, ' ')
+const escapeCell = (value: string): string =>
+  value.replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\n/g, ' ')
+
+const displayPath = (filePath: string): string => filePath.replaceAll('\\', '/')
 
 export const renderPrComment = (summary: RunSummary): string => {
   const lines: string[] = [PR_COMMENT_MARKER, '', '### Flakemetry — test report', '']
@@ -184,7 +187,7 @@ export const renderPrComment = (summary: RunSummary): string => {
   )
 
   for (const test of summary.tests) {
-    const label = `\`${escapeCell(test.filePath)}\` › ${escapeCell(testLabel(test))}`
+    const label = `\`${escapeCell(displayPath(test.filePath))}\` › ${escapeCell(testLabel(test))}`
     const state = test.status === 'fail' ? 'failed' : 'flaked'
     const score =
       test.score === null ? '—' : `${test.score.toFixed(2)}${test.quarantined ? ' 🔒' : ''}`

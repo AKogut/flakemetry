@@ -7,6 +7,7 @@ export interface CommandContext {
   env: Record<string, string | undefined>
   resolveConfig: () => ResolvedConfig
   tryResolveConfig: () => ConfigAttempt
+  noticeKeysWithoutEffect: () => void
   token: string | null
 }
 

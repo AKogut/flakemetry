@@ -1,6 +1,6 @@
 {
   "name": "@flakemetry/playwright-reporter",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Playwright reporter emitting OpenTelemetry test spans",
   "license": "MIT",
   "engines": {
@@ -50,6 +50,7 @@
     "@flakemetry/tsconfig": "workspace:*",
     "@playwright/test": "^1.65.1",
     "@types/node": "^22.20.5",
+    "@vitest/coverage-v8": "^5.1.1",
     "vitest": "^5.1.1"
   },
   "dependencies": {

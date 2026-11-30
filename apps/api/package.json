@@ -1,6 +1,6 @@
 {
   "name": "@flakemetry/api",
-  "version": "0.0.5",
+  "version": "0.0.6",
   "private": true,
   "description": "Ingestion and query API service",
   "type": "module",
@@ -32,9 +32,11 @@
     "@flakemetry/eslint-config": "workspace:*",
     "@flakemetry/tsconfig": "workspace:*",
     "@types/node": "^22.20.5",
+    "@vitest/coverage-v8": "^5.1.1",
     "vitest": "^5.1.1"
   },
   "dependencies": {
+    "@fastify/rate-limit": "^11.3.0",
     "@flakemetry/contracts": "workspace:*",
     "@flakemetry/db": "workspace:*",
     "@flakemetry/plugin-host": "workspace:*",

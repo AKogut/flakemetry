@@ -1,5 +1,30 @@
 # @flakemetry/worker
 
+## 0.0.6
+
+### Patch Changes
+
+- Updated dependencies [cd650e8]
+- Updated dependencies [a39cda2]
+- Updated dependencies [52c2efa]
+- Updated dependencies [6d1a75e]
+- Updated dependencies [be44ef1]
+- Updated dependencies [29227ef]
+- Updated dependencies [ecf9da1]
+- Updated dependencies [2621169]
+- Updated dependencies [e537939]
+- Updated dependencies [5644555]
+- Updated dependencies [3b96511]
+- Updated dependencies [d067b41]
+- Updated dependencies [a8c2e78]
+- Updated dependencies [8266a7b]
+  - @flakemetry/contracts@0.5.0
+  - @flakemetry/core@0.3.0
+  - @flakemetry/ai@0.0.6
+  - @flakemetry/plugin-host@0.0.3
+  - @flakemetry/queries@0.0.6
+  - @flakemetry/storage@0.0.6
+
 ## 0.0.5
 
 ### Patch Changes

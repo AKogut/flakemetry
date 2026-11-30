@@ -143,6 +143,11 @@ services:
     environment:
       <<: [*database_url, *s3, *plugins, *self_telemetry]
       PORT: 4000
+      # Every request reaches the api through Caddy, which replaces X-Forwarded-For with the
+      # address it sees. Trusting the private ranges trusts Caddy on whatever subnet Docker
+      # gives this network; without it every client shares Caddy's address and one bad
+      # token locks them all out. The api is not published, so no client can skip Caddy.
+      FLAKEMETRY_TRUST_PROXY: ${FLAKEMETRY_TRUST_PROXY:-uniquelocal}
     healthcheck:
       test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:4000/health']
       interval: 10s
