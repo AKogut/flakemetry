@@ -1,4 +1,6 @@
-import { redactToken } from '../config-loader'
+import type { ConfigKeyWithoutEffect } from '@flakemetry/contracts'
+
+import { describeKeysWithoutEffect, redactToken } from '../config-loader'
 import type { CommandModule } from '../registry'
 
 export type CheckStatus = 'ok' | 'warn' | 'fail'
@@ -7,12 +9,14 @@ export interface Check {
   name: string
   status: CheckStatus
   detail: string
+  keys?: ConfigKeyWithoutEffect[]
 }
 
 export interface DoctorParams {
   endpoint?: string | null
   token?: string | null
   configPath?: string | null
+  withoutEffect?: ConfigKeyWithoutEffect[]
   fetchImpl?: typeof fetch
 }
 
@@ -29,6 +33,11 @@ export const runDoctor = async (params: DoctorParams): Promise<Check[]> => {
           detail: 'no flakemetry.yml — endpoint and token must come from the environment',
         },
   )
+
+  const keys = params.withoutEffect ?? []
+  const withoutEffect = describeKeysWithoutEffect({ configPath: params.configPath ?? null, keys })
+  if (withoutEffect)
+    checks.push({ name: 'config keys', status: 'warn', detail: withoutEffect, keys })
 
   if (!params.endpoint) {
     checks.push({ name: 'endpoint', status: 'fail', detail: 'not set (FLAKEMETRY_ENDPOINT)' })
@@ -114,6 +123,7 @@ export const doctorCommand: CommandModule = {
           endpoint: context.env.FLAKEMETRY_ENDPOINT ?? resolved.config.endpoint,
           token: context.token,
           configPath: resolved.configPath,
+          withoutEffect: resolved.withoutEffect,
         })
 
         process.stdout.write(

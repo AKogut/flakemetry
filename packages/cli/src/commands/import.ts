@@ -226,6 +226,7 @@ export const importCommand: CommandModule = {
             dryRun?: boolean
           },
         ) => {
+          context.noticeKeysWithoutEffect()
           const files = listXmlFiles(directory).map(readHistoricalFile)
           if (files.length === 0) {
             process.stderr.write(`flakemetry: no .xml reports under ${directory}\n`)

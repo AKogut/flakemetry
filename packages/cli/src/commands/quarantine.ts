@@ -108,6 +108,7 @@ export const quarantineCommand: CommandModule = {
             token?: string
           },
         ) => {
+          if (!options.json) context.noticeKeysWithoutEffect()
           const endpoint =
             options.endpoint ??
             context.env.FLAKEMETRY_ENDPOINT ??
