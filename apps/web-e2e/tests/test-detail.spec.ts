@@ -42,15 +42,27 @@ test('a regression shows the root-cause analysis of its latest failure', async (
   await expect(page.getByRole('button', { name: 'Helpful', exact: true })).toBeVisible()
 })
 
-test('an older failure of the regression has no analysis of its own', async ({ page, seeded }) => {
+test('an older failure of the regression shows the analysis written for the latest one', async ({
+  page,
+  seeded,
+}) => {
   await page.goto(seeded.tests.regression.path)
   await expect(page.getByText(ANALYSIS.summary)).toBeVisible()
+  await expect(page.getByText(/^Written for /)).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Inspect' })).toHaveCount(0)
 
-  await page.getByRole('link', { name: 'Inspect' }).first().click()
+  await page.getByRole('link', { name: 'View RCA' }).nth(1).click()
 
   await expect(page).toHaveURL(/\?execution=/)
   await expect(page.getByText('Failure', { exact: true })).toBeVisible()
   await expect(page.getByText(ANALYSIS.error).first()).toBeVisible()
-  await expect(page.getByText('Root cause analysis')).toHaveCount(0)
-  await expect(page.getByText(ANALYSIS.summary)).toHaveCount(0)
+  await expect(page.getByText('Root cause analysis')).toBeVisible()
+  await expect(page.getByText(ANALYSIS.summary)).toBeVisible()
+  const note = page.getByText(/^Written for a later failure with the same error, on /)
+  await expect(note).toBeVisible()
+
+  await note.getByRole('link').click()
+
+  await expect(page.getByText(ANALYSIS.summary)).toBeVisible()
+  await expect(page.getByText(/^Written for /)).toHaveCount(0)
 })
