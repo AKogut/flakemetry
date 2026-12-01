@@ -24,7 +24,7 @@ import { getEffectiveProjectPolicy, listPolicyChanges } from '../policy'
 import { setQuarantine } from '../quarantine'
 import { analysedExecutionIds, getExecutionRca, getRca, shownReportIds } from '../rca'
 import { planHistoricalRestitch } from '../restitch'
-import { loadRunFailures } from '../run-failures'
+import { loadPassedElsewhere, loadRunFailures } from '../run-failures'
 import { getRun, listRuns } from '../runs'
 import { computeIdentityScore } from '../scoring'
 import { getRunSummaryByCommit } from '../summary'
@@ -437,6 +437,43 @@ describe.skipIf(!hasDb)('tenant isolation', { timeout: 180_000 }, () => {
       const failures = await loadRunFailures(prisma, a.projectId, [b.runId])
 
       expect(failures.size).toBe(0)
+    })
+
+    it('loadPassedElsewhere finds no pass on the same commit in another project', async () => {
+      const e = await seedTenant('e')
+      const rerun = await prisma.run.create({
+        data: {
+          orgId: e.orgId,
+          projectId: e.projectId,
+          idempotencyKey: `rerun-${e.runId}`,
+          commitSha: COMMIT,
+          branch: 'main',
+          ciProvider: 'github_actions',
+          trigger: 'push',
+          status: 'passed',
+          startedAt: NOW,
+          durationMs: 1000,
+        },
+      })
+      await prisma.testExecution.create({
+        data: {
+          orgId: e.orgId,
+          projectId: e.projectId,
+          runId: rerun.id,
+          testIdentityId: e.identityId,
+          ordinal: 0,
+          status: 'pass',
+          attempt: 1,
+          durationMs: 100,
+          startedAt: NOW,
+        },
+      })
+      const failure = { runId: e.runId, testIdentityId: e.identityId, commitSha: COMMIT }
+
+      expect(await loadPassedElsewhere(prisma, a.projectId, [failure])).toEqual(new Set())
+      expect(await loadPassedElsewhere(prisma, e.projectId, [failure])).toEqual(
+        new Set([`${e.runId}:${e.identityId}`]),
+      )
     })
   })
 
