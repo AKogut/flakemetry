@@ -222,6 +222,57 @@ traces next to its unit tests.
 [#520](https://github.com/AKogut/flakemetry/pull/520) ·
 [#524](https://github.com/AKogut/flakemetry/pull/524)
 
+## One megabyte that stopped the API
+
+Adding protobuf to the OTLP endpoint meant testing a gzip bomb against it, and the bomb found a
+crash that was already on `main`. When a gzip body inflated past the 8 MB body limit, Fastify
+answered `413` and stopped listening to the decompression stream. The stream kept inflating with
+nothing attached, hit the 16 MB ceiling, raised an error no one handled, and the process exited.
+One unauthenticated request of 1,043,656 bytes, a gigabyte of zeros compressed, was enough.
+
+The stream now always has an error listener that unpipes the request and destroys the inflater,
+and the ceiling answers `413` as the OTLP specification requires. The same request now gets `413`
+in 73 ms, memory stays where it was, and `/health` keeps answering. A test sends a 256 MB bomb
+over a real socket and checks that the server is still serving afterwards.
+
+[#557](https://github.com/AKogut/flakemetry/pull/557)
+
+## A stock OpenTelemetry SDK lost most of a run
+
+Flakemetry's own reporters send a run in one request, so every test sent runs that way. An
+OpenTelemetry SDK does not: its batch span processor exports at most 512 spans at a time, and the
+`test.run` span, which ends last, usually travels in the final export. The endpoint treated each
+request as a whole run, so the requests without the run span were refused with `400` and the one
+carrying it was stored as a run holding only its own cases. Nothing told the sender. With a small
+batch size, the Python SDK's run arrived as three requests and was stored as one execution with no
+spans.
+
+Spans are now held per trace until the run is complete, then assembled into one batch through the
+same path as a single export, so identity, attempts and spans cannot differ. A run of 400 cases
+and 1,601 spans arrives as four requests from both the JavaScript and the Python SDK and is stored
+identical to the same run sent at once, which the reporters workflow checks. A
+span that arrives after assembly is acknowledged as rejected rather than silently dropped, and a
+run whose run span never comes shows up on the runs page instead of disappearing.
+
+[#564](https://github.com/AKogut/flakemetry/pull/564) ·
+[ADR-0011](https://github.com/AKogut/flakemetry/blob/main/docs/adr/0011-assemble-otlp-runs-from-many-exports.md)
+
+## A placeholder version that reached npm
+
+The release workflow publishes every package version that npm does not have yet, which is what
+lets a merged version pull request publish without a token that expires. It also meant that the
+WebdriverIO reporter, merged at its placeholder version `0.0.0`, was published as `0.0.0` the
+moment it reached `main`, with a product release for it, before its own version pull request gave
+it `0.1.0`. Users installing it get `0.1.0`, the `latest` tag, but npm keeps the placeholder.
+
+Before publishing, the workflow now marks every package still at `0.0.0` as private in its own
+checkout and names it in the job summary, so a new package is first published by the version pull
+request that gives it a real version. The rule was checked against a fixture tree with a new, a
+versioned and a private package, and against the repository's own packages, where it holds
+nothing back.
+
+[#545](https://github.com/AKogut/flakemetry/pull/545)
+
 ## The method these share
 
 - **Run what the docs promise, on clean state.** The Vitest defect showed up when the
