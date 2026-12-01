@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { stripVTControlCharacters } from 'node:util'
@@ -166,11 +167,19 @@ export const shardOf = (shard: unknown): ShardInfo | null => {
     : null
 }
 
-export const workerOutputFile = (file: string, cid: string): string => {
+export const workerOutputFile = (
+  file: string,
+  cid: string,
+  exists: (path: string) => boolean = existsSync,
+): string => {
   const extension = extname(file)
   const name = basename(file, extension)
   const worker = cid.replace(/[^\w.-]+/g, '-')
-  return join(dirname(file), `${name}-${worker}${extension}`)
+  const fileOf = (retry: number): string =>
+    join(dirname(file), `${name}-${worker}${retry > 0 ? `-retry${retry}` : ''}${extension}`)
+  let retry = 0
+  while (exists(fileOf(retry))) retry += 1
+  return fileOf(retry)
 }
 
 export const workerIdempotencyKey = (key: string, cid: string): string => {

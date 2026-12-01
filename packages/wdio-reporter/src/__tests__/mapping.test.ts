@@ -93,10 +93,24 @@ describe('the variant of a capability', () => {
 })
 
 describe('one batch per worker', () => {
+  const none = (): boolean => false
+
   it('writes each worker to its own file', () => {
-    expect(workerOutputFile('flakemetry-results.json', '0-0')).toBe('flakemetry-results-0-0.json')
-    expect(workerOutputFile('out/results.json', '1-12')).toBe('out/results-1-12.json')
-    expect(workerOutputFile('out/results', '2-0')).toBe('out/results-2-0')
+    expect(workerOutputFile('flakemetry-results.json', '0-0', none)).toBe(
+      'flakemetry-results-0-0.json',
+    )
+    expect(workerOutputFile('out/results.json', '1-12', none)).toBe('out/results-1-12.json')
+    expect(workerOutputFile('out/results', '2-0', none)).toBe('out/results-2-0')
+  })
+
+  it('gives a spec file run again under the same worker id a file of its own', () => {
+    const written = new Set(['out/results-0-0.json', 'out/results-0-0-retry1.json'])
+    expect(workerOutputFile('out/results.json', '0-0', (path) => written.has(path))).toBe(
+      'out/results-0-0-retry2.json',
+    )
+    expect(workerOutputFile('out/results.json', '0-1', (path) => written.has(path))).toBe(
+      'out/results-0-1.json',
+    )
   })
 
   it('gives each worker its own idempotency key, within the length the contract allows', () => {

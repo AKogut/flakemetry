@@ -69,8 +69,10 @@ WebdriverIO runs each spec file of each capability in its own worker, and each w
 of its own under its own key, so one CI run arrives as many batches and none replaces another.
 WebdriverIO waits for a worker's upload for up to `reporterSyncTimeout`, 5 seconds by default; raise
 it if your uploads take longer. With `FLAKEMETRY_OUTPUT_FILE` set, each worker writes its own file,
-`flakemetry-results-0-0.json`, `flakemetry-results-1-0.json` and so on, and a later step uploads
-them one by one:
+`flakemetry-results-0-0.json`, `flakemetry-results-1-0.json` and so on. A spec file that
+`specFileRetries` runs again keeps its worker id, so its next batch goes to
+`flakemetry-results-0-0-retry1.json`, and no file is overwritten. A later step uploads them one by
+one:
 
 ```bash
 for file in flakemetry-results-*.json; do npx @flakemetry/cli upload "$file"; done
