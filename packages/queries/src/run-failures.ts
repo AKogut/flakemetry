@@ -19,7 +19,7 @@ interface FailingTestRow {
   flaky_count: number
 }
 
-interface SharedFailure {
+export interface SharedFailure {
   runId: string
   testIdentityId: string
   commitSha: string
@@ -45,26 +45,38 @@ const loadFailingTests = (
     HAVING bool_or(e.status = 'fail')
   `
 
-const loadPassedElsewhere = async (
+export const loadPassedElsewhere = async (
   prisma: PrismaClient,
   projectId: string,
   shared: readonly SharedFailure[],
 ): Promise<Set<string>> => {
   if (shared.length === 0) return new Set()
 
+  const commitShas = [...new Set(shared.map((failure) => failure.commitSha))]
+  const testIdentityIds = [...new Set(shared.map((failure) => failure.testIdentityId))]
   const rows = await prisma.$queryRaw<{ run_id: string; test_identity_id: string }[]>`
+    WITH on_commit AS MATERIALIZED (
+      SELECT r.id, r.commit_sha
+      FROM run r
+      WHERE r.project_id = ${projectId}::uuid
+        AND r.commit_sha = ANY(${commitShas}::text[])
+    ),
+    passed AS MATERIALIZED (
+      SELECT e.run_id, e.test_identity_id
+      FROM test_execution e
+      WHERE e.project_id = ${projectId}::uuid
+        AND e.run_id = ANY(ARRAY(SELECT id FROM on_commit))
+        AND e.test_identity_id = ANY(${testIdentityIds}::uuid[])
+        AND e.status IN ('pass', 'flaky')
+    )
     SELECT DISTINCT shared.run_id, shared.test_identity_id
     FROM unnest(
       ${shared.map((failure) => failure.runId)}::uuid[],
       ${shared.map((failure) => failure.testIdentityId)}::uuid[],
       ${shared.map((failure) => failure.commitSha)}::text[]
     ) AS shared(run_id, test_identity_id, commit_sha)
-    JOIN test_execution e
-      ON e.test_identity_id = shared.test_identity_id
-     AND e.project_id = ${projectId}::uuid
-     AND e.run_id <> shared.run_id
-     AND e.status IN ('pass', 'flaky')
-    JOIN run r ON r.id = e.run_id AND r.commit_sha = shared.commit_sha
+    JOIN on_commit r ON r.commit_sha = shared.commit_sha AND r.id <> shared.run_id
+    JOIN passed e ON e.run_id = r.id AND e.test_identity_id = shared.test_identity_id
   `
   return new Set(rows.map((row) => `${row.run_id}:${row.test_identity_id}`))
 }
