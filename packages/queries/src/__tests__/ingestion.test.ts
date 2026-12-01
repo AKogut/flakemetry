@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
-import { createPrismaClient } from '@flakemetry/db'
+import { createPrismaClient, type Prisma } from '@flakemetry/db'
 import { afterAll, describe, expect, it } from 'vitest'
 
 import { getIngestionHealth } from '../ingestion'
@@ -31,6 +31,22 @@ const job = async (
     },
   })
 
+const NOTHING = { failed: 0, recent: [], traces: 0, recentTraces: [] }
+
+const trace = async (
+  tenant: { orgId: string; projectId: string },
+  data: Partial<Prisma.OtlpTraceUncheckedCreateInput>,
+) =>
+  prisma.otlpTrace.create({
+    data: {
+      ...tenant,
+      traceId: randomUUID().replaceAll('-', ''),
+      spanCount: 1500,
+      settledAt: new Date(),
+      ...data,
+    },
+  })
+
 describe.skipIf(!hasDb)('getIngestionHealth', () => {
   afterAll(async () => {
     await prisma.$disconnect()
@@ -41,7 +57,7 @@ describe.skipIf(!hasDb)('getIngestionHealth', () => {
     await job(tenant, 'done')
     await job(tenant, 'pending')
 
-    expect(await getIngestionHealth(prisma, tenant.projectId)).toEqual({ failed: 0, recent: [] })
+    expect(await getIngestionHealth(prisma, tenant.projectId)).toEqual(NOTHING)
   })
 
   it('reports batches that exhausted their retries, with the reason', async () => {
@@ -63,7 +79,7 @@ describe.skipIf(!hasDb)('getIngestionHealth', () => {
 
     // Instances hold several projects, so a failure banner sourced from the wrong tenant
     // would both mislead and disclose.
-    expect(await getIngestionHealth(prisma, mine.projectId)).toEqual({ failed: 0, recent: [] })
+    expect(await getIngestionHealth(prisma, mine.projectId)).toEqual(NOTHING)
     expect((await getIngestionHealth(prisma, theirs.projectId)).failed).toBe(1)
   })
 
@@ -75,5 +91,46 @@ describe.skipIf(!hasDb)('getIngestionHealth', () => {
 
     expect(health.failed).toBe(7)
     expect(health.recent).toHaveLength(3)
+  })
+
+  it('reports OpenTelemetry runs that did not arrive whole, and only those', async () => {
+    const tenant = await seedProject()
+    await trace(tenant, { state: 'staging', settledAt: null })
+    await trace(tenant, { state: 'assembled' })
+    await trace(tenant, { state: 'assembled', declaredSpans: 1500 })
+    const expired = await trace(tenant, { state: 'expired', idempotencyKey: 'otel-1' })
+    const failed = await trace(tenant, { state: 'failed', lastError: 'too many executions' })
+    const late = await trace(tenant, { state: 'assembled', lateSpans: 12 })
+    const excess = await trace(tenant, { state: 'assembled', excessSpans: 3 })
+    const short = await trace(tenant, { state: 'assembled', declaredSpans: 1512 })
+
+    const health = await getIngestionHealth(prisma, tenant.projectId, 10)
+
+    expect(health.failed).toBe(0)
+    expect(health.traces).toBe(5)
+    expect(health.recentTraces.map((row) => row.id).sort()).toEqual(
+      [expired.id, failed.id, late.id, excess.id, short.id].sort(),
+    )
+    expect(health.recentTraces.find((row) => row.id === expired.id)).toEqual({
+      id: expired.id,
+      traceId: expired.traceId,
+      idempotencyKey: 'otel-1',
+      state: 'expired',
+      spans: 1500,
+      declaredSpans: null,
+      lateSpans: 0,
+      excessSpans: 0,
+      lastError: null,
+      settledAt: expired.settledAt,
+    })
+  })
+
+  it('keeps the trace problems of one project out of another', async () => {
+    const mine = await seedProject()
+    const theirs = await seedProject()
+    await trace(theirs, { state: 'expired' })
+
+    expect(await getIngestionHealth(prisma, mine.projectId)).toEqual(NOTHING)
+    expect((await getIngestionHealth(prisma, theirs.projectId)).traces).toBe(1)
   })
 })

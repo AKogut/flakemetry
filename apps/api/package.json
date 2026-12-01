@@ -1,6 +1,6 @@
 {
   "name": "@flakemetry/api",
-  "version": "0.0.7",
+  "version": "0.1.0",
   "private": true,
   "description": "Ingestion and query API service",
   "type": "module",
@@ -30,7 +30,13 @@
   "devDependencies": {
     "@flakemetry/build-config": "workspace:*",
     "@flakemetry/eslint-config": "workspace:*",
+    "@flakemetry/sdk": "workspace:*",
     "@flakemetry/tsconfig": "workspace:*",
+    "@opentelemetry/exporter-trace-otlp-http": "^0.301.2",
+    "@opentelemetry/exporter-trace-otlp-proto": "^0.301.2",
+    "@opentelemetry/otlp-exporter-base": "^0.301.2",
+    "@opentelemetry/otlp-transformer": "^0.301.2",
+    "@opentelemetry/sdk-trace": "^3.1.1",
     "@types/node": "^22.20.5",
     "@vitest/coverage-v8": "^5.1.1",
     "vitest": "^5.1.1"
@@ -48,6 +54,7 @@
     "@opentelemetry/sdk-metrics": "^3.1.1",
     "@trpc/server": "^11.32.0",
     "fastify": "^5.12.8",
+    "protobufjs": "^8.8.1",
     "zod": "^4.6.7"
   }
 }

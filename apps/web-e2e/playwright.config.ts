@@ -21,6 +21,7 @@ const BROWSERS: Record<string, Project> = {
       'tests/flaky-board.spec.ts',
       'tests/trace.spec.ts',
       'tests/policy.spec.ts',
+      'tests/run.spec.ts',
     ],
   },
 }

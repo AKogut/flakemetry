@@ -60,6 +60,8 @@ ai:
   apiKey: ''
   endpoint: ''
   dailyTokenBudget: ''
+  timeoutMs: ''
+  temperature: ''
 
 selfTelemetry:
   otlpEndpoint: ''

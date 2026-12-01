@@ -3,7 +3,12 @@ import { createGunzip } from 'node:zlib'
 
 import rateLimit from '@fastify/rate-limit'
 import type { FlakemetryPlugin } from '@flakemetry/contracts'
-import { IngestionQueue, type PrismaClient } from '@flakemetry/db'
+import {
+  IngestionQueue,
+  MAX_STAGED_SPANS_PER_TRACE,
+  OtlpStaging,
+  type PrismaClient,
+} from '@flakemetry/db'
 import type { ObjectStore } from '@flakemetry/storage'
 import { fastifyTRPCPlugin } from '@trpc/server/adapters/fastify'
 import Fastify, {
@@ -32,11 +37,14 @@ import type { TrustProxy } from './trust-proxy'
 export interface AppOptions {
   prisma: PrismaClient
   queue?: IngestionQueue
+  staging?: OtlpStaging
   store?: ObjectStore | null
   bodyLimitBytes?: number
   maxDecompressedBytes?: number
   logger?: FastifyServerOptions['logger']
   maxQueueDepth?: number
+  maxStagedSpans?: number
+  maxSpansPerTrace?: number
   depthCacheMs?: number
   rateLimit?: { max: number; windowMs: number }
   rateLimitNow?: () => number
@@ -59,9 +67,19 @@ const PUBLIC_ROUTES: ReadonlySet<string> = new Set([
 
 type AddressCheck = ReturnType<FastifyInstance['createRateLimit']>
 
+const GZIP_ENCODINGS: ReadonlySet<string> = new Set(['gzip', 'x-gzip'])
+
+const contentEncodingOf = (request: FastifyRequest): string => {
+  const header = request.headers['content-encoding']
+  const encoding = (Array.isArray(header) ? header.join(',') : (header ?? '')).trim().toLowerCase()
+  return encoding === '' ? 'identity' : encoding
+}
+
 export const buildApp = (options: AppOptions): FastifyInstance => {
   const { prisma } = options
   const queue = options.queue ?? new IngestionQueue(prisma)
+  const maxSpansPerTrace = options.maxSpansPerTrace ?? MAX_STAGED_SPANS_PER_TRACE
+  const staging = options.staging ?? new OtlpStaging(prisma, { maxSpansPerTrace })
   const app = Fastify({
     logger: options.logger ?? false,
     bodyLimit: options.bodyLimitBytes ?? 8 * 1024 * 1024,
@@ -106,6 +124,17 @@ export const buildApp = (options: AppOptions): FastifyInstance => {
     return cachedDepth
   }
 
+  let cachedStaged = 0
+  let stagedReadAt = -Infinity
+
+  const stagedSpans = async (): Promise<number> => {
+    const at = now()
+    if (at - stagedReadAt < depthCacheMs) return cachedStaged
+    cachedStaged = await staging.stagedSpans()
+    stagedReadAt = at
+    return cachedStaged
+  }
+
   const maxDecompressedBytes = options.maxDecompressedBytes ?? 16 * 1024 * 1024
 
   app.addHook('onRequest', async (_request, reply) => {
@@ -119,8 +148,16 @@ export const buildApp = (options: AppOptions): FastifyInstance => {
     }
   })
 
-  app.addHook('preParsing', async (request, _reply, payload) => {
-    if (request.headers['content-encoding'] !== 'gzip') return payload
+  app.addHook('preParsing', async (request, reply, payload) => {
+    const encoding = contentEncodingOf(request)
+    if (encoding === 'identity') return payload
+    if (!GZIP_ENCODINGS.has(encoding)) {
+      reply.header('accept-encoding', 'gzip')
+      throw Object.assign(
+        new Error(`content encoding "${encoding}" is not supported, send gzip or no encoding`),
+        { statusCode: 415 },
+      )
+    }
     delete request.headers['content-encoding']
     delete request.headers['content-length']
     const gunzip = createGunzip()
@@ -129,7 +166,7 @@ export const buildApp = (options: AppOptions): FastifyInstance => {
       transform(chunk: Buffer, _encoding, callback) {
         total += chunk.length
         if (total > maxDecompressedBytes) {
-          callback(new Error('decompressed body exceeds limit'))
+          callback(Object.assign(new Error('decompressed body exceeds limit'), { statusCode: 413 }))
           return
         }
         callback(null, chunk)
@@ -137,6 +174,10 @@ export const buildApp = (options: AppOptions): FastifyInstance => {
     })
     payload.on('error', (error) => gunzip.destroy(error))
     gunzip.on('error', (error) => cap.destroy(error))
+    cap.on('error', () => {
+      payload.unpipe(gunzip)
+      gunzip.destroy()
+    })
     payload.pipe(gunzip).pipe(cap)
     return cap
   })
@@ -156,6 +197,14 @@ export const buildApp = (options: AppOptions): FastifyInstance => {
     }
     if (options.maxQueueDepth != null && (await queueDepth()) >= options.maxQueueDepth) {
       apiMetrics.backpressured.add(1)
+      return { ok: false, status: 503, reason: 'backpressure', retryAfterMs: 1_000 }
+    }
+    return { ok: true }
+  }
+
+  const admitStaging = async (): Promise<Admission> => {
+    if (options.maxStagedSpans != null && (await stagedSpans()) >= options.maxStagedSpans) {
+      apiMetrics.backpressured.add(1, { limit: 'staging' })
       return { ok: false, status: 503, reason: 'backpressure', retryAfterMs: 1_000 }
     }
     return { ok: true }
@@ -210,11 +259,14 @@ export const buildApp = (options: AppOptions): FastifyInstance => {
   const deps: RouteDeps = {
     prisma,
     queue,
+    staging,
+    maxSpansPerTrace,
     limiter,
     store: options.store,
     plugins: options.plugins,
     pluginTimeoutMs: options.pluginTimeoutMs,
     admit,
+    admitStaging,
     rateLimited,
     setRetryAfter,
   }

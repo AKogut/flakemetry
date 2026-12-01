@@ -16,6 +16,7 @@ import { buildEvalSetFromFeedback } from '../feedback'
 import { flakyBoard } from '../flaky'
 import { getPrGate } from '../gate'
 import { getTeamHealthLeaderboard, getTestHealthMetrics } from '../health'
+import { inTestHistory } from '../history'
 import { findMergeCandidates, listIdentityChanges } from '../identity'
 import { getIngestionHealth } from '../ingestion'
 import { getParamBuckets } from '../params'
@@ -83,13 +84,37 @@ const seedTenant = async (label: string): Promise<Tenant> => {
   await prisma.ingestToken.create({
     data: { ...tenant, name: 'ci', tokenHash: `hash-${slug}` },
   })
-  await prisma.ingestionJob.create({
+  const deadJob = await prisma.ingestionJob.create({
     data: {
       ...tenant,
       idempotencyKey: `job-${slug}`,
       payload: {} as Prisma.InputJsonValue,
       status: 'dead',
       lastError: 'boom',
+    },
+  })
+  const expiredTrace = await prisma.otlpTrace.create({
+    data: {
+      ...tenant,
+      traceId: '5b8efff798038103d269b633813fc60c',
+      state: 'expired',
+      spanCount: 1488,
+      settledAt: new Date(),
+    },
+  })
+  await prisma.otlpTrace.create({
+    data: {
+      ...tenant,
+      traceId: '0af7651916cd43dd8448eb211c80319c',
+      spanCount: 1,
+      spans: {
+        create: {
+          orgId: org.id,
+          spanId: '00f067aa0ba902b7',
+          resource: 'r1',
+          span: { name: 'test.case' },
+        },
+      },
     },
   })
   await prisma.dataRequest.create({
@@ -264,6 +289,8 @@ const seedTenant = async (label: string): Promise<Tenant> => {
       signature.id,
       cluster.id,
       report.id,
+      deadJob.id,
+      expiredTrace.id,
     ],
   }
 }
@@ -364,6 +391,13 @@ describe.skipIf(!hasDb)('tenant isolation', { timeout: 180_000 }, () => {
             { id: b.executionId, errorSignatureId: b.signatureId },
           ])),
         ],
+      ],
+      [
+        'inTestHistory',
+        async () => {
+          const theirs = [{ id: b.executionId, testIdentityId: b.identityId }]
+          return [...(await inTestHistory(prisma, a.projectId, theirs, 50))]
+        },
       ],
       ['getExecutionCluster', () => getExecutionCluster(prisma, a.projectId, b.executionId)],
       ['getClusterImpact', () => getClusterImpact(prisma, a.projectId, b.executionId)],
@@ -543,11 +577,15 @@ describe.skipIf(!hasDb)('tenant isolation', { timeout: 180_000 }, () => {
     const run = await getRun(prisma, a.projectId, a.runId)
     const trace = await getExecutionTrace(prisma, a.projectId, a.executionId)
     const testCases = await getTestCaseMatrix(prisma, a.projectId)
+    const own = [{ id: a.executionId, testIdentityId: a.identityId }]
+    const listed = await inTestHistory(prisma, a.projectId, own, 50)
 
     expect(JSON.stringify(board)).toContain(a.identityId)
     expect(JSON.stringify(testCases)).toContain(a.identityId)
     expect(testCases.coverage).toEqual({ runs: 1, olderRunsLeftOut: false })
     expect(run).not.toBeNull()
+    expect(run?.executions.map((execution) => execution.id)).toEqual([a.executionId])
+    expect(listed).toEqual(new Set([a.executionId]))
     expect(trace).not.toBeNull()
   })
 })

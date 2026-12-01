@@ -1,7 +1,8 @@
 import { type LlmProvider, resolveProvider } from '@flakemetry/ai'
 import { type FlakemetryPlugin, ingestRunBatchSchema } from '@flakemetry/contracts'
-import type { IngestionQueue, PrismaClient } from '@flakemetry/db'
+import { type IngestionQueue, OtlpStaging, type PrismaClient } from '@flakemetry/db'
 
+import { ASSEMBLY_DEFAULTS, type AssemblyOptions, settleStagedTraces } from './assembly'
 import type { EventBus } from './events'
 import { loadScoringPolicy, type ScoringPolicy } from './policy'
 import { processJob } from './processor'
@@ -15,6 +16,8 @@ export interface WorkerOptions {
   provider?: LlmProvider | null
   plugins?: readonly FlakemetryPlugin[]
   pluginTimeoutMs?: number
+  staging?: OtlpStaging
+  assembly?: Partial<AssemblyOptions>
 }
 
 export interface Worker {
@@ -23,6 +26,8 @@ export interface Worker {
   stop: () => void
   drain: () => Promise<void>
 }
+
+export const RCA_SHARE_OF_LEASE = 0.8
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -35,13 +40,29 @@ export const createWorker = (
   const batchSize = options.batchSize ?? 5
   const now = options.now ?? (() => new Date())
   const provider = options.provider !== undefined ? options.provider : resolveProvider(process.env)
+  const staging = options.staging ?? new OtlpStaging(prisma)
+  const assembly: AssemblyOptions = { ...ASSEMBLY_DEFAULTS, ...options.assembly }
   let running = false
 
   const tick = async (): Promise<number> => {
+    try {
+      await settleStagedTraces(staging, assembly, (message) =>
+        process.stderr.write(`worker: ${message}\n`),
+      )
+    } catch (error) {
+      process.stderr.write(`worker: assembling staged OTLP traces failed: ${String(error)}\n`)
+    }
+
     const jobs = await queue.dequeue(batchSize)
     const policyCache = new Map<string, ScoringPolicy>()
     for (const job of jobs) {
       const pickedUpAt = Date.now()
+      if (!(await queue.renew(job))) {
+        process.stderr.write(
+          `worker: job ${job.id} was handed to another worker while it waited, leaving it to that one\n`,
+        )
+        continue
+      }
       workerMetrics.processingLag.record(Math.max(0, pickedUpAt - job.createdAt.getTime()))
       try {
         const batch = ingestRunBatchSchema.parse(job.payload)
@@ -64,6 +85,7 @@ export const createWorker = (
           events: options.events,
           plugins: options.plugins,
           pluginTimeoutMs: options.pluginTimeoutMs,
+          rcaDeadline: new Date(pickedUpAt + queue.visibilityTimeoutMs * RCA_SHARE_OF_LEASE),
         })
         await queue.complete(job.id)
         workerMetrics.jobsProcessed.add(1)

@@ -36,6 +36,9 @@ const instruments = (meter: Meter) => ({
     unit: 'ms',
     advice: { explicitBucketBoundaries: PROCESSING_BUCKETS_MS },
   }),
+  otlpTraces: meter.createCounter('flakemetry.worker.otlp_traces', {
+    description: 'OTLP traces settled from staging, by outcome',
+  }),
   rcaGenerated: meter.createCounter('flakemetry.worker.rca_generated', {
     description: 'root-cause analyses produced by the LLM',
   }),

@@ -18,6 +18,12 @@ const instruments = (meter: Meter) => ({
   executionsAccepted: meter.createCounter('flakemetry.ingest.executions_accepted', {
     description: 'accepted test executions',
   }),
+  spansStaged: meter.createCounter('flakemetry.ingest.spans_staged', {
+    description: 'OTLP spans held until the rest of their run arrives',
+  }),
+  spansRefused: meter.createCounter('flakemetry.ingest.spans_refused', {
+    description: 'OTLP spans answered as rejected in a partial success',
+  }),
   rateLimited: meter.createCounter('flakemetry.ingest.rate_limited', {
     description: 'requests rejected by the rate limiter',
   }),

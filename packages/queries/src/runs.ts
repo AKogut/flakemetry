@@ -5,24 +5,44 @@ import type {
   RunsListInput,
   RunsListResult,
 } from '@flakemetry/contracts'
-import type { PrismaClient, TestStatus } from '@flakemetry/db'
+import type { CiProvider, PrismaClient } from '@flakemetry/db'
 
 import { analysedExecutionIds } from './rca'
+import { failureSetAside, loadRunFailures } from './run-failures'
 
-const emptyCounts = (): RunCounts => ({
-  total: 0,
-  passed: 0,
-  failed: 0,
-  skipped: 0,
-  flaky: 0,
+interface StoredCounts {
+  passedCount: number
+  failedCount: number
+  skippedCount: number
+  flakyCount: number
+}
+
+export const storedRunCounts = (run: StoredCounts): RunCounts => ({
+  total: run.passedCount + run.failedCount + run.skippedCount + run.flakyCount,
+  passed: run.passedCount,
+  failed: run.failedCount,
+  skipped: run.skippedCount,
+  flaky: run.flakyCount,
 })
 
-const applyStatus = (counts: RunCounts, status: TestStatus, amount: number): void => {
-  counts.total += amount
-  if (status === 'pass') counts.passed += amount
-  else if (status === 'fail') counts.failed += amount
-  else if (status === 'skip') counts.skipped += amount
-  else if (status === 'flaky') counts.flaky += amount
+const STORED_COUNTS = {
+  passedCount: true,
+  failedCount: true,
+  skippedCount: true,
+  flakyCount: true,
+} as const
+
+const GITHUB_REPOSITORY = /^(?:https:\/\/github\.com\/)?([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/
+
+export const ciRunUrl = (
+  run: { ciProvider: CiProvider; ciRunId: string | null },
+  repository: string | null,
+): string | null => {
+  if (run.ciProvider !== 'github_actions' || !run.ciRunId || !/^\d+$/.test(run.ciRunId)) {
+    return null
+  }
+  const match = repository ? GITHUB_REPOSITORY.exec(repository.trim()) : null
+  return match ? `https://github.com/${match[1]}/actions/runs/${run.ciRunId}` : null
 }
 
 const SUSPECT_RUN_MS = 1000
@@ -120,10 +140,7 @@ export const listRuns = async (
       variant: true,
       startedAt: true,
       durationMs: true,
-      passedCount: true,
-      failedCount: true,
-      skippedCount: true,
-      flakyCount: true,
+      ...STORED_COUNTS,
     },
   })
 
@@ -145,16 +162,25 @@ export const listRuns = async (
       variant: run.variant,
       startedAt: run.startedAt,
       ...resolveRunDuration(run.durationMs, evidence.get(run.id)),
-      counts: {
-        total: run.passedCount + run.failedCount + run.skippedCount + run.flakyCount,
-        passed: run.passedCount,
-        failed: run.failedCount,
-        skipped: run.skippedCount,
-        flaky: run.flakyCount,
-      },
+      counts: storedRunCounts(run),
     })),
     nextCursor,
   }
+}
+
+const tracedExecutionIds = async (
+  prisma: PrismaClient,
+  projectId: string,
+  runId: string,
+): Promise<Set<string>> => {
+  const rows = await prisma.$queryRaw<{ id: string }[]>`
+    SELECT id::text AS id
+    FROM test_execution
+    WHERE project_id = ${projectId}::uuid
+      AND run_id = ${runId}::uuid
+      AND spans @> '[{}]'::jsonb
+  `
+  return new Set(rows.map((row) => row.id))
 }
 
 export const getRun = async (
@@ -170,39 +196,46 @@ export const getRun = async (
       commitSha: true,
       prNumber: true,
       ciProvider: true,
+      ciRunId: true,
+      shardIndex: true,
+      shardTotal: true,
       status: true,
       variant: true,
       trigger: true,
       startedAt: true,
       finishedAt: true,
       durationMs: true,
+      ...STORED_COUNTS,
+      project: { select: { repository: true } },
     },
   })
   if (!run) return null
 
-  const executions = await prisma.testExecution.findMany({
-    where: { runId, projectId },
-    orderBy: [{ startedAt: 'asc' }, { attempt: 'asc' }],
-    select: {
-      id: true,
-      testIdentityId: true,
-      status: true,
-      attempt: true,
-      durationMs: true,
-      errorMessage: true,
-      errorSignatureId: true,
-      artifactsRef: true,
-      identity: { select: { filePath: true, suite: true, title: true } },
-      rcaReport: { select: { id: true } },
-    },
-  })
+  const [executions, traced, failures, evidence] = await Promise.all([
+    prisma.testExecution.findMany({
+      where: { runId, projectId },
+      orderBy: [{ startedAt: 'asc' }, { attempt: 'asc' }],
+      select: {
+        id: true,
+        testIdentityId: true,
+        status: true,
+        attempt: true,
+        startedAt: true,
+        durationMs: true,
+        errorMessage: true,
+        errorSignatureId: true,
+        artifactsRef: true,
+        identity: { select: { filePath: true, suite: true, title: true } },
+        rcaReport: { select: { id: true } },
+      },
+    }),
+    tracedExecutionIds(prisma, projectId, runId),
+    loadRunFailures(prisma, projectId, [runId]),
+    needsDurationEvidence(run.durationMs)
+      ? durationEvidence(prisma, [run.id])
+      : Promise.resolve(new Map<string, RunDurationEvidence>()),
+  ])
   const analysed = await analysedExecutionIds(prisma, projectId, executions)
-
-  const counts = emptyCounts()
-  for (const execution of executions) applyStatus(counts, execution.status, 1)
-  const evidence = needsDurationEvidence(run.durationMs)
-    ? await durationEvidence(prisma, [run.id])
-    : new Map<string, RunDurationEvidence>()
 
   return {
     id: run.id,
@@ -210,13 +243,17 @@ export const getRun = async (
     commitSha: run.commitSha,
     prNumber: run.prNumber,
     ciProvider: run.ciProvider,
+    ciRunId: run.ciRunId,
+    ciRunUrl: ciRunUrl(run, run.project.repository),
+    shardIndex: run.shardIndex,
+    shardTotal: run.shardTotal,
     status: run.status,
     variant: run.variant,
     trigger: run.trigger,
     startedAt: run.startedAt,
     finishedAt: run.finishedAt,
     ...resolveRunDuration(run.durationMs, evidence.get(run.id)),
-    counts,
+    counts: storedRunCounts(run),
     executions: executions.map((execution) => ({
       id: execution.id,
       testIdentityId: execution.testIdentityId,
@@ -225,9 +262,15 @@ export const getRun = async (
       title: execution.identity.title,
       status: execution.status,
       attempt: execution.attempt,
+      startedAt: execution.startedAt,
       durationMs: execution.durationMs,
       errorMessage: execution.errorMessage,
       hasRca: analysed.has(execution.id),
+      hasSpans: traced.has(execution.id),
+      setAside:
+        execution.status === 'fail'
+          ? failureSetAside(failures, run.id, execution.testIdentityId)
+          : null,
       artifacts: (execution.artifactsRef ?? []) as ArtifactRef[],
     })),
   }

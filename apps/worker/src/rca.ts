@@ -58,6 +58,18 @@ export interface RcaContext {
   aiEnabled?: boolean
   dailyTokenBudget?: number
   events?: EventBus
+  deadline?: Date
+}
+
+const LEASE_SPENT = "the job's lease has no time left for analysis"
+
+const abortAt = (deadline: Date): AbortSignal => {
+  const controller = new AbortController()
+  setTimeout(
+    () => controller.abort(new Error(LEASE_SPENT)),
+    Math.max(0, deadline.getTime() - Date.now()),
+  ).unref()
+  return controller.signal
 }
 
 const startOfUtcDay = (now: Date): Date =>
@@ -244,6 +256,7 @@ export const processFailures = async (
     _sum: { tokenCost: true },
   })
   let spent = spentAgg._sum.tokenCost ?? 0
+  let outOfTime = 0
 
   for (const group of groups.values()) {
     if (!group.isNew) continue
@@ -254,6 +267,10 @@ export const processFailures = async (
       // explanations stopped.
       ctx.events?.emit('ai.budget.spent', { projectId: ctx.projectId, spent, budget })
       break
+    }
+    if (ctx.deadline && ctx.deadline.getTime() <= Date.now()) {
+      outOfTime += 1
+      continue
     }
 
     const alreadyReported = await prisma.rcaReport.findFirst({
@@ -306,7 +323,11 @@ export const processFailures = async (
 
     let outcome
     try {
-      outcome = await analyzeFailure(provider, rcaInputFor(group.representative, similarPast))
+      outcome = await analyzeFailure(
+        provider,
+        rcaInputFor(group.representative, similarPast),
+        ctx.deadline ? { signal: abortAt(ctx.deadline) } : {},
+      )
     } catch (error) {
       workerMetrics.rcaSkipped.add(1)
       process.stderr.write(
@@ -346,5 +367,12 @@ export const processFailures = async (
       model: outcome.model,
       tokenCost: outcome.tokenCost,
     })
+  }
+
+  if (outOfTime > 0) {
+    workerMetrics.rcaSkipped.add(outOfTime)
+    process.stderr.write(
+      `worker: rca skipped ${outOfTime} new signature(s) in project ${ctx.projectId}: ${LEASE_SPENT}\n`,
+    )
   }
 }

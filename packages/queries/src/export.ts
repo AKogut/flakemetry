@@ -114,6 +114,13 @@ export const EXPORT_DATASETS: readonly ExportDataset[] = [
   { name: 'plugin_signal', table: 'plugin_signal', filterColumn: 'project_id', keys: byId },
   { name: 'project_grant', table: 'project_grant', filterColumn: 'project_id', keys: byId },
   { name: 'audit_event', table: 'audit_event', filterColumn: 'project_id', keys: byId },
+  { name: 'otlp_trace', table: 'otlp_trace', filterColumn: 'project_id', keys: byId },
+  {
+    name: 'otlp_staged_span',
+    table: 'otlp_staged_span',
+    filterColumn: 'project_id',
+    keys: [text('trace_id'), text('span_id')],
+  },
 ]
 
 /**

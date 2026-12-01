@@ -7,6 +7,9 @@ test.use({ viewport: PHONE, isMobile: true, hasTouch: true })
 
 const PAGES: { name: string; path: (seeded: Seeded) => string }[] = [
   { name: 'runs', path: (seeded) => `${seeded.project}/runs` },
+  { name: 'run rescued by retries', path: (seeded) => seeded.runs.rescued.path },
+  { name: 'run with a partial outage', path: (seeded) => seeded.runs.outage.path },
+  { name: 'run of 5,000 tests', path: (seeded) => seeded.runs.large.path },
   { name: 'flaky board', path: (seeded) => `${seeded.project}/flaky` },
   { name: 'quarantined test', path: (seeded) => seeded.tests.quarantined.path },
   { name: 'test with a root-cause analysis', path: (seeded) => seeded.tests.regression.path },

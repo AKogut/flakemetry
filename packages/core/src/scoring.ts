@@ -172,35 +172,35 @@ const computeEntropy = (green: number, red: number): number => {
   return term(pGreen) + term(pRed)
 }
 
-interface SetAsideCounts {
-  mass: number
-  shared: number
+export type SetAsideKind = 'mass' | 'shared'
+
+export const SET_ASIDE_REASON: Readonly<Record<SetAsideKind, { code: string; because: string }>> = {
+  mass: {
+    code: 'MASS_FAILURES_SET_ASIDE',
+    because: 'most of the suite failed in the same run',
+  },
+  shared: {
+    code: 'SHARED_FAILURES_SET_ASIDE',
+    because:
+      'many tests failed with the same error in one run and this test passed on that commit in another',
+  },
 }
 
-const setAsideAs = (point: ExecutionPoint): keyof SetAsideCounts | null => {
+type SetAsideCounts = Record<SetAsideKind, number>
+
+const setAsideAs = (point: ExecutionPoint): SetAsideKind | null => {
   if (!isRed(point.status)) return null
   if (point.inMassFailure) return 'mass'
   return point.inSharedFailure ? 'shared' : null
 }
 
-const setAsideReasons = ({ mass, shared }: SetAsideCounts): ReasonCode[] => [
-  ...(mass > 0
-    ? [
-        {
-          code: 'MASS_FAILURES_SET_ASIDE',
-          message: `${mass} failure(s) not counted, because most of the suite failed in the same run`,
-        },
-      ]
-    : []),
-  ...(shared > 0
-    ? [
-        {
-          code: 'SHARED_FAILURES_SET_ASIDE',
-          message: `${shared} failure(s) not counted, because many tests failed with the same error in one run and this test passed on that commit in another`,
-        },
-      ]
-    : []),
-]
+const setAsideReasons = (counts: SetAsideCounts): ReasonCode[] =>
+  (['mass', 'shared'] as const)
+    .filter((kind) => counts[kind] > 0)
+    .map((kind) => ({
+      code: SET_ASIDE_REASON[kind].code,
+      message: `${counts[kind]} failure(s) not counted, because ${SET_ASIDE_REASON[kind].because}`,
+    }))
 
 const buildReasonCodes = (signals: {
   passOnRerunRate: number

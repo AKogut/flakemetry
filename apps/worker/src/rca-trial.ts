@@ -294,6 +294,7 @@ export const median = (values: readonly number[]): number => {
 export interface TrialReport {
   provider: string
   model: string
+  temperature: number | null
   promptVersion: string
   host: { cpu: string; cpus: number; memoryGb: number }
   signaturesInHistory: Record<string, number>
@@ -310,7 +311,7 @@ export interface TrialReport {
 }
 
 export const buildReport = (
-  provider: Pick<LlmProvider, 'name' | 'model'>,
+  provider: Pick<LlmProvider, 'name' | 'model' | 'temperature'>,
   byProject: ReadonlyMap<string, readonly SignatureCandidate[]>,
   requested: number,
   entries: TrialEntry[],
@@ -325,6 +326,7 @@ export const buildReport = (
   return {
     provider: provider.name,
     model: provider.model,
+    temperature: provider.temperature ?? null,
     promptVersion: ACTIVE_RCA_PROMPT_VERSION,
     host,
     signaturesInHistory: Object.fromEntries(
@@ -396,6 +398,7 @@ export const renderSummary = (report: TrialReport): string => {
     '| | |',
     '| --- | --- |',
     `| Model | \`${inline(report.model)}\` (${report.provider}) |`,
+    `| Temperature | ${report.temperature ?? "the provider's own"} |`,
     `| Prompt version | ${report.promptVersion} |`,
     `| Parsed | ${report.totals.parsed} of ${report.totals.analysed} |`,
     `| Not parsed | ${report.totals.unparsed} |`,

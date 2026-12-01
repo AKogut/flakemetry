@@ -12,6 +12,13 @@ export const RUNNERS = [
   'vitestshards',
   'wdio9',
   'wdio10',
+  'oteljson',
+  'otelprotobuf',
+  'otelprotobufgzip',
+  'otelpython',
+  'otellargeone',
+  'otellargejs',
+  'otellargepython',
 ]
 
 const prisma = getPrismaClient()

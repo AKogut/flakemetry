@@ -36,7 +36,7 @@ Flakemetry is a layered, event-driven platform with one governing constraint: **
 ## Data flow
 
 1. A reporter emits OTel spans per the test semantic conventions and exports OTLP/HTTP with a per-run idempotency key.
-2. `apps/api` authenticates the project token, validates the payload against `@flakemetry/contracts`, enqueues it and ACKs `202` immediately.
+2. `apps/api` authenticates the project token, validates the payload against `@flakemetry/contracts`, enqueues it and ACKs `202` immediately. An OTLP run that arrives in several exports is held by trace instead, and the worker assembles it into one batch once its `test.run` span has arrived (ADR-0011).
 3. `apps/worker` dequeues with `SKIP LOCKED`, materializes `run` and `test_execution` rows, resolves the stable test identity, incrementally updates the flaky score (ADR-0003) and clusters the failure signature.
 4. New failure signatures trigger asynchronous, budget-gated AI root-cause analysis; known signatures reuse the cached report at zero cost.
 5. The dashboard reads through the typed query API, hitting rollups rather than raw executions for trends.
@@ -63,6 +63,7 @@ Dependency direction is strictly downward: apps depend on packages, packages dep
 | Badges on their own read-only token, stored in the clear, rotatable | [ADR-0008](https://github.com/AKogut/flakemetry/blob/main/docs/adr/0008-read-only-badge-tokens.md) |
 | Throughput gated on round trips, not wall clock | [ADR-0009](https://github.com/AKogut/flakemetry/blob/main/docs/adr/0009-throughput-gated-on-round-trips.md) |
 | Sign-in through an identity provider, never a password | [ADR-0010](https://github.com/AKogut/flakemetry/blob/main/docs/adr/0010-sign-in-through-an-identity-provider.md) |
+| A run sent in several OTLP exports is held by trace and assembled once | [ADR-0011](https://github.com/AKogut/flakemetry/blob/main/docs/adr/0011-assemble-otlp-runs-from-many-exports.md) |
 
 New load-bearing decisions require a new ADR from [the template](https://github.com/AKogut/flakemetry/blob/main/docs/adr/template.md); superseded decisions are marked, never deleted.
 

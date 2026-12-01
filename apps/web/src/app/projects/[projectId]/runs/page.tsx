@@ -1,30 +1,41 @@
 import { getPrismaClient } from '@flakemetry/db'
-import { getIngestionHealth, listRuns } from '@flakemetry/queries'
+import { getIngestionHealth, type IncompleteTrace, listRuns } from '@flakemetry/queries'
 
-import { formatWhen } from '@/lib/format'
+import { ESTIMATED_DURATION_HINT, formatRunDuration, formatWhen, runStatusDot } from '@/lib/format'
 import { requireProjectViewer } from '@/lib/viewer'
 
 const prisma = getPrismaClient()
 
 const RUNS_PER_PAGE = 20
 
-const statusDot: Record<string, string> = {
-  passed: 'dot-passed',
-  failed: 'dot-failed',
-  running: 'dot-running',
-  canceled: 'dot-canceled',
-}
+const count = (value: number, noun: string): string =>
+  `${value.toLocaleString('en-US')} ${noun}${value === 1 ? '' : 's'}`
 
-const formatDuration = (ms: number | null): string => {
-  if (ms == null) return '—'
-  if (ms < 1000) return `${ms}ms`
-  const seconds = Math.round(ms / 1000)
-  if (seconds < 60) return `${seconds}s`
-  return `${Math.floor(seconds / 60)}m ${seconds % 60}s`
+const describeTrace = (trace: IncompleteTrace): string => {
+  const refused =
+    trace.lateSpans > 0
+      ? `, and ${count(trace.lateSpans, 'span')} sent after that were refused`
+      : ''
+  if (trace.state === 'expired') {
+    return `its test.run span never arrived, so the ${count(trace.spans, 'span')} held for it were discarded${refused}`
+  }
+  if (trace.state === 'failed') {
+    return `could not be assembled: ${trace.lastError ?? 'no reason recorded'}${refused}`
+  }
+  const missing: string[] = []
+  if (trace.lateSpans > 0) {
+    missing.push(`${count(trace.lateSpans, 'span')} that arrived after it was assembled`)
+  }
+  if (trace.excessSpans > 0) {
+    missing.push(`${count(trace.excessSpans, 'span')} over the limit for one trace`)
+  }
+  if (trace.declaredSpans != null && trace.spans < trace.declaredSpans) {
+    missing.push(
+      `${count(trace.declaredSpans - trace.spans, 'span')} of the ${trace.declaredSpans.toLocaleString('en-US')} its run span declared`,
+    )
+  }
+  return `stored without ${missing.join(', ')}`
 }
-
-const ESTIMATED_DURATION_HINT =
-  'Sum of the test durations. The report does not say how long the run took.'
 
 export default async function RunsPage({
   params,
@@ -90,6 +101,27 @@ export default async function RunsPage({
         </div>
       ) : null}
 
+      {ingestion.traces > 0 ? (
+        <div className="error-box">
+          <strong>{count(ingestion.traces, 'OpenTelemetry run')} did not arrive whole</strong>
+          <p style={{ fontSize: '0.85rem', margin: '0.35rem 0 0.5rem' }}>
+            The API accepted their spans and held them for their run. These runs are missing from
+            the list below, or are in it without some of their spans.
+          </p>
+          <ul style={{ fontSize: '0.8rem', margin: 0, paddingLeft: '1.1rem' }}>
+            {ingestion.recentTraces.map((trace) => (
+              <li key={trace.id}>
+                <span className="mono">{trace.idempotencyKey ?? `trace ${trace.traceId}`}</span> —{' '}
+                {describeTrace(trace)}
+                {trace.settledAt ? (
+                  <span className="muted"> ({formatWhen(trace.settledAt)})</span>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
       <div className="card">
         {items.length === 0 ? (
           <div className="empty">
@@ -116,12 +148,14 @@ export default async function RunsPage({
                 <tr key={run.id}>
                   <td>
                     <span className="status">
-                      <span className={`dot ${statusDot[run.status] ?? 'dot-canceled'}`} />
+                      <span className={`dot ${runStatusDot(run.status)}`} />
                       {run.status}
                     </span>
                   </td>
                   <td className="mono">
-                    {run.commitSha.slice(0, 7)}
+                    <a href={`${base}/${run.id}`} className="run-link">
+                      {run.commitSha.slice(0, 7)}
+                    </a>
                     {run.variant ? (
                       <span className="pill" style={{ marginLeft: '0.4rem' }}>
                         {run.variant}
@@ -148,9 +182,11 @@ export default async function RunsPage({
                   </td>
                   <td className="muted" data-label="Duration">
                     {run.durationEstimated ? (
-                      <span title={ESTIMATED_DURATION_HINT}>~{formatDuration(run.durationMs)}</span>
+                      <span title={ESTIMATED_DURATION_HINT}>
+                        ~{formatRunDuration(run.durationMs)}
+                      </span>
                     ) : (
-                      formatDuration(run.durationMs)
+                      formatRunDuration(run.durationMs)
                     )}
                   </td>
                   <td className="muted">{formatWhen(run.startedAt)}</td>

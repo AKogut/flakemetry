@@ -2,6 +2,7 @@ import { getPrismaClient, IngestionQueue } from '@flakemetry/db'
 import { loadPluginsFromEnv, resolvePluginTimeout } from '@flakemetry/plugin-host'
 import { resolveObjectStore } from '@flakemetry/storage'
 
+import { parseAssemblyOptions } from './assembly'
 import { createProjectChannelLoader } from './channels'
 import { backfillSignatureClusters } from './clustering'
 import { startErasureSweeps } from './erasure'
@@ -46,6 +47,7 @@ const worker = createWorker(prisma, queue, {
   events,
   plugins,
   pluginTimeoutMs: resolvePluginTimeout(process.env),
+  assembly: parseAssemblyOptions(process.env),
 })
 
 let shuttingDown = false

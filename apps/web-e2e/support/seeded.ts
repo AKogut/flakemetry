@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
+import type { RunKind, SeededRun } from './runs'
+
 export const AUTH_DIR = join(import.meta.dirname, '..', '.auth')
 export const SEEDED_FILE = join(AUTH_DIR, 'seeded.json')
 
@@ -60,8 +62,10 @@ export interface Seeded {
   project: string
   tests: Record<SeededRole, SeededTest>
   added: Record<AddedRole, SeededTest>
-  trace: { path: string; executionId: string; testMs: number }
+  trace: { path: string; executionId: string; testMs: number; runPath: string }
   browserTrace: { path: string }
+  runsProject: string
+  runs: Record<RunKind, SeededRun>
 }
 
 export const readSeeded = (): Seeded => JSON.parse(readFileSync(SEEDED_FILE, 'utf8')) as Seeded

@@ -306,16 +306,25 @@ export const openApiDocument = (version: string): Record<string, unknown> => {
     const route = readRouteByPath.get(endpoint.path)
     const scopeNote = SCOPE_NOTE[endpoint.auth]
 
+    const alsoAccepts = endpoint.request?.alsoAccepts ?? []
+    const bodyTypes = ['application/json', ...alsoAccepts.map((body) => body.contentType)]
+    const produces = route?.produces ? [route.produces] : alsoAccepts.length > 0 ? bodyTypes : []
+
     const responses: Record<string, unknown> = {
       [successStatus(endpoint.response)]: {
         description: endpoint.response,
-        ...(route?.produces ? { content: { [route.produces]: {} } } : {}),
+        ...(produces.length > 0
+          ? { content: Object.fromEntries(produces.map((type) => [type, {}])) }
+          : {}),
       },
     }
     if (endpoint.auth !== 'none') {
       responses[401] = { description: 'Missing or invalid token' }
       responses[403] = { description: 'The token does not carry the required scope' }
       responses[429] = { description: 'Rate limited' }
+    }
+    if (alsoAccepts.length > 0) {
+      responses[415] = { description: `The body is not one of ${bodyTypes.join(', ')}` }
     }
 
     paths[path] = {
@@ -342,6 +351,12 @@ export const openApiDocument = (version: string): Record<string, unknown> => {
                       definitions,
                     ),
                   },
+                  ...Object.fromEntries(
+                    alsoAccepts.map((body) => [
+                      body.contentType,
+                      { schema: { description: body.description } },
+                    ]),
+                  ),
                 },
               },
             }

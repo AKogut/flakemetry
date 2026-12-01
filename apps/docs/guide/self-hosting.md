@@ -47,12 +47,66 @@ Then walk the story in the dashboard:
 3. **RCA panel** — the `orders` regression, explained with a likely cause and a suggested
    fix.
 
+## Point an OpenTelemetry exporter at it
+
+The [reporters](/guide/reporters) send their spans themselves. A suite instrumented with plain
+OpenTelemetry can send to `/v1/traces` directly, as long as its spans follow the
+[OTel test conventions](/concepts/otel-conventions): a `test.run` span, a `test.case` span for
+each execution, and the run attributes on the resource. Both OTLP/HTTP encodings are taken, so the
+`http/protobuf` default of the Java, Go, Python and .NET SDKs and of the collector's `otlphttp`
+exporter works as it is:
+
+```bash
+export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://localhost:4000/v1/traces
+export OTEL_EXPORTER_OTLP_TRACES_PROTOCOL=http/protobuf
+export OTEL_EXPORTER_OTLP_TRACES_COMPRESSION=gzip
+export OTEL_EXPORTER_OTLP_TRACES_HEADERS="Authorization=Bearer%20fmk_..."
+```
+
+The token is a project token with the `ingest` scope, and `%20` is the space between `Bearer` and
+the token, which the variable needs percent-encoded. `http/json` works the same way.
+
+The batch span processor can keep its defaults. It exports 512 spans at a time, so a run reaches
+the API as several requests, in whatever order they arrive. The API holds them by trace until the
+`test.run` span has come, waits 15 seconds for the exports still in flight, and stores the run as
+if it had arrived in one request. Flush the provider when the run is over, as any short-lived
+process has to, or the last spans never leave it. A span that arrives after its run was stored is
+answered with a partial success saying so, which the SDK logs as a warning, and a trace whose
+`test.run` span never arrives is listed on the runs page after 6 hours.
+[Runs in several exports](/concepts/otel-conventions#runs-in-several-exports) has the details,
+and the [encodings](/concepts/otel-conventions#encodings) section lists what the API answers to
+each request.
+
+Behind an OpenTelemetry Collector, which retries a failed export for up to five minutes, raise
+`FLAKEMETRY_OTLP_GRACE_MS` on the worker to the collector's retry time, so a retried export still
+counts toward its run.
+
 ## Configuration
 
 Every knob — artifact storage, retention, scoring policy, AI provider — is an environment
 variable. See the [Configuration reference](/reference/configuration) for the complete
 list, and the [Threat model](/reference/threat-model) for the transport and token
 hardening story.
+
+### Root-cause analysis on your own hardware
+
+To keep failure data on your machines, point the worker at an Ollama server:
+
+```bash
+FLAKEMETRY_AI_RCA=true
+FLAKEMETRY_AI_PROVIDER=ollama
+FLAKEMETRY_AI_ENDPOINT=http://ollama:11434
+FLAKEMETRY_AI_MODEL=qwen2.5:7b
+```
+
+Without `FLAKEMETRY_AI_ENDPOINT`, the worker reads `OLLAMA_HOST` as Ollama does, with or
+without a scheme. A GPU is not required. On four CPU cores a 7B model takes up to about a
+minute an analysis, and the Ollama provider allows two minutes by default
+(`FLAKEMETRY_AI_TIMEOUT_MS`). Analyses stop when four fifths of a job's lease has passed, four
+minutes by default, so a run with many new failures may leave some of them unanalysed. Raise
+`FLAKEMETRY_QUEUE_VISIBILITY_MS` to give each run more time. The temperature defaults to `0`
+and Ollama gets a fixed seed, so a failure gets the model's most likely explanation rather than
+a different one on each run.
 
 ## Production deployment
 

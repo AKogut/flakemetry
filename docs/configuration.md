@@ -104,6 +104,7 @@ The reporter also syncs the repo's CODEOWNERS to the project on each run, so the
 |---|---|
 | `LOG_LEVEL` | Structured (pino) log level; `authorization` header is redacted |
 | `FLAKEMETRY_MAX_QUEUE_DEPTH` | Backpressure threshold — return `503` once pending jobs reach it. Defaults to `10000`; set `0` to disable |
+| `FLAKEMETRY_MAX_STAGED_SPANS` | Backpressure for OpenTelemetry runs that arrive in several exports — return `503` to a `/v1/traces` request that would hold more spans once this many are held for runs not yet assembled. A request that carries a whole run is still taken. Defaults to `2000000`; set `0` to disable. See [Runs in several exports](https://github.com/AKogut/flakemetry/blob/main/docs/otel-conventions.md#runs-in-several-exports) |
 | `FLAKEMETRY_SELF_OTEL_ENDPOINT` | OTLP/HTTP endpoint to export the API's own metrics to, such as `http://otel-collector:4318`; metrics are no-ops when unset. See [`deploy/observability`](https://github.com/AKogut/flakemetry/tree/main/deploy/observability) |
 | `OTEL_METRIC_EXPORT_INTERVAL` | How often self-telemetry is exported, in milliseconds (default `30000`) |
 | `FLAKEMETRY_TRUST_PROXY` | Which peers the API believes when they name the client in `X-Forwarded-For`. Unset or `false`, the default, uses the address of the connection itself. `true` believes every peer. Otherwise a comma-separated list of addresses and CIDRs, such as `10.0.0.5` or `172.16.0.0/12`, which may also use the names `loopback`, `linklocal` and `uniquelocal` (every private range). A hop count such as `1` is refused: Fastify no longer honours one, since a client that can reach the API directly could then choose its own address. A value that is none of these stops the API at startup. See [Rate limits and the client address](#rate-limits-and-the-client-address) |
@@ -146,8 +147,10 @@ Rate-limit and backpressure state are held per API process (in-memory). Running 
 | `FLAKEMETRY_SELF_OTEL_ENDPOINT` | OTLP/HTTP endpoint for the worker's own metrics (time to processed, queue wait, throughput, failures, queue depth) |
 | `OTEL_METRIC_EXPORT_INTERVAL` | How often self-telemetry is exported, in milliseconds (default `30000`) |
 | `FLAKEMETRY_CLUSTER_THRESHOLD` | Jaccard similarity (0–1) above which a new error signature joins an existing cluster (default `0.5`) |
-| `FLAKEMETRY_QUEUE_VISIBILITY_MS` | How long a dequeued job stays invisible to other workers before it is redelivered (default `300000`). Raise it only if a single run legitimately takes longer than this to process — lowering it below the slowest job causes the same run to be processed twice |
+| `FLAKEMETRY_QUEUE_VISIBILITY_MS` | How long a dequeued job stays invisible to other workers before it is redelivered (default `300000`). A worker takes up to five jobs at once and renews each one's lease when it starts on it. AI root-cause analysis inside a job stops once four fifths of the lease has passed, so a slow model cannot keep a job past it. Raise it if a single run legitimately takes longer than this to process, or to let a model without a GPU analyse more new failures from one run — lowering it below the slowest job causes the same run to be processed twice |
 | `FLAKEMETRY_EXECUTION_RETENTION_DAYS` / `FLAKEMETRY_ARTIFACT_RETENTION_DAYS` | Global retention floor for projects with no per-project policy; see [Trend rollups and retention](#trend-rollups-and-retention) |
+| `FLAKEMETRY_OTLP_GRACE_MS` | How long after a run's `test.run` span arrives the worker waits for the rest of an OpenTelemetry run sent in several exports before assembling it (default `15000`). The default covers an SDK's own retries, which stop after 10 seconds. Raise it behind an OpenTelemetry Collector to the collector's retry time, five minutes by default; spans that arrive after their run was assembled are refused |
+| `FLAKEMETRY_OTLP_EXPIRY_MS` | How long a trace whose `test.run` span has not arrived is held after its last span before it is expired and listed on the runs page (default `21600000`, six hours, the longest a job runs on GitHub's hosted runners). Raise it for CI whose jobs run longer |
 
 The worker emits domain events (`run.processed`, `identity.created`, `identity.moved`, `score.updated`, `flaky.detected`, `quarantine.changed`, `suite.regressed`, `suite.slowed`, `rca.created`) after each job commits — the seam downstream stages such as signature clustering, AI RCA, and notifications subscribe to.
 
@@ -161,8 +164,9 @@ without a provider gets you nothing — the worker has nothing to ask.
 | `FLAKEMETRY_AI_PROVIDER` | `anthropic` (or `claude`), `ollama`, or `openai` for any server that speaks the OpenAI chat completions API: OpenAI itself, vLLM, LM Studio, llama.cpp's `llama-server` and the like. Unset means `anthropic` when a key is set, and no analysis otherwise |
 | `FLAKEMETRY_AI_API_KEY` | Provider credentials. For `anthropic`, `ANTHROPIC_API_KEY` is also read, so an existing environment works unchanged. For `openai` it is sent as a bearer token, and a local server that needs none can go without it. `ANTHROPIC_API_KEY` is never sent to an `openai` endpoint |
 | `FLAKEMETRY_AI_MODEL` | Model id. `anthropic` and `ollama` have a default. `openai` has none, because only the server knows what it serves, so analysis stays off until this is set |
-| `FLAKEMETRY_AI_ENDPOINT` | Base URL. For `ollama`, the Ollama server. For `openai`, the API root including `/v1`, such as `http://localhost:8000/v1` for vLLM or `http://localhost:1234/v1` for LM Studio. It defaults to `https://api.openai.com/v1` |
-| `FLAKEMETRY_AI_TIMEOUT_MS` | Per-request ceiling. RCA is best-effort — a slow provider must not hold up processing |
+| `FLAKEMETRY_AI_ENDPOINT` | Base URL. For `ollama`, the Ollama server, `http://127.0.0.1:11434` by default. Left unset, `OLLAMA_HOST` is read the way Ollama reads it, so its own forms work without a scheme: `127.0.0.1:11434`, `ollama:11434`, `:11434` or `0.0.0.0`. An address that means every interface is reached on `127.0.0.1`. For `openai`, the API root including `/v1`, such as `http://localhost:8000/v1` for vLLM or `http://localhost:1234/v1` for LM Studio. It defaults to `https://api.openai.com/v1` |
+| `FLAKEMETRY_AI_TIMEOUT_MS` | How long one analysis may take, in milliseconds. RCA is best-effort: an analysis that runs out of time is skipped and the run is processed as usual. The default is `120000` for `ollama`, sized for a 7B model on four CPU cores, where an analysis of a demo failure took up to 51 seconds, and `30000` for `anthropic` and `openai`. A local `openai` server without a GPU needs about what Ollama does. Whatever the setting, an analysis also ends when four fifths of the job's lease (`FLAKEMETRY_QUEUE_VISIBILITY_MS`) has passed |
+| `FLAKEMETRY_AI_TEMPERATURE` | Sampling temperature for `ollama` and `openai`, from `0` to `2` (default `0`). At `0` the model gives its most likely answer instead of sampling one, so a failure gets the same analysis from one run to the next. Ollama is also sent a fixed seed, which keeps a higher setting repeatable too. Ollama reuses the cached start of earlier prompts, which can still change the wording of an answer now and then. A value that is not a number in that range is ignored. `anthropic` takes no temperature: the Claude API version the SDK uses refuses sampling parameters, and Claude models from 4.7 on sample only at their default, so two analyses of one failure by Claude can differ |
 
 A self-hosted model behind vLLM, for example:
 
@@ -172,9 +176,24 @@ FLAKEMETRY_AI_ENDPOINT=http://vllm:8000/v1
 FLAKEMETRY_AI_MODEL=Qwen/Qwen2.5-7B-Instruct
 ```
 
-The `openai` provider sends a plain chat completion with `max_tokens`, the field these servers
-share. OpenAI's reasoning models accept only `max_completion_tokens`, so point it at a model
-that takes `max_tokens`. Token counts come from the response's `usage`; a server that reports
+Or Ollama on a machine without a GPU:
+
+```bash
+FLAKEMETRY_AI_PROVIDER=ollama
+FLAKEMETRY_AI_ENDPOINT=http://ollama:11434
+FLAKEMETRY_AI_MODEL=qwen2.5:7b
+```
+
+On four CPU cores a 7B model takes 25 seconds for a typical analysis and up to about a minute
+for a long one, which the default timeout allows for. A run that brings many new failures at
+once gets as many analyses as fit in four fifths of the lease, four minutes by default; the
+rest are not analysed. Raise `FLAKEMETRY_QUEUE_VISIBILITY_MS` to analyse more of them, or use
+a smaller model.
+
+The `openai` provider sends a plain chat completion with `max_tokens` and `temperature`, the
+fields these servers share. OpenAI's reasoning models accept only `max_completion_tokens` and
+the default temperature, so point it at a model that takes both. Token counts come from the
+response's `usage`; a server that reports
 none counts as spending nothing against the daily budget.
 
 Spend is bounded by `ai.dailyTokenBudget` per project, and only genuinely new error
