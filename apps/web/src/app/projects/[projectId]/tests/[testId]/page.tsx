@@ -231,7 +231,7 @@ export default async function TestDetailPage({
         <div className="rca-label">
           {timeline.length === 1 ? 'Last execution' : `Last ${timeline.length} executions`}
         </div>
-        <Sparkline points={test.history} />
+        <Sparkline points={test.history} slots={HISTORY_LIMIT} />
         <div className="muted" style={{ fontSize: '0.78rem', marginTop: '0.4rem' }}>
           oldest → newest
         </div>

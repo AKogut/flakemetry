@@ -36,6 +36,11 @@ const PAGES: AuditedPage[] = [
     },
   },
   {
+    name: 'trace with shared setup',
+    path: (seeded) => seeded.browserTrace.path,
+    heading: 'Trace',
+  },
+  {
     name: 'suite health',
     path: (seeded) => `${seeded.project}/suite-health`,
     heading: 'Suite health',

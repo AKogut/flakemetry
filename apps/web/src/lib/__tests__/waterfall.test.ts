@@ -1,7 +1,7 @@
 import type { IngestSpan } from '@flakemetry/contracts'
 import { describe, expect, it } from 'vitest'
 
-import { buildWaterfall } from '../waterfall'
+import { buildWaterfall, traceSpanMs } from '../waterfall'
 
 const base = Date.parse('2026-07-16T10:00:00Z')
 const span = (over: Partial<IngestSpan> & { spanId: string; startOffset: number }): IngestSpan => ({
@@ -45,5 +45,22 @@ describe('buildWaterfall', () => {
 
   it('returns an empty waterfall for no spans', () => {
     expect(buildWaterfall([], null)).toEqual({ rows: [], totalMs: 0 })
+  })
+})
+
+describe('traceSpanMs', () => {
+  it('measures from the first span to start to the last one to end, the scale of the waterfall', () => {
+    const spans: IngestSpan[] = [
+      span({ spanId: 'before', parentSpanId: 'root', startOffset: 0, durationMs: 2426 }),
+      span({ spanId: 'browser', parentSpanId: 'before', startOffset: 10, durationMs: 2332 }),
+      span({ spanId: 'after', parentSpanId: 'root', startOffset: 3772, durationMs: 56 }),
+    ]
+
+    expect(traceSpanMs(spans)).toBe(3828)
+    expect(buildWaterfall(spans, 'root').totalMs).toBe(3828)
+  })
+
+  it('has nothing to measure without spans', () => {
+    expect(traceSpanMs([])).toBeNull()
   })
 })
