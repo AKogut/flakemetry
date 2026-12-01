@@ -1,6 +1,6 @@
 {
   "name": "@flakemetry/worker",
-  "version": "0.0.9",
+  "version": "0.1.0",
   "private": true,
   "description": "Processing workers: identity, scoring, clustering, RCA",
   "type": "module",
