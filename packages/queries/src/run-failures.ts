@@ -39,6 +39,8 @@ const loadFailingTests = (
     JOIN run r ON r.id = e.run_id
     WHERE e.project_id = ${projectId}::uuid
       AND e.run_id = ANY(${runIds as string[]}::uuid[])
+      AND r.project_id = ${projectId}::uuid
+      AND r.id = ANY(${runIds as string[]}::uuid[])
     GROUP BY e.run_id, e.test_identity_id, r.commit_sha, r.passed_count, r.flaky_count
     HAVING bool_or(e.status = 'fail')
   `
