@@ -53,13 +53,20 @@ account to know what they are looking at:
 - the flaky score and why it is scored that way, in reason codes
 - a flake-rate sparkline over the last 14 days
 - the most recent failure message
-- the AI root-cause summary, when one exists
+- the root-cause analysis of that failure's error, when one exists. It is the one the test page
+  shows, so a repeat failure carries the analysis written for the first failure with the same
+  error, with a line saying which failure that was and when. A last line says whether the
+  analysis came from a language model or was taken from a known issue.
 - the owner from CODEOWNERS
 - a dashboard link, when `FLAKEMETRY_DASHBOARD_URL` is set
 
 ## While it is open
 
-The sweep runs hourly and updates the issue body when the score has moved materially. It
+The sweep runs hourly and updates the issue body when the score has moved materially, or when
+the body shows no root-cause analysis and there is one now, because the latest failure's error
+was analysed after the issue was filed. An analysis that replaces one the body already shows
+waits for the next score move: a cluster tracked as a known issue gets a new explanation with
+every later run, and a test failing with two analysed errors alternates between them. It
 deliberately does *not* comment every hour — an issue that updates itself sixty times a week
 is one nobody reads.
 

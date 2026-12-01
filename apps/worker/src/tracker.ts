@@ -4,6 +4,7 @@ import { createTrackerFor, resolveTrackerToken, type TrackerProvider } from '@fl
 import {
   collectTrackerCandidates,
   getEffectiveProjectPolicy,
+  getExecutionRca,
   planTrackerSync,
   renderTrackerIssue,
   type TrackerAction,
@@ -28,6 +29,7 @@ const empty = (): TrackerSyncResult => ({
 })
 
 const HISTORY_DAYS = 14
+const TEST_PAGE_HISTORY = 60
 
 const gatherEvidence = async (
   prisma: PrismaClient,
@@ -35,25 +37,25 @@ const gatherEvidence = async (
   candidate: TrackerCandidate,
   dashboardUrl: string | null,
 ): Promise<TrackerEvidence> => {
-  const [score, history, execution, owner] = await Promise.all([
-    prisma.flakyScore.findUnique({
-      where: { testIdentityId: candidate.testIdentityId },
+  const { testIdentityId, latestFailureId } = candidate
+  const [score, history, failure, rca, owner] = await Promise.all([
+    prisma.flakyScore.findFirst({
+      where: { projectId, testIdentityId },
       select: { reasonCodes: true },
     }),
     prisma.dailyTestStats.findMany({
-      where: { testIdentityId: candidate.testIdentityId },
+      where: { projectId, testIdentityId },
       orderBy: { day: 'desc' },
       take: HISTORY_DAYS,
       select: { day: true, flaky: true, total: true },
     }),
-    prisma.testExecution.findFirst({
-      where: { testIdentityId: candidate.testIdentityId, errorMessage: { not: null } },
-      orderBy: { startedAt: 'desc' },
-      select: {
-        errorMessage: true,
-        rcaReport: { select: { summary: true } },
-      },
-    }),
+    latestFailureId
+      ? prisma.testExecution.findFirst({
+          where: { id: latestFailureId, projectId },
+          select: { errorMessage: true, startedAt: true },
+        })
+      : null,
+    latestFailureId ? getExecutionRca(prisma, projectId, latestFailureId, TEST_PAGE_HISTORY) : null,
     prisma.project.findUnique({ where: { id: projectId }, select: { codeowners: true } }),
   ])
 
@@ -68,8 +70,17 @@ const gatherEvidence = async (
   return {
     reasonCodes,
     owner: owners.length > 0 ? owners.join(', ') : null,
-    topError: execution?.errorMessage ?? null,
-    rcaSummary: execution?.rcaReport?.summary ?? null,
+    topError: failure?.errorMessage ?? null,
+    cause:
+      rca && failure
+        ? {
+            reportId: rca.report.id,
+            summary: rca.report.summary,
+            failureStartedAt: failure.startedAt,
+            writtenFor: rca.writtenFor,
+            knownIssue: rca.knownIssue,
+          }
+        : null,
     history: history.reverse(),
     dashboardUrl,
   }
@@ -84,9 +95,11 @@ const apply = async (
   projectId: string,
   orgId: string,
   action: TrackerAction,
-  body: string,
+  evidence: TrackerEvidence,
 ): Promise<keyof TrackerSyncResult> => {
   const { candidate } = action
+  const body = renderTrackerIssue(candidate, evidence)
+  const lastRcaReportId = evidence.cause?.reportId ?? null
 
   if (action.kind === 'open') {
     const ticket = await provider.create({
@@ -104,6 +117,7 @@ const apply = async (
         url: ticket.url,
         state: 'open',
         lastScore: candidate.score,
+        lastRcaReportId,
       },
     })
     return 'opened'
@@ -116,7 +130,13 @@ const apply = async (
     )
     await prisma.trackerIssue.update({
       where: { testIdentityId: candidate.testIdentityId },
-      data: { state: 'open', closedAt: null, lastScore: candidate.score, lastSyncedAt: new Date() },
+      data: {
+        state: 'open',
+        closedAt: null,
+        lastScore: candidate.score,
+        lastRcaReportId,
+        lastSyncedAt: new Date(),
+      },
     })
     return 'reopened'
   }
@@ -141,7 +161,7 @@ const apply = async (
   await provider.update(action.externalId, body)
   await prisma.trackerIssue.update({
     where: { testIdentityId: candidate.testIdentityId },
-    data: { lastScore: candidate.score, lastSyncedAt: new Date() },
+    data: { lastScore: candidate.score, lastRcaReportId, lastSyncedAt: new Date() },
   })
   return 'updated'
 }
@@ -206,8 +226,7 @@ export const syncProjectTracker = async (
           ? `${dashboard}/projects/${projectId}/tests/${action.candidate.testIdentityId}`
           : null,
       )
-      const body = renderTrackerIssue(action.candidate, evidence)
-      const outcome = await apply(prisma, provider, projectId, project.orgId, action, body)
+      const outcome = await apply(prisma, provider, projectId, project.orgId, action, evidence)
       result[outcome] += 1
     } catch (error) {
       // One repository being misconfigured must not stop the rest of the sweep, and a

@@ -22,7 +22,7 @@ import { getParamBuckets } from '../params'
 import { listPluginSignals } from '../plugins'
 import { getEffectiveProjectPolicy, listPolicyChanges } from '../policy'
 import { setQuarantine } from '../quarantine'
-import { analysedExecutionIds, getExecutionRca, getRca } from '../rca'
+import { analysedExecutionIds, getExecutionRca, getRca, shownReportIds } from '../rca'
 import { planHistoricalRestitch } from '../restitch'
 import { loadRunFailures } from '../run-failures'
 import { getRun, listRuns } from '../runs'
@@ -357,6 +357,14 @@ describe.skipIf(!hasDb)('tenant isolation', { timeout: 180_000 }, () => {
           ])),
         ],
       ],
+      [
+        'shownReportIds',
+        async () => [
+          ...(await shownReportIds(prisma, a.projectId, [
+            { id: b.executionId, errorSignatureId: b.signatureId },
+          ])),
+        ],
+      ],
       ['getExecutionCluster', () => getExecutionCluster(prisma, a.projectId, b.executionId)],
       ['getClusterImpact', () => getClusterImpact(prisma, a.projectId, b.executionId)],
       ['getParamBuckets', () => getParamBuckets(prisma, a.projectId, b.identityId)],
@@ -399,6 +407,30 @@ describe.skipIf(!hasDb)('tenant isolation', { timeout: 180_000 }, () => {
       expect((await getExecutionRca(prisma, c.projectId, c.executionId, 50))?.report.id).toBe(
         c.reportId,
       )
+    })
+
+    it('a tracker candidate takes no analysis from another project', async () => {
+      const d = await seedTenant('d')
+      const stray = await prisma.testExecution.create({
+        data: {
+          orgId: d.orgId,
+          projectId: d.projectId,
+          runId: d.runId,
+          testIdentityId: d.identityId,
+          errorSignatureId: b.signatureId,
+          ordinal: 1,
+          status: 'fail',
+          attempt: 1,
+          durationMs: 100,
+          startedAt: new Date(NOW.getTime() + 60_000),
+          errorMessage: 'Timeout 30000ms exceeded',
+        },
+      })
+
+      const [candidate] = await collectTrackerCandidates(prisma, d.projectId)
+
+      expect(candidate).toMatchObject({ latestFailureId: stray.id, rcaReportId: null })
+      expect(mentionsOther(candidate)).toEqual([])
     })
 
     it('loadRunFailures finds nothing for a run from another project', async () => {
