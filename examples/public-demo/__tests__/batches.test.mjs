@@ -1,9 +1,12 @@
+import { computeFingerprint, hashParams } from '@flakemetry/core'
 import { describe, expect, it } from 'vitest'
 
 import {
+  allureBatch,
   noTestsBatch,
   ownTestsBatch,
   restfulReporterBatch,
+  wdioBatch,
   withJobConclusion,
   withoutTargetIndependentTests,
 } from '../lib/batches.mjs'
@@ -235,5 +238,149 @@ describe('ownTestsBatch', () => {
       'apps/web-e2e/tests/trace.spec.ts',
     ])
     expect(batch.run.finishedAt).toBeNull()
+  })
+})
+
+describe('wdioBatch', () => {
+  const night = { ...meta, slug: 'mobile', runId: 7, event: 'schedule' }
+  const smoke = {
+    filePath: 'src/tests/auth/auth.smoke.spec.ts',
+    suite: 'Authentication — Smoke',
+    title: 'TC-AUTH-001 — Successful login with valid credentials',
+  }
+
+  const attempt = (overrides) => ({
+    ...smoke,
+    params: { variant: 'appium-android' },
+    status: 'pass',
+    attempt: 1,
+    startedAt: '2026-12-01T03:10:00.000Z',
+    durationMs: 900,
+    ...overrides,
+  })
+
+  const worker = (executions) => ({
+    contractVersion: '0.1.0',
+    idempotencyKey: 'github_actions-7-1-appium-android-w0-0',
+    resource: { ciProvider: 'github_actions', commitSha: 'abc1234', branch: 'main' },
+    run: { status: 'passed', startedAt: executions[0].startedAt, finishedAt: null },
+    executions,
+  })
+
+  const identityOf = (execution) =>
+    computeFingerprint({
+      filePath: execution.filePath,
+      suite: execution.suite,
+      title: execution.title,
+      paramsHash: hashParams(execution.params),
+    })
+
+  it('names a test the way its Allure history does, so the history stays attached', () => {
+    const fromAllure = allureBatch(
+      [
+        {
+          name: smoke.title,
+          historyId: 'h1',
+          status: 'passed',
+          start: Date.parse('2026-12-01T03:10:00Z'),
+          stop: Date.parse('2026-12-01T03:10:01Z'),
+          fullName: `${smoke.filePath}#${smoke.suite}.${smoke.title}`,
+          labels: [{ name: 'parentSuite', value: smoke.suite }],
+          parameters: [{ name: 'device', value: 'emulator-5554' }],
+        },
+      ],
+      night,
+      'appium-android',
+      'r7-appium-android',
+    )
+    const fromReporter = wdioBatch(
+      [worker([attempt({ params: undefined })])],
+      night,
+      'appium-android',
+      'r7-appium-android',
+    )
+
+    expect(identityOf(fromReporter.executions[0])).toBe(identityOf(fromAllure.executions[0]))
+    expect(fromReporter.executions[0].params).toEqual({ variant: 'appium-android' })
+    expect(fromReporter.idempotencyKey).toBe(fromAllure.idempotencyKey)
+    expect(fromReporter.resource).toEqual(fromAllure.resource)
+    expect(fromReporter.run.startedAt).toEqual(fromAllure.run.startedAt)
+  })
+
+  it('numbers the attempts of a retried spec file across its workers, as Allure does', () => {
+    const batch = wdioBatch(
+      [
+        worker([
+          attempt({ status: 'fail', error: { message: 'first' } }),
+          attempt({
+            status: 'fail',
+            attempt: 2,
+            retryOfIndex: 0,
+            startedAt: '2026-12-01T03:11:00.000Z',
+          }),
+        ]),
+        worker([attempt({ title: 'another test', startedAt: '2026-12-01T03:12:00.000Z' })]),
+        worker([attempt({ startedAt: '2026-12-01T03:40:00.000Z' })]),
+      ],
+      night,
+      'appium-android',
+      'r7-appium-android',
+    )
+
+    expect(
+      batch.executions.map(({ title, status, attempt: number, retryOfIndex }) => [
+        title,
+        status,
+        number,
+        retryOfIndex,
+      ]),
+    ).toEqual([
+      [smoke.title, 'fail', 1, undefined],
+      [smoke.title, 'fail', 2, 0],
+      [smoke.title, 'flaky', 3, 0],
+      ['another test', 'pass', 1, undefined],
+    ])
+    expect(batch.run.status).toBe('passed')
+  })
+
+  it('keeps a run red when the last attempt of a test failed', () => {
+    const batch = wdioBatch(
+      [worker([attempt({ status: 'fail' })])],
+      night,
+      'appium-android',
+      'r7-appium-android',
+    )
+
+    expect(batch.run.status).toBe('failed')
+  })
+
+  it('keeps the WebdriverIO commands of each attempt as its trace', () => {
+    const spans = [
+      {
+        spanId: 'x0s0',
+        parentSpanId: 'x0c',
+        name: 'findElement',
+        kind: 'browser',
+        status: 'ok',
+        startedAt: '2026-12-01T03:10:00.100Z',
+        durationMs: 40,
+        attributes: { 'wdio.command': 'findElement' },
+      },
+    ]
+    const batch = wdioBatch(
+      [worker([attempt({ spanId: 'x0c', spans })])],
+      night,
+      'appium-android',
+      'r7-appium-android',
+    )
+
+    expect(batch.executions[0]).toMatchObject({ spanId: 'x0c', spans })
+  })
+
+  it('returns nothing when no worker recorded a test', () => {
+    expect(wdioBatch([], night, 'appium-ios', 'r7-appium-ios')).toBeNull()
+    expect(
+      wdioBatch([{ ...worker([attempt()]), executions: [] }], night, 'appium-ios', 'r7-appium-ios'),
+    ).toBeNull()
   })
 })

@@ -3,7 +3,9 @@ import {
   parseAllureResults,
   parseJunitXml,
   parseXcresultTests,
+  runHasFailure,
 } from '@flakemetry/contracts'
+import { computeFingerprint, hashParams } from '@flakemetry/core'
 
 const MAX_KEY_LENGTH = 128
 
@@ -103,6 +105,54 @@ export const allureBatch = (results, meta, variant, source) => {
 
 export const xcresultBatch = (tests, meta, variant, source) =>
   parsedRunBatch(parseXcresultTests(tests), meta, variant, source)
+
+const testKeyOf = ({ filePath, suite, title, params }) =>
+  computeFingerprint({ filePath, suite, title, paramsHash: hashParams(params) })
+
+export const wdioBatch = (workers, meta, variant, source) => {
+  const recorded = workers
+    .flatMap((batch) => batch.executions)
+    .map((execution, order) => ({ execution, order, at: Date.parse(execution.startedAt) }))
+    .sort((a, b) => a.at - b.at || a.order - b.order)
+  if (recorded.length === 0) return null
+
+  const attemptsByTest = new Map()
+  for (const { execution } of recorded) {
+    const { retryOfIndex: _retryOfIndex, ...rest } = execution
+    const attempt = { ...rest, params: { ...execution.params, variant } }
+    const key = testKeyOf(attempt)
+    attemptsByTest.set(key, [...(attemptsByTest.get(key) ?? []), attempt])
+  }
+
+  const executions = []
+  for (const attempts of attemptsByTest.values()) {
+    const first = executions.length
+    let failedBefore = false
+    attempts.forEach((attempt, index) => {
+      const passed = attempt.status === 'pass' || attempt.status === 'flaky'
+      const status = passed ? (failedBefore ? 'flaky' : 'pass') : attempt.status
+      if (status === 'fail') failedBefore = true
+      executions.push({
+        ...attempt,
+        status,
+        attempt: index + 1,
+        ...(index > 0 ? { retryOfIndex: first } : {}),
+      })
+    })
+  }
+
+  return {
+    contractVersion: workers[0].contractVersion,
+    idempotencyKey: keyOf(meta, source),
+    resource: resourceOf(meta, variant),
+    run: {
+      status: runHasFailure(executions) ? 'failed' : 'passed',
+      startedAt: new Date(meta.startedAt),
+      finishedAt: null,
+    },
+    executions,
+  }
+}
 
 export const reporterBatch = (batch, meta, variant, source) => {
   if (batch.executions.length === 0) return null
