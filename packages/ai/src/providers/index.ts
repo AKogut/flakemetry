@@ -2,10 +2,12 @@ import type { LlmProvider } from '../provider'
 import { type ClaudeProviderOptions, createClaudeProvider } from './claude'
 import { createOllamaProvider, type OllamaProviderOptions } from './ollama'
 import { createOpenAiCompatibleProvider, type OpenAiCompatibleProviderOptions } from './openai'
+import { parseTemperature } from './request'
 
 export * from './claude'
 export * from './ollama'
 export * from './openai'
+export * from './request'
 
 export interface ResolveProviderDeps {
   createClaude?: (options: ClaudeProviderOptions) => LlmProvider
@@ -28,12 +30,14 @@ export const resolveProvider = (
   const endpoint = env.FLAKEMETRY_AI_ENDPOINT || undefined
   const rawTimeout = Number(env.FLAKEMETRY_AI_TIMEOUT_MS)
   const timeoutMs = Number.isFinite(rawTimeout) && rawTimeout > 0 ? rawTimeout : undefined
+  const temperature = parseTemperature(env.FLAKEMETRY_AI_TEMPERATURE)
 
   if (selected === 'ollama') {
     return makeOllama({
       endpoint: endpoint || env.OLLAMA_HOST || undefined,
       model,
       timeoutMs,
+      temperature,
     })
   }
 
@@ -44,6 +48,7 @@ export const resolveProvider = (
       endpoint,
       apiKey: env.FLAKEMETRY_AI_API_KEY || undefined,
       timeoutMs,
+      temperature,
     })
   }
 

@@ -29,7 +29,7 @@ export const createClaudeProvider = (options: ClaudeProviderOptions = {}): LlmPr
           system: request.system,
           messages: [{ role: 'user', content: request.prompt }],
         },
-        { timeout: timeoutMs },
+        { timeout: timeoutMs, signal: request.signal },
       )
 
       const text = response.content

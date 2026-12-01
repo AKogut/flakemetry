@@ -24,6 +24,8 @@ export interface Worker {
   drain: () => Promise<void>
 }
 
+export const RCA_SHARE_OF_LEASE = 0.8
+
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
 export const createWorker = (
@@ -42,6 +44,12 @@ export const createWorker = (
     const policyCache = new Map<string, ScoringPolicy>()
     for (const job of jobs) {
       const pickedUpAt = Date.now()
+      if (!(await queue.renew(job))) {
+        process.stderr.write(
+          `worker: job ${job.id} was handed to another worker while it waited, leaving it to that one\n`,
+        )
+        continue
+      }
       workerMetrics.processingLag.record(Math.max(0, pickedUpAt - job.createdAt.getTime()))
       try {
         const batch = ingestRunBatchSchema.parse(job.payload)
@@ -64,6 +72,7 @@ export const createWorker = (
           events: options.events,
           plugins: options.plugins,
           pluginTimeoutMs: options.pluginTimeoutMs,
+          rcaDeadline: new Date(pickedUpAt + queue.visibilityTimeoutMs * RCA_SHARE_OF_LEASE),
         })
         await queue.complete(job.id)
         workerMetrics.jobsProcessed.add(1)
