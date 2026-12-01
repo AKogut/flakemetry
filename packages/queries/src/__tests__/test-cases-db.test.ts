@@ -123,6 +123,64 @@ const cellOf = (matrix: TestCaseMatrix, caseId: string, variantName: string) =>
     .find((row) => row.caseId === caseId)
     ?.cells.find((cell) => cell.variant === variantName)
 
+interface Statement {
+  query: string
+  params: string
+}
+
+interface PlanNode {
+  'Node Type': string
+  'Relation Name'?: string
+  'Index Name'?: string
+  'Actual Rows': number
+  'Actual Loops': number
+  'Rows Removed by Filter'?: number
+  'Rows Removed by Index Recheck'?: number
+  Plans?: PlanNode[]
+}
+
+const READ_RELATIONS = ['run', 'test_execution'] as const
+type ReadRelation = (typeof READ_RELATIONS)[number]
+
+const JOIN_METHODS: Record<string, readonly string[]> = {
+  "the planner's choice": [],
+  'a hash join': ['enable_nestloop = off', 'enable_mergejoin = off'],
+  'a merge join': ['enable_nestloop = off', 'enable_hashjoin = off'],
+  'a nested loop': ['enable_hashjoin = off', 'enable_mergejoin = off'],
+}
+
+const analyzedPlan = (
+  { query, params }: Statement,
+  settings: readonly string[],
+): Promise<PlanNode> =>
+  prisma.$transaction(async (tx) => {
+    for (const setting of settings) await tx.$executeRawUnsafe(`SET LOCAL ${setting}`)
+    const [row] = await tx.$queryRawUnsafe<{ 'QUERY PLAN': unknown }[]>(
+      `EXPLAIN (ANALYZE, FORMAT JSON) ${query}`,
+      ...(JSON.parse(params) as unknown[]),
+    )
+    const explained = row?.['QUERY PLAN']
+    const [root] = (typeof explained === 'string' ? JSON.parse(explained) : explained) as {
+      Plan: PlanNode
+    }[]
+    if (!root) throw new Error(`no plan for ${query}`)
+    return root.Plan
+  })
+
+const rowsRead = (node: PlanNode, relation: ReadRelation): number =>
+  (node['Relation Name'] === relation
+    ? (node['Actual Rows'] +
+        (node['Rows Removed by Filter'] ?? 0) +
+        (node['Rows Removed by Index Recheck'] ?? 0)) *
+      node['Actual Loops']
+    : 0) + (node.Plans ?? []).reduce((sum, child) => sum + rowsRead(child, relation), 0)
+
+const planShape = (node: PlanNode): string =>
+  [
+    [node['Node Type'], node['Relation Name'], node['Index Name']].filter(Boolean).join(' '),
+    ...(node.Plans ?? []).map(planShape),
+  ].join(' > ')
+
 describe.skipIf(!hasDb)('test cases across variants', { timeout: 120_000 }, () => {
   afterAll(async () => {
     await prisma.$disconnect()
@@ -604,45 +662,58 @@ describe.skipIf(!hasDb)('test cases across variants', { timeout: 120_000 }, () =
       expect(await queriesFor(() => hasTestCaseComparison(counted, large))).toBe(1)
     })
 
-    it('reaches runs and executions through their indexes, not through all of history', async () => {
+    it('reads only the runs and executions it needs, not all of history', async () => {
       const { projectId, addTest, addRun, addPassingRuns } = await seedProject()
       const tests = await Promise.all(
         ['001', '002', '003', '004', '005', '006'].map((id) =>
           addTest(`TC-AUTH-${id}`, variant('ios')),
         ),
       )
-      await addPassingRuns(8000, tests)
+      const historyRuns = 8000
+      const windowRuns = 10
+      await addPassingRuns(historyRuns, tests)
       const latest = await addRun(tests.map((test) => [test, 'fail'] as const))
       await prisma.$executeRaw`UPDATE run SET started_at = TIMESTAMP '2027-06-01'
         WHERE id = ${latest}::uuid`
+      await prisma.$executeRaw`UPDATE run
+        SET stored_executions = ${TEST_CASE_EXECUTION_LIMIT / windowRuns}::int
+        WHERE id IN (SELECT id FROM run WHERE project_id = ${projectId}::uuid
+                     ORDER BY started_at DESC, id DESC LIMIT ${windowRuns}::int)`
       await prisma.$executeRaw`ANALYZE run`
       await prisma.$executeRaw`ANALYZE test_execution`
 
-      const statements: { query: string; params: string }[] = []
+      const statements: Statement[] = []
       counted.$on('query', ({ query, params }) => {
         statements.push({ query, params })
       })
-      await getTestCaseMatrix(counted, projectId)
-
-      const planOf = async (shape: RegExp): Promise<string> => {
-        const statement = statements.find(({ query }) => shape.test(query))
-        expect(statement, String(shape)).toBeDefined()
-        const params = JSON.parse(statement?.params ?? '[]') as unknown[]
-        const plan = await prisma.$queryRawUnsafe<{ 'QUERY PLAN': string }[]>(
-          `EXPLAIN ${statement?.query ?? ''}`,
-          ...params,
-        )
-        return plan.map((line) => line['QUERY PLAN']).join('\n')
-      }
 
       try {
-        expect(await planOf(/FROM run\b/)).toContain('run_project_id_started_at_idx')
-        for (const shape of [/bool_or\(e\.status IN \('pass', 'flaky'\)\)/, /test_in_run AS/]) {
-          const plan = await planOf(shape)
-          expect(plan).toContain('test_execution_run_id')
-          expect(plan).not.toContain('Seq Scan on test_execution')
-          expect(plan).not.toContain('test_execution_project_id_started_at_idx')
-          expect(plan).not.toContain('test_execution_test_identity_id_started_at_idx')
+        const matrix = await getTestCaseMatrix(counted, projectId)
+
+        expect(matrix.coverage).toEqual({ runs: windowRuns, olderRunsLeftOut: true })
+        expect(cellOf(matrix, 'TC-AUTH-001', 'ios')).toMatchObject({
+          passed: windowRuns - 1,
+          failed: 0,
+          flaky: 0,
+        })
+
+        const needed: Record<ReadRelation, number> = {
+          run: TEST_CASE_RUN_LIMIT + 1,
+          test_execution: windowRuns * tests.length,
+        }
+        const reading = statements.filter(({ query }) => /\b(run|test_execution)\b/.test(query))
+        expect(reading).toHaveLength(3)
+        for (const statement of reading) {
+          const opening = statement.query.replace(/\s+/g, ' ').trim().slice(0, 60)
+          for (const [method, settings] of Object.entries(JOIN_METHODS)) {
+            const plan = await analyzedPlan(statement, settings)
+            for (const relation of READ_RELATIONS) {
+              expect(
+                rowsRead(plan, relation),
+                `${relation} in ${opening} with ${method}: ${planShape(plan)}`,
+              ).toBeLessThanOrEqual(2 * needed[relation])
+            }
+          }
         }
       } finally {
         await prisma.project.delete({ where: { id: projectId } })
