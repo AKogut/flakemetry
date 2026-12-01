@@ -83,7 +83,10 @@ export default defineConfigWithTheme<ThemeConfig>({
         {
           text: 'Sending test data',
           items: [
-            { text: 'Reporters (Playwright · Vitest · Jest)', link: '/guide/reporters' },
+            {
+              text: 'Reporters (Playwright · Vitest · Jest · WebdriverIO)',
+              link: '/guide/reporters',
+            },
             { text: 'Any runner via JUnit XML', link: '/guide/junit' },
             { text: 'GitHub Action', link: '/guide/github-action' },
             { text: 'CLI', link: '/guide/cli' },

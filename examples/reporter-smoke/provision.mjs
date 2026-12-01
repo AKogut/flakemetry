@@ -10,6 +10,8 @@ export const RUNNERS = [
   'jest',
   'jestshards',
   'vitestshards',
+  'wdio9',
+  'wdio10',
 ]
 
 const prisma = getPrismaClient()

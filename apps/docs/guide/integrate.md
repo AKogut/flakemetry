@@ -102,10 +102,17 @@ export default {
 }
 ```
 
+```ts [WebdriverIO]
+// wdio.conf.ts
+export const config: WebdriverIO.Config = {
+  reporters: ['spec', '@flakemetry/wdio-reporter'],
+}
+```
+
 :::
 
 ```bash
-npm i -D @flakemetry/playwright-reporter   # or vitest-reporter / jest-reporter
+npm i -D @flakemetry/playwright-reporter   # or vitest-reporter / jest-reporter / wdio-reporter
 ```
 
 Then run the suite with the endpoint and token in the environment:

@@ -1,3 +1,6 @@
+import { existsSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
+
 import { getPrismaClient } from '@flakemetry/db'
 
 const RUNNERS = ['playwright', 'vitest', 'vitest5', 'jest', 'jestshards', 'vitestshards']
@@ -115,6 +118,126 @@ const verifyMatrix = async () => {
 }
 
 failures.push(...(await verifyMatrix()))
+
+const WDIO_PASS = 'records a passing test'
+const WDIO_FAIL = 'records a failing test'
+const WDIO_RETRIED = 'records a test that passes on its second attempt'
+const WDIO_VARIANTS = ['chrome', 'narrow']
+const WDIO_WORKERS = 2
+const WDIO_EXECUTIONS = 8
+
+const verifyWdio = async (runner) => {
+  const projectId = process.env[`${runner.toUpperCase()}_PROJECT_ID`]
+  if (!projectId) return [`${runner}: no project id in the environment — provisioning did not run`]
+
+  const load = async () => ({
+    runs: await prisma.run.count({ where: { projectId } }),
+    executions: await prisma.testExecution.findMany({
+      where: { projectId },
+      select: {
+        status: true,
+        attempt: true,
+        retryOf: true,
+        errorMessage: true,
+        spans: true,
+        identity: { select: { title: true, params: true } },
+      },
+    }),
+  })
+
+  const deadline = Date.now() + TIMEOUT_MS
+  let state = await load()
+  while (
+    (state.executions.length < WDIO_EXECUTIONS || state.runs < WDIO_WORKERS) &&
+    Date.now() < deadline
+  ) {
+    await sleep(POLL_MS)
+    state = await load()
+  }
+
+  if (state.runs === 0) {
+    return [
+      `${runner}: no run arrived. The suite ran, so the reporter was either never invoked or never delivered.`,
+    ]
+  }
+
+  const problems = []
+  if (state.runs !== WDIO_WORKERS) {
+    problems.push(
+      `expected a run per worker (${WDIO_WORKERS}), stored ${state.runs}. A missing one was dropped as a re-delivery of another worker's batch.`,
+    )
+  }
+  if (state.executions.length !== WDIO_EXECUTIONS) {
+    problems.push(
+      `expected ${WDIO_EXECUTIONS} executions, three tests and a retry on each of two capabilities, stored ${state.executions.length}`,
+    )
+  }
+
+  let spans = 0
+  for (const variant of WDIO_VARIANTS) {
+    const own = state.executions.filter(
+      (execution) => execution.identity.params?.variant === variant,
+    )
+    const outcome = (title) =>
+      own
+        .filter((execution) => execution.identity.title === title)
+        .map((execution) => `${execution.attempt}:${execution.status}`)
+        .sort()
+        .join(',')
+    if (outcome(WDIO_PASS) !== '1:pass') {
+      problems.push(`${variant}: the passing test arrived as "${outcome(WDIO_PASS)}"`)
+    }
+    if (outcome(WDIO_FAIL) !== '1:fail') {
+      problems.push(`${variant}: the failing test arrived as "${outcome(WDIO_FAIL)}"`)
+    }
+    if (outcome(WDIO_RETRIED) !== '1:fail,2:flaky') {
+      problems.push(
+        `${variant}: the retried test arrived as "${outcome(WDIO_RETRIED)}", not a failed first attempt and a flaky second`,
+      )
+    }
+    const failure = own.find((execution) => execution.identity.title === WDIO_FAIL)
+    if (!failure?.errorMessage?.includes('sentinel-wdio-failure')) {
+      problems.push(
+        `${variant}: the failure arrived without its message — got ${JSON.stringify(failure?.errorMessage)}`,
+      )
+    }
+    const second = own.find(
+      (execution) => execution.identity.title === WDIO_RETRIED && execution.attempt === 2,
+    )
+    if (second && !second.retryOf) {
+      problems.push(`${variant}: the second attempt is not linked to the first`)
+    }
+    const passing = own.find((execution) => execution.identity.title === WDIO_PASS)
+    const names = (Array.isArray(passing?.spans) ? passing.spans : []).map((span) => span.name)
+    if (!names.includes('navigateTo') || !names.includes('elementClick')) {
+      problems.push(
+        `${variant}: the passing test has no WebdriverIO command spans — got ${JSON.stringify(names)}`,
+      )
+    }
+    for (const execution of own)
+      spans += Array.isArray(execution.spans) ? execution.spans.length : 0
+  }
+
+  const out = join(runner, 'out')
+  const files = existsSync(out)
+    ? readdirSync(out).filter((file) => /^flakemetry-results-\d+-\d+\.json$/.test(file))
+    : []
+  if (files.length !== WDIO_WORKERS) {
+    problems.push(
+      `expected a results file per worker, found ${files.length > 0 ? files.join(', ') : 'none'}`,
+    )
+  }
+
+  if (problems.length === 0) {
+    const retries = state.executions.filter((execution) => execution.attempt > 1).length
+    process.stdout.write(
+      `${runner}: ${state.runs} runs, ${state.executions.length} executions, ${retries} retries, ${spans} spans, ${files.length} results files, error text intact\n`,
+    )
+  }
+  return problems.map((problem) => `${runner}: ${problem}`)
+}
+
+for (const runner of ['wdio9', 'wdio10']) failures.push(...(await verifyWdio(runner)))
 
 await prisma.$disconnect()
 

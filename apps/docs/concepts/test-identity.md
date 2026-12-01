@@ -31,7 +31,7 @@ and not as a flake everywhere.
 
 Because identity is computed **server-side** from `filePath + suite + title + params`, the
 resolution is identical no matter which reporter produced the run — Playwright, Vitest,
-Jest, or a JUnit upload. The reporters never send a fingerprint; they send the raw
+Jest, WebdriverIO, or a JUnit upload. The reporters never send a fingerprint; they send the raw
 coordinates and the server decides.
 
 ## Confidence and history re-stitching

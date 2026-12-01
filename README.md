@@ -40,7 +40,7 @@ The [live demo](https://akogut.github.io/flakemetry/demo/) runs on the real CI h
 | **Which change, and what it costs** | The commit a test stopped being reliable at, and the CI minutes and engineer hours a flaky test spends. |
 | **Acts on what it finds** | Auto-quarantine, tracker issues filed and closed as tests recover, health badges, Slack, Discord, email and signed webhooks. |
 | **CI-native** | A GitHub Action, a sticky PR comment and a gate that blocks only new failures. Ingestion answers `202` and never blocks CI. |
-| **Any runner** | Reporters for Playwright, Vitest, Jest and pytest. Allure results, XCUITest summaries and JUnit XML through the CLI. |
+| **Any runner** | Reporters for Playwright, Vitest, Jest, WebdriverIO and pytest. Allure results, XCUITest summaries and JUnit XML through the CLI. |
 | **Open and yours** | Read-only REST API with OpenAPI, a CLI, plugins, full export and verified deletion. Self-hosted with `docker compose up` or Helm, MIT. |
 
 ## Engineering highlights
@@ -92,6 +92,7 @@ The dashboard is on [localhost:3000](http://localhost:3000) and the ingestion AP
 - **Playwright**: [`@flakemetry/playwright-reporter`](https://akogut.github.io/flakemetry/guide/reporters#playwright)
 - **Vitest**: [`@flakemetry/vitest-reporter`](https://akogut.github.io/flakemetry/guide/reporters#vitest)
 - **Jest**: [`@flakemetry/jest-reporter`](https://akogut.github.io/flakemetry/guide/reporters#jest)
+- **WebdriverIO**: [`@flakemetry/wdio-reporter`](https://akogut.github.io/flakemetry/guide/reporters#webdriverio), for WebdriverIO 9 and 10
 - **pytest**: [`pytest-flakemetry`](https://akogut.github.io/flakemetry/guide/reporters#pytest), installed from this repository until it is on PyPI
 - **Anything else**: Allure, XCUITest and JUnit XML through [`@flakemetry/cli`](https://akogut.github.io/flakemetry/guide/junit)
 
@@ -136,7 +137,7 @@ packages/
   storage/            object storage for artifacts
   plugin-host/        loads plugins and runs their hooks under a deadline
   sdk/                OpenTelemetry instrumentation and ingest client
-  reporter/  vitest-reporter/  jest-reporter/   Playwright, Vitest and Jest reporters
+  reporter/  vitest-reporter/  jest-reporter/  wdio-reporter/   Playwright, Vitest, Jest and WebdriverIO reporters
   pytest-flakemetry/  pytest plugin (Python)
   cli/                @flakemetry/cli
   build-config/  eslint-config/  tsconfig/   shared tooling
