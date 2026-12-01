@@ -27,6 +27,6 @@ Test executions are modelled as OpenTelemetry spans from day one. Reporters emit
 
 ## Implementation status
 
-- **Live**: `POST /v1/traces` accepts OTLP/HTTP **JSON** (`ExportTraceServiceRequest`). The SDK exports real spans through `@opentelemetry/exporter-trace-otlp-http`; the reporter uses OTLP by default with a JSON fallback that buffers to disk.
+- **Live**: `POST /v1/traces` accepts OTLP/HTTP `ExportTraceServiceRequest` as **JSON** and, since #546, as binary **protobuf** (`application/x-protobuf`), both mapped to the same batch. The SDK exports real spans through `@opentelemetry/exporter-trace-otlp-http`; the reporter uses OTLP by default with a JSON fallback that buffers to disk.
 - The receiver normalizes OTLP spans (`test.run` + `test.case`) into the internal `ingestRunBatch` at the API edge (`otlpToIngestBatch`), then enqueues that normalized form. Keeping a single normalized queue payload means the worker, identity engine and scoring stay transport-agnostic. `POST /v1/ingest` remains as the direct normalized-JSON entry point (used internally and in tests).
-- **Deferred**: OTLP **protobuf** encoding (`application/x-protobuf`) and gRPC. The span/resource semantic model is identical across encodings, so this is an exporter/parser addition, not a model change.
+- **Deferred**: OTLP/gRPC. The span/resource semantic model is identical across transports, so this is a receiver addition, not a model change.

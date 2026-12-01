@@ -82,7 +82,19 @@ const endpointSection = (endpoint: RestEndpoint): string => {
     `**Returns:** ${endpoint.response}`,
     '',
   ]
-  if (endpoint.request) lines.push(fieldTable(endpoint.request.name, endpoint.request.schema))
+  if (endpoint.request) {
+    const alsoAccepts = endpoint.request.alsoAccepts ?? []
+    if (alsoAccepts.length > 0) {
+      const others = alsoAccepts.map((body) => `\`${body.contentType}\``).join(', ')
+      lines.push(
+        `**Content types:** \`application/json\` with the fields below, or ${others}.`,
+        '',
+        ...alsoAccepts.map((body) => `- \`${body.contentType}\`: ${body.description}`),
+        '',
+      )
+    }
+    lines.push(fieldTable(endpoint.request.name, endpoint.request.schema))
+  }
   return lines.join('\n')
 }
 
@@ -104,9 +116,9 @@ const render = (): string =>
     '',
     '## REST',
     '',
-    'All request and response bodies are JSON. Write endpoints validate against the schemas below',
-    'and reject anything that does not match, so a malformed upload fails fast rather than',
-    'corrupting history.',
+    'Request and response bodies are JSON unless an endpoint names another content type.',
+    'Write endpoints validate against the schemas below and reject anything that does not match,',
+    'so a malformed upload fails fast rather than corrupting history.',
     '',
     ...REST_ENDPOINTS.map(endpointSection),
     '## tRPC',

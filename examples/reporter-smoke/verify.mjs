@@ -3,6 +3,8 @@ import { join } from 'node:path'
 
 import { getPrismaClient } from '@flakemetry/db'
 
+import { verifyOtel } from './otel/verify.mjs'
+
 const RUNNERS = ['playwright', 'vitest', 'vitest5', 'jest', 'jestshards', 'vitestshards']
 const EXPECTED_RUNS = { jestshards: 2, vitestshards: 2 }
 const EXPECTED_EXECUTIONS = 3
@@ -238,6 +240,8 @@ const verifyWdio = async (runner) => {
 }
 
 for (const runner of ['wdio9', 'wdio10']) failures.push(...(await verifyWdio(runner)))
+
+failures.push(...(await verifyOtel(prisma)))
 
 await prisma.$disconnect()
 

@@ -59,6 +59,14 @@ const PUBLIC_ROUTES: ReadonlySet<string> = new Set([
 
 type AddressCheck = ReturnType<FastifyInstance['createRateLimit']>
 
+const GZIP_ENCODINGS: ReadonlySet<string> = new Set(['gzip', 'x-gzip'])
+
+const contentEncodingOf = (request: FastifyRequest): string => {
+  const header = request.headers['content-encoding']
+  const encoding = (Array.isArray(header) ? header.join(',') : (header ?? '')).trim().toLowerCase()
+  return encoding === '' ? 'identity' : encoding
+}
+
 export const buildApp = (options: AppOptions): FastifyInstance => {
   const { prisma } = options
   const queue = options.queue ?? new IngestionQueue(prisma)
@@ -119,8 +127,16 @@ export const buildApp = (options: AppOptions): FastifyInstance => {
     }
   })
 
-  app.addHook('preParsing', async (request, _reply, payload) => {
-    if (request.headers['content-encoding'] !== 'gzip') return payload
+  app.addHook('preParsing', async (request, reply, payload) => {
+    const encoding = contentEncodingOf(request)
+    if (encoding === 'identity') return payload
+    if (!GZIP_ENCODINGS.has(encoding)) {
+      reply.header('accept-encoding', 'gzip')
+      throw Object.assign(
+        new Error(`content encoding "${encoding}" is not supported, send gzip or no encoding`),
+        { statusCode: 415 },
+      )
+    }
     delete request.headers['content-encoding']
     delete request.headers['content-length']
     const gunzip = createGunzip()
@@ -129,7 +145,7 @@ export const buildApp = (options: AppOptions): FastifyInstance => {
       transform(chunk: Buffer, _encoding, callback) {
         total += chunk.length
         if (total > maxDecompressedBytes) {
-          callback(new Error('decompressed body exceeds limit'))
+          callback(Object.assign(new Error('decompressed body exceeds limit'), { statusCode: 413 }))
           return
         }
         callback(null, chunk)
@@ -137,6 +153,10 @@ export const buildApp = (options: AppOptions): FastifyInstance => {
     })
     payload.on('error', (error) => gunzip.destroy(error))
     gunzip.on('error', (error) => cap.destroy(error))
+    cap.on('error', () => {
+      payload.unpipe(gunzip)
+      gunzip.destroy()
+    })
     payload.pipe(gunzip).pipe(cap)
     return cap
   })

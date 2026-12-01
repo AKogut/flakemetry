@@ -71,6 +71,11 @@ export const EXCEPTION_EVENT = {
   stacktrace: 'exception.stacktrace',
 } as const
 
+export const OTLP_CONTENT_TYPES = {
+  json: 'application/json',
+  protobuf: 'application/x-protobuf',
+} as const
+
 export type ResourceAttributeKey = (typeof RESOURCE_ATTR)[keyof typeof RESOURCE_ATTR]
 export type SpanAttributeKey = (typeof SPAN_ATTR)[keyof typeof SPAN_ATTR]
 
