@@ -73,7 +73,7 @@ export const REST_ENDPOINTS: readonly RestEndpoint[] = [
     method: 'POST',
     path: '/v1/traces',
     summary:
-      'OTLP/HTTP trace ingestion for reporters and OpenTelemetry SDKs that emit spans directly, as JSON or binary protobuf, with or without gzip. Both are mapped to the same run batch. Any other content type gets `415` naming these two.',
+      'OTLP/HTTP trace ingestion for reporters and OpenTelemetry SDKs that emit spans directly, as JSON or binary protobuf, with or without gzip. Both are mapped to the same run batch. A run may arrive in several exports: its spans are held by trace id until the `test.run` span has arrived and the rest of the run has had time to follow, then assembled into one batch. Any other content type gets `415` naming these two.',
     auth: 'ingest-token',
     request: {
       name: 'OtlpTraceRequest',
@@ -87,7 +87,7 @@ export const REST_ENDPOINTS: readonly RestEndpoint[] = [
       ],
     },
     response:
-      '`200` with an `ExportTraceServiceResponse` in the encoding of the request. A protobuf request that fails gets a `google.rpc.Status` with the reason',
+      '`200` with an `ExportTraceServiceResponse` in the encoding of the request, whose `partialSuccess` counts the spans it could not keep and says why. A protobuf request that fails gets a `google.rpc.Status` with the reason',
   },
   {
     method: 'POST',

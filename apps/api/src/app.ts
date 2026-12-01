@@ -3,7 +3,12 @@ import { createGunzip } from 'node:zlib'
 
 import rateLimit from '@fastify/rate-limit'
 import type { FlakemetryPlugin } from '@flakemetry/contracts'
-import { IngestionQueue, type PrismaClient } from '@flakemetry/db'
+import {
+  IngestionQueue,
+  MAX_STAGED_SPANS_PER_TRACE,
+  OtlpStaging,
+  type PrismaClient,
+} from '@flakemetry/db'
 import type { ObjectStore } from '@flakemetry/storage'
 import { fastifyTRPCPlugin } from '@trpc/server/adapters/fastify'
 import Fastify, {
@@ -32,11 +37,14 @@ import type { TrustProxy } from './trust-proxy'
 export interface AppOptions {
   prisma: PrismaClient
   queue?: IngestionQueue
+  staging?: OtlpStaging
   store?: ObjectStore | null
   bodyLimitBytes?: number
   maxDecompressedBytes?: number
   logger?: FastifyServerOptions['logger']
   maxQueueDepth?: number
+  maxStagedSpans?: number
+  maxSpansPerTrace?: number
   depthCacheMs?: number
   rateLimit?: { max: number; windowMs: number }
   rateLimitNow?: () => number
@@ -70,6 +78,8 @@ const contentEncodingOf = (request: FastifyRequest): string => {
 export const buildApp = (options: AppOptions): FastifyInstance => {
   const { prisma } = options
   const queue = options.queue ?? new IngestionQueue(prisma)
+  const maxSpansPerTrace = options.maxSpansPerTrace ?? MAX_STAGED_SPANS_PER_TRACE
+  const staging = options.staging ?? new OtlpStaging(prisma, { maxSpansPerTrace })
   const app = Fastify({
     logger: options.logger ?? false,
     bodyLimit: options.bodyLimitBytes ?? 8 * 1024 * 1024,
@@ -112,6 +122,17 @@ export const buildApp = (options: AppOptions): FastifyInstance => {
     cachedDepth = await queue.depth()
     depthReadAt = at
     return cachedDepth
+  }
+
+  let cachedStaged = 0
+  let stagedReadAt = -Infinity
+
+  const stagedSpans = async (): Promise<number> => {
+    const at = now()
+    if (at - stagedReadAt < depthCacheMs) return cachedStaged
+    cachedStaged = await staging.stagedSpans()
+    stagedReadAt = at
+    return cachedStaged
   }
 
   const maxDecompressedBytes = options.maxDecompressedBytes ?? 16 * 1024 * 1024
@@ -181,6 +202,14 @@ export const buildApp = (options: AppOptions): FastifyInstance => {
     return { ok: true }
   }
 
+  const admitStaging = async (): Promise<Admission> => {
+    if (options.maxStagedSpans != null && (await stagedSpans()) >= options.maxStagedSpans) {
+      apiMetrics.backpressured.add(1, { limit: 'staging' })
+      return { ok: false, status: 503, reason: 'backpressure', retryAfterMs: 1_000 }
+    }
+    return { ok: true }
+  }
+
   const setRetryAfter = (reply: FastifyReply, ms: number): void => {
     reply.header('retry-after', Math.max(1, Math.ceil(ms / 1_000)))
   }
@@ -230,11 +259,14 @@ export const buildApp = (options: AppOptions): FastifyInstance => {
   const deps: RouteDeps = {
     prisma,
     queue,
+    staging,
+    maxSpansPerTrace,
     limiter,
     store: options.store,
     plugins: options.plugins,
     pluginTimeoutMs: options.pluginTimeoutMs,
     admit,
+    admitStaging,
     rateLimited,
     setRetryAfter,
   }

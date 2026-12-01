@@ -331,8 +331,8 @@ describe.skipIf(!hasDb)('/v1/traces with a token, in either encoding', () => {
     await app.close()
   })
 
-  it('reports a request it cannot map with 400 and the reason in a Status', async () => {
-    const { raw } = await seedProject()
+  it('answers a protobuf export without the run span with success and holds it', async () => {
+    const { raw, projectId } = await seedProject()
     const app = buildApp({ prisma })
     const withoutRun = runSpans().filter((span) => span.name !== 'test.run')
     const response = await send(app, asProtobuf(withoutRun), {
@@ -340,10 +340,37 @@ describe.skipIf(!hasDb)('/v1/traces with a token, in either encoding', () => {
       'content-type': PROTOBUF,
     })
 
+    expect(response.statusCode).toBe(200)
+    expect(response.rawPayload).toHaveLength(0)
+    expect(await prisma.otlpStagedSpan.count({ where: { projectId } })).toBe(withoutRun.length)
+    expect(await prisma.ingestionJob.count({ where: { projectId } })).toBe(0)
+    await app.close()
+  })
+
+  it('reports a request it cannot map with 400 and the reason in a Status', async () => {
+    const { raw } = await seedProject()
+    const app = buildApp({ prisma })
+    const untitled = runSpans()
+      .filter((span) => span.name !== 'test.run')
+      .map((span) => {
+        if (span.name !== 'test.case') return span
+        const attributes = Object.fromEntries(
+          Object.entries(span.attributes).filter(([key]) => key !== 'test.title'),
+        )
+        return Object.assign(Object.create(Object.getPrototypeOf(span) as object) as ReadableSpan, {
+          ...span,
+          attributes,
+        })
+      })
+    const response = await send(app, asProtobuf(untitled), {
+      authorization: `Bearer ${raw}`,
+      'content-type': PROTOBUF,
+    })
+
     expect(response.statusCode).toBe(400)
     expect(statusOf(response)).toEqual({
       code: GRPC_INVALID_ARGUMENT,
-      message: 'no test.run span in payload',
+      message: 'test.case span missing required attributes',
     })
     await app.close()
   })

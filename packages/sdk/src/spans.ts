@@ -20,8 +20,10 @@ const emitStepSpans = (
   tracer: Tracer,
   steps: readonly RecordedStep[],
   parentCtx: Context,
-): void => {
+): number => {
+  let emitted = 0
   for (const step of steps) {
+    emitted += 1
     const endTime = new Date(step.startedAt.getTime() + step.durationMs)
     const span = tracer.startSpan(
       step.name,
@@ -44,10 +46,11 @@ const emitStepSpans = (
     }
     span.setStatus({ code: stepStatusFor(step) })
     if (step.children && step.children.length > 0) {
-      emitStepSpans(tracer, step.children, trace.setSpan(parentCtx, span))
+      emitted += emitStepSpans(tracer, step.children, trace.setSpan(parentCtx, span))
     }
     span.end(endTime)
   }
+  return emitted
 }
 
 export interface EmitRunSpansOptions {
@@ -81,8 +84,10 @@ export const emitRunSpans = (
 
   const runCtx = trace.setSpan(context.active(), runSpan)
   let lastEnd = runStart.getTime()
+  let emitted = 1
 
   for (const test of recorded) {
+    emitted += 1
     const endTime = new Date(test.startedAt.getTime() + test.durationMs)
     lastEnd = Math.max(lastEnd, endTime.getTime())
 
@@ -114,7 +119,7 @@ export const emitRunSpans = (
     )
 
     if (test.steps && test.steps.length > 0) {
-      emitStepSpans(tracer, test.steps, trace.setSpan(runCtx, caseSpan))
+      emitted += emitStepSpans(tracer, test.steps, trace.setSpan(runCtx, caseSpan))
     }
 
     if (test.error) {
@@ -128,6 +133,7 @@ export const emitRunSpans = (
     caseSpan.end(endTime)
   }
 
+  runSpan.setAttribute(SPAN_ATTR.traceSpanCount, emitted)
   runSpan.setStatus({
     code: recorded.some((t) => t.status === 'fail') ? SpanStatusCode.ERROR : SpanStatusCode.OK,
   })

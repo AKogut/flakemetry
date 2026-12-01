@@ -66,13 +66,20 @@ export OTEL_EXPORTER_OTLP_TRACES_HEADERS="Authorization=Bearer%20fmk_..."
 The token is a project token with the `ingest` scope, and `%20` is the space between `Bearer` and
 the token, which the variable needs percent-encoded. `http/json` works the same way.
 
-A run has to reach the API in one export request, its `test.run` span together with its
-`test.case` spans. Keep the batch span processor from exporting before the run ends, with a delay
-longer than the run and a batch larger than its span count, and flush it once when the run is over.
-SDKs that read the standard variables take them as `OTEL_BSP_SCHEDULE_DELAY`,
-`OTEL_BSP_MAX_EXPORT_BATCH_SIZE` and `OTEL_BSP_MAX_QUEUE_SIZE`. The
-[encodings](/concepts/otel-conventions#encodings) section lists what the API answers to each
-request.
+The batch span processor can keep its defaults. It exports 512 spans at a time, so a run reaches
+the API as several requests, in whatever order they arrive. The API holds them by trace until the
+`test.run` span has come, waits 15 seconds for the exports still in flight, and stores the run as
+if it had arrived in one request. Flush the provider when the run is over, as any short-lived
+process has to, or the last spans never leave it. A span that arrives after its run was stored is
+answered with a partial success saying so, which the SDK logs as a warning, and a trace whose
+`test.run` span never arrives is listed on the runs page after 6 hours.
+[Runs in several exports](/concepts/otel-conventions#runs-in-several-exports) has the details,
+and the [encodings](/concepts/otel-conventions#encodings) section lists what the API answers to
+each request.
+
+Behind an OpenTelemetry Collector, which retries a failed export for up to five minutes, raise
+`FLAKEMETRY_OTLP_GRACE_MS` on the worker to the collector's retry time, so a retried export still
+counts toward its run.
 
 ## Configuration
 

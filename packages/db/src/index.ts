@@ -1,6 +1,7 @@
 import { PrismaPg } from '@prisma/adapter-pg'
 import { PrismaClient } from '@prisma/client'
 
+export * from './otlp-staging'
 export * from './queue'
 export * from './run-counts'
 export * from './token'

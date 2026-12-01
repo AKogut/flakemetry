@@ -175,6 +175,21 @@ const seed = async (slug: string): Promise<Seed> => {
       url: 'https://github.com/a/b/issues/1',
     },
   })
+  await prisma.otlpTrace.create({
+    data: {
+      ...tenant,
+      traceId: '4bf92f3577b34da6a3ce929d0e0e4736',
+      spanCount: 2,
+      spans: {
+        create: ['00f067aa0ba902b7', '00f067aa0ba902b8'].map((spanId) => ({
+          orgId: org.id,
+          spanId,
+          resource: 'r1',
+          span: { name: 'test.case', attributes: [] },
+        })),
+      },
+    },
+  })
 
   return { orgId: org.id, projectId: project.id, prefix: `org/${org.id}/proj/${project.id}/` }
 }
@@ -228,6 +243,30 @@ describe.skipIf(!hasDb)('erasure', () => {
     expect(outcome.verified).toBe(true)
     expect(await store.list(target.prefix)).toEqual([])
     expect(await prisma.project.count({ where: { id: target.projectId } })).toBe(0)
+  })
+
+  it('counts the spans of a run still being assembled as project data, and erases them', async () => {
+    const target = await seed('web')
+
+    expect(await countByColumn(prisma, 'project_id', target.projectId)).toMatchObject({
+      otlp_trace: 1,
+      otlp_staged_span: 2,
+    })
+    expect(await countByColumn(prisma, 'org_id', target.orgId)).toMatchObject({
+      otlp_trace: 1,
+      otlp_staged_span: 2,
+    })
+
+    const outcome = await eraseTarget(prisma, null, {
+      kind: 'project',
+      id: target.projectId,
+      orgId: target.orgId,
+      artifactPrefix: target.prefix,
+    })
+
+    expect(outcome.residue).toEqual({})
+    expect(await prisma.otlpStagedSpan.count({ where: { projectId: target.projectId } })).toBe(0)
+    expect(await prisma.otlpTrace.count({ where: { projectId: target.projectId } })).toBe(0)
   })
 
   it('erases an analysis that outlived the failure it was written for', async () => {
