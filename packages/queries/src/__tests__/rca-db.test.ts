@@ -8,7 +8,7 @@ import {
 } from '@flakemetry/db'
 import { afterAll, describe, expect, it } from 'vitest'
 
-import { analysedExecutionIds, getExecutionRca, getRca } from '../rca'
+import { analysedExecutionIds, getExecutionRca, getRca, shownReportIds } from '../rca'
 import { getRun } from '../runs'
 import { getTest } from '../tests'
 import { getExecutionTrace } from '../trace'
@@ -390,5 +390,44 @@ describe.skipIf(!hasDb)('root-cause analysis by error signature', () => {
 
     expect([...analysed].sort()).toEqual(['own', 'repeat'])
     expect([...fromElsewhere]).toEqual([])
+  })
+
+  it('picks for many failures at once the report the panel shows for each', async () => {
+    const project = await seedProject()
+    const test = await project.test('checks out with a coupon')
+    const timeout = await project.signature('coupon-timeout')
+    const fresh = await project.signature('coupon-declined')
+    const first = await project.execution(test, timeout, 0)
+    const repeat = await project.execution(test, timeout, 24)
+    const labelled = await project.execution(test, timeout, 48)
+    const unanalysed = await project.execution(test, fresh, 72)
+    const unsigned = await project.execution(test, null, 96)
+    const analysis = await project.report(first.id, timeout, at(0))
+    const knownIssue = await project.report(labelled.id, timeout, at(48), {
+      llmModel: 'known-issue',
+      tokenCost: 0,
+    })
+    const failures = [
+      { id: first.id, errorSignatureId: timeout },
+      { id: repeat.id, errorSignatureId: timeout },
+      { id: labelled.id, errorSignatureId: timeout },
+      { id: unanalysed.id, errorSignatureId: fresh },
+      { id: unsigned.id, errorSignatureId: null },
+    ]
+
+    const shown = await shownReportIds(prisma, project.projectId, failures)
+    const elsewhere = await seedProject()
+    const fromElsewhere = await shownReportIds(prisma, elsewhere.projectId, failures)
+
+    expect(Object.fromEntries(shown)).toEqual({
+      [first.id]: analysis,
+      [repeat.id]: knownIssue,
+      [labelled.id]: knownIssue,
+    })
+    for (const { id } of failures) {
+      const panel = await getExecutionRca(prisma, project.projectId, id, HISTORY)
+      expect(shown.get(id) ?? null).toBe(panel?.report.id ?? null)
+    }
+    expect(fromElsewhere.size).toBe(0)
   })
 })

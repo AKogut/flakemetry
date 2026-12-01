@@ -35,6 +35,11 @@ export interface AnalysisCandidate {
   rcaReport: { id: string } | null
 }
 
+export interface SignedFailure {
+  id: string
+  errorSignatureId: string | null
+}
+
 const REPORT_SELECT = {
   id: true,
   projectId: true,
@@ -161,6 +166,48 @@ export const getExecutionRca = async (
   ])
 
   return { report: toResult(report), writtenFor, knownIssue }
+}
+
+export const shownReportIds = async (
+  prisma: PrismaClient,
+  projectId: string,
+  executions: readonly SignedFailure[],
+): Promise<Map<string, string>> => {
+  if (executions.length === 0) return new Map()
+
+  const own = await prisma.rcaReport.findMany({
+    where: { projectId, executionId: { in: executions.map((execution) => execution.id) } },
+    select: { id: true, executionId: true },
+  })
+  const shown = new Map(
+    own.flatMap((report) => (report.executionId ? [[report.executionId, report.id] as const] : [])),
+  )
+
+  const signatureIds = [
+    ...new Set(
+      executions.flatMap((execution) =>
+        !shown.has(execution.id) && execution.errorSignatureId !== null
+          ? [execution.errorSignatureId]
+          : [],
+      ),
+    ),
+  ]
+  if (signatureIds.length === 0) return shown
+
+  const newest = await prisma.$queryRaw<{ id: string; signature_id: string }[]>`
+    SELECT DISTINCT ON (signature_id) id, signature_id
+    FROM rca_report
+    WHERE project_id = ${projectId}::uuid
+      AND signature_id = ANY(${signatureIds}::uuid[])
+    ORDER BY signature_id, created_at DESC, id DESC
+  `
+  const bySignature = new Map(newest.map((report) => [report.signature_id, report.id]))
+  for (const execution of executions) {
+    const reportId =
+      execution.errorSignatureId === null ? undefined : bySignature.get(execution.errorSignatureId)
+    if (!shown.has(execution.id) && reportId) shown.set(execution.id, reportId)
+  }
+  return shown
 }
 
 export const analysedExecutionIds = async (
