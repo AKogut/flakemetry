@@ -2,6 +2,7 @@ import {
   ingestRunBatchSchema,
   junitIngestSchema,
   junitToIngestBatch,
+  OTLP_CONTENT_TYPES,
   otlpToIngestBatch,
   otlpTraceRequestSchema,
   parsedReportSchema,
@@ -9,14 +10,49 @@ import {
   pluginIngestRequestSchema,
 } from '@flakemetry/contracts'
 import { DEFAULT_PLUGIN_TIMEOUT_MS, withDeadline } from '@flakemetry/plugin-host'
-import type { FastifyInstance } from 'fastify'
+import { errorCodes, type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify'
 
 import { authenticateProject, hasScope } from '../auth'
+import { decodeOtlpProtobuf, protobufReplyBody } from '../otlp-protobuf'
 import { apiMetrics } from '../telemetry'
 import type { RouteDeps } from './deps'
 
+const TRACES_ROUTE = '/v1/traces'
+const TRACES_CONTENT_TYPES: readonly string[] = Object.values(OTLP_CONTENT_TYPES)
+
+const mediaTypeOf = (request: FastifyRequest): string =>
+  (request.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase()
+
+const isProtobuf = (request: FastifyRequest): boolean =>
+  mediaTypeOf(request) === OTLP_CONTENT_TYPES.protobuf
+
+const registerOtlpProtobufParser = (app: FastifyInstance): void => {
+  app.addContentTypeParser(
+    OTLP_CONTENT_TYPES.protobuf,
+    { parseAs: 'buffer' },
+    (request, body, done) => {
+      if (request.routeOptions.url !== TRACES_ROUTE) {
+        done(new errorCodes.FST_ERR_CTP_INVALID_MEDIA_TYPE())
+        return
+      }
+      try {
+        done(null, decodeOtlpProtobuf(body as Buffer))
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error)
+        done(
+          Object.assign(new Error(`malformed OTLP protobuf payload: ${reason}`), {
+            statusCode: 400,
+          }),
+        )
+      }
+    },
+  )
+}
+
 export const registerIngestRoutes = (app: FastifyInstance, deps: RouteDeps): void => {
   const { prisma, queue, admit, setRetryAfter } = deps
+
+  registerOtlpProtobufParser(app)
 
   app.post('/v1/ingest', async (request, reply) => {
     const project = await authenticateProject(prisma, request)
@@ -242,7 +278,23 @@ export const registerIngestRoutes = (app: FastifyInstance, deps: RouteDeps): voi
     })
   })
 
-  app.post('/v1/traces', async (request, reply) => {
+  const tracesRouteOptions = {
+    onRequest: async (request: FastifyRequest, reply: FastifyReply) => {
+      if (TRACES_CONTENT_TYPES.includes(mediaTypeOf(request))) return
+      reply.header('accept-post', TRACES_CONTENT_TYPES.join(', '))
+      return reply.code(415).send({
+        error: 'unsupported_media_type',
+        message: `send OTLP as ${TRACES_CONTENT_TYPES.join(' or ')}, not ${request.headers['content-type'] ?? 'a body without a content type'}`,
+      })
+    },
+    onSend: async (request: FastifyRequest, reply: FastifyReply, payload: unknown) => {
+      if (!isProtobuf(request)) return payload
+      reply.header('content-type', OTLP_CONTENT_TYPES.protobuf)
+      return Buffer.from(protobufReplyBody(reply.statusCode, payload))
+    },
+  }
+
+  app.post('/v1/traces', tracesRouteOptions, async (request, reply) => {
     const project = await authenticateProject(prisma, request)
     if (!project) {
       return reply.code(401).send({ error: 'unauthorized', message: 'missing or invalid token' })
@@ -267,6 +319,11 @@ export const registerIngestRoutes = (app: FastifyInstance, deps: RouteDeps): voi
         partialSuccess: { rejectedSpans: '0', errorMessage: 'malformed OTLP payload' },
       })
     }
+
+    const carriesSpans = parsedRequest.data.resourceSpans.some((resourceSpans) =>
+      resourceSpans.scopeSpans.some((scopeSpans) => scopeSpans.spans.length > 0),
+    )
+    if (!carriesSpans) return reply.code(200).send({})
 
     let batch
     try {

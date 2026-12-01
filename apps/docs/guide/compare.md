@@ -14,7 +14,7 @@ Each row is sourced in its section below.
 
 | Tool | Runs where | Licence | OpenTelemetry in |
 | --- | --- | --- | --- |
-| [Flakemetry](#flakemetry) | Self-hosted | MIT | Yes, OTLP/HTTP with JSON |
+| [Flakemetry](#flakemetry) | Self-hosted | MIT | Yes, OTLP/HTTP with JSON or protobuf |
 | [Allure Report](#allure-report) | A static report you host | Apache-2.0 | Not documented |
 | [Allure TestOps](#allure-testops) | Vendor cloud or self-hosted | Commercial | Not documented |
 | [ReportPortal](#reportportal) | Self-hosted or SaaS | Apache-2.0, some paid features | Not documented |
@@ -47,8 +47,8 @@ survives file moves, renames and parameterisation, not to a report
 - **Ways in.** Native reporters cover Playwright, Vitest, Jest and pytest, and the
   [reporters page](/guide/reporters) has the current list. Any runner that writes JUnit XML can
   upload it, and Allure results and the XCUITest JSON summary have uploads of their own
-  ([Any runner via JUnit XML](/guide/junit)). Anything that sends OTLP/HTTP with JSON bodies can
-  post to `/v1/traces` ([OTel test conventions](/concepts/otel-conventions)).
+  ([Any runner via JUnit XML](/guide/junit)). Anything that sends OTLP/HTTP, with JSON or protobuf
+  bodies, can post to `/v1/traces` ([OTel test conventions](/concepts/otel-conventions)).
 - **Flaky detection.** A score blended from six signals over a test's latest 500 executions, the
   heaviest being the same commit giving a different result, with reason codes alongside. Failures
   from a run where at least half the suite failed together are set aside, and so are failures that
@@ -275,8 +275,8 @@ It is a paid product
 It ingests OpenTelemetry. Test results arrive as traces over OTLP/HTTP with protobuf, not JSON or
 gRPC, and each execution needs a root test span
 ([OpenTelemetry collection](https://buildkite.com/docs/pipelines/configure/tests/test-collection/opentelemetry)).
-Flakemetry takes OTLP/HTTP with JSON, so an exporter set up for one has to change protocol to
-reach the other.
+Flakemetry takes OTLP/HTTP with JSON or protobuf, so the two share a protocol, though each
+expects the span attributes of its own conventions.
 
 Its monitors flag a test that "both passes and fails on the same git commit SHA" and count
 transitions between passing and failing over a window
@@ -336,5 +336,5 @@ reporters keep every attempt, so these retries become the pass-on-rerun evidence
 - **You need test case management, or a detailed report with no server.** Allure TestOps manages
   test cases, and Allure Report builds a static report from result files. Flakemetry can sit next
   to either by reading Allure results.
-- **Your OpenTelemetry pipeline exports protobuf or gRPC.** Flakemetry's `/v1/traces` takes
-  OTLP/HTTP with JSON bodies ([OTel test conventions](/concepts/otel-conventions)).
+- **Your OpenTelemetry pipeline exports gRPC.** Flakemetry's `/v1/traces` takes OTLP/HTTP, with
+  JSON or protobuf bodies, and not OTLP/gRPC ([OTel test conventions](/concepts/otel-conventions#encodings)).

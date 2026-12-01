@@ -109,6 +109,34 @@ jobs:
           node -e "const v = JSON.parse(require('fs').readFileSync('node_modules/@wdio/cli/package.json', 'utf8')).version; if (!v.startsWith('10.')) { console.error('expected WebdriverIO 10, resolved ' + v); process.exit(1) } console.log('WebdriverIO ' + v)"
           npm run smoke || true
 
+      - name: The OpenTelemetry JavaScript SDK, as JSON and as protobuf
+        working-directory: examples/reporter-smoke
+        env:
+          OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${{ env.FLAKEMETRY_ENDPOINT }}/v1/traces
+        run: |
+          OTEL_EXPORTER_OTLP_TRACES_HEADERS="Authorization=Bearer%20$OTELJSON_TOKEN" \
+            node otel/send.mjs json
+          OTEL_EXPORTER_OTLP_TRACES_HEADERS="Authorization=Bearer%20$OTELPROTOBUF_TOKEN" \
+            node otel/send.mjs protobuf
+          OTEL_EXPORTER_OTLP_TRACES_COMPRESSION=gzip \
+          OTEL_EXPORTER_OTLP_TRACES_HEADERS="Authorization=Bearer%20$OTELPROTOBUFGZIP_TOKEN" \
+            node otel/send.mjs protobuf
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: The OpenTelemetry Python SDK, as protobuf with gzip
+        working-directory: examples/reporter-smoke
+        env:
+          OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${{ env.FLAKEMETRY_ENDPOINT }}/v1/traces
+          OTEL_EXPORTER_OTLP_TRACES_PROTOCOL: http/protobuf
+          OTEL_EXPORTER_OTLP_TRACES_COMPRESSION: gzip
+        run: |
+          pip install --require-hashes -r otel/requirements.txt
+          OTEL_EXPORTER_OTLP_TRACES_HEADERS="Authorization=Bearer%20$OTELPYTHON_TOKEN" \
+            python otel/send.py
+
       - name: Run the rest on the oldest Node the reporters support
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:

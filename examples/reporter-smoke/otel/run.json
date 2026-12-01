@@ -1,0 +1,144 @@
+{
+  "resource": {
+    "service.name": "checkout-tests",
+    "flakemetry.project": "acme/checkout",
+    "flakemetry.contract_version": "0.1.0",
+    "flakemetry.idempotency_key": "otel-smoke-9000123-1",
+    "flakemetry.trigger": "pull_request",
+    "ci.provider": "github_actions",
+    "ci.run_id": "9000123",
+    "vcs.commit_sha": "c0ffee1",
+    "vcs.branch": "main",
+    "vcs.pr_number": 77
+  },
+  "traceId": "5b8efff798038103d269b633813fc60c",
+  "spans": [
+    {
+      "spanId": "00f067aa0ba902b1",
+      "name": "test.run",
+      "start": "1784196000000000000",
+      "end": "1784196009250000000",
+      "status": "error",
+      "attributes": {}
+    },
+    {
+      "spanId": "00f067aa0ba902b2",
+      "parent": "00f067aa0ba902b1",
+      "name": "test.case",
+      "start": "1784196000100000000",
+      "end": "1784196001900000000",
+      "status": "error",
+      "attributes": {
+        "test.identity.fingerprint": "sha256:6f2a0e5b8c1d4e7f9a3b5c7d9e1f2a4b6c8d0e2f4a6b8c0d2e4f6a8b0c2d4e6f",
+        "test.suite": "auth",
+        "test.title": "logs in",
+        "test.file_path": "e2e/auth/login.spec.ts",
+        "test.status": "fail",
+        "test.attempt": 1,
+        "test.duration_ms": 1800
+      },
+      "events": [
+        {
+          "name": "exception",
+          "time": "1784196001899123456",
+          "attributes": {
+            "exception.type": "TimeoutError",
+            "exception.message": "sentinel-otel-failure: Timeout 30000ms exceeded",
+            "exception.stacktrace": "TimeoutError: Timeout 30000ms exceeded\n    at login (e2e/auth/login.spec.ts:12:5)"
+          }
+        }
+      ]
+    },
+    {
+      "spanId": "00f067aa0ba902b3",
+      "parent": "00f067aa0ba902b2",
+      "name": "GET /api/session",
+      "start": "1784196000200000000",
+      "end": "1784196000320000000",
+      "status": "error",
+      "attributes": {
+        "http.request.method": "GET",
+        "http.response.status_code": 503,
+        "url.path": "/api/session"
+      }
+    },
+    {
+      "spanId": "00f067aa0ba902b4",
+      "parent": "00f067aa0ba902b2",
+      "name": "test.step",
+      "start": "1784196000400000000",
+      "end": "1784196001300000000",
+      "status": "ok",
+      "attributes": {
+        "test.step.title": "fill the form"
+      }
+    },
+    {
+      "spanId": "00f067aa0ba902b5",
+      "parent": "00f067aa0ba902b4",
+      "name": "browser.click",
+      "start": "1784196000500000000",
+      "end": "1784196000540000000",
+      "status": "ok",
+      "attributes": {
+        "selector": "#submit",
+        "visible": true,
+        "ratio": 0.25,
+        "tags": ["form", "auth"]
+      }
+    },
+    {
+      "spanId": "00f067aa0ba902b6",
+      "parent": "00f067aa0ba902b1",
+      "name": "test.case",
+      "start": "1784196002000000000",
+      "end": "1784196003400000000",
+      "status": "ok",
+      "attributes": {
+        "test.identity.fingerprint": "sha256:6f2a0e5b8c1d4e7f9a3b5c7d9e1f2a4b6c8d0e2f4a6b8c0d2e4f6a8b0c2d4e6f",
+        "test.suite": "auth",
+        "test.title": "logs in",
+        "test.file_path": "e2e/auth/login.spec.ts",
+        "test.status": "flaky",
+        "test.attempt": 2,
+        "test.duration_ms": 1400
+      }
+    },
+    {
+      "spanId": "00f067aa0ba902b7",
+      "parent": "00f067aa0ba902b1",
+      "name": "test.case",
+      "start": "1784196004000000000",
+      "end": "1784196004650000000",
+      "status": "ok",
+      "attributes": {
+        "test.identity.fingerprint": "sha256:0d4e6f8a1b3c5d7e9f0a2b4c6d8e0f1a3b5c7d9e1f3a5b7c9d1e3f5a7b9c1d3e",
+        "test.suite": "cart",
+        "test.title": "adds an item",
+        "test.file_path": "e2e/cart.spec.ts",
+        "test.params": "{\"locale\":\"uk\"}",
+        "test.params_hash": "b6f1a3c5d7e9",
+        "test.status": "pass",
+        "test.attempt": 1,
+        "test.duration_ms": 650
+      }
+    },
+    {
+      "spanId": "00f067aa0ba902b8",
+      "parent": "00f067aa0ba902b1",
+      "name": "test.case",
+      "start": "1784196005000000000",
+      "end": "1784196005000000000",
+      "status": "unset",
+      "attributes": {
+        "test.identity.fingerprint": "sha256:9a1b3c5d7e9f0a2b4c6d8e0f1a3b5c7d9e1f3a5b7c9d1e3f5a7b9c1d3e5f7a9b",
+        "test.suite": "cart",
+        "test.title": "applies a coupon",
+        "test.file_path": "e2e/cart.spec.ts",
+        "test.status": "skip",
+        "test.attempt": 1,
+        "test.duration_ms": 0
+      }
+    }
+  ]
+}

@@ -47,6 +47,33 @@ Then walk the story in the dashboard:
 3. **RCA panel** — the `orders` regression, explained with a likely cause and a suggested
    fix.
 
+## Point an OpenTelemetry exporter at it
+
+The [reporters](/guide/reporters) send their spans themselves. A suite instrumented with plain
+OpenTelemetry can send to `/v1/traces` directly, as long as its spans follow the
+[OTel test conventions](/concepts/otel-conventions): a `test.run` span, a `test.case` span for
+each execution, and the run attributes on the resource. Both OTLP/HTTP encodings are taken, so the
+`http/protobuf` default of the Java, Go, Python and .NET SDKs and of the collector's `otlphttp`
+exporter works as it is:
+
+```bash
+export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://localhost:4000/v1/traces
+export OTEL_EXPORTER_OTLP_TRACES_PROTOCOL=http/protobuf
+export OTEL_EXPORTER_OTLP_TRACES_COMPRESSION=gzip
+export OTEL_EXPORTER_OTLP_TRACES_HEADERS="Authorization=Bearer%20fmk_..."
+```
+
+The token is a project token with the `ingest` scope, and `%20` is the space between `Bearer` and
+the token, which the variable needs percent-encoded. `http/json` works the same way.
+
+A run has to reach the API in one export request, its `test.run` span together with its
+`test.case` spans. Keep the batch span processor from exporting before the run ends, with a delay
+longer than the run and a batch larger than its span count, and flush it once when the run is over.
+SDKs that read the standard variables take them as `OTEL_BSP_SCHEDULE_DELAY`,
+`OTEL_BSP_MAX_EXPORT_BATCH_SIZE` and `OTEL_BSP_MAX_QUEUE_SIZE`. The
+[encodings](/concepts/otel-conventions#encodings) section lists what the API answers to each
+request.
+
 ## Configuration
 
 Every knob — artifact storage, retention, scoring policy, AI provider — is an environment
