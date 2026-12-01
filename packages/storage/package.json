@@ -1,6 +1,6 @@
 {
   "name": "@flakemetry/storage",
-  "version": "0.0.8",
+  "version": "0.0.9",
   "description": "Object storage abstraction for test artifacts",
   "license": "MIT",
   "author": "Andrii Kohut",
