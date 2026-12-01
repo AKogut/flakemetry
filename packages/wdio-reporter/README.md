@@ -57,7 +57,7 @@ export const config: WebdriverIO.Config = {
 }
 ```
 
-When `FLAKEMETRY_OUTPUT_FILE` or the `outputFile` option is set, each worker writes its batch to its own file, with the worker id in the name: `flakemetry-results.json` becomes `flakemetry-results-0-0.json`, `flakemetry-results-1-0.json` and so on. The file is written before the upload starts. To upload the files in a later step, send each one with the CLI. The GitHub Action uploads one file per step, so use the loop:
+When `FLAKEMETRY_OUTPUT_FILE` or the `outputFile` option is set, each worker writes its batch to its own file, with the worker id in the name: `flakemetry-results.json` becomes `flakemetry-results-0-0.json`, `flakemetry-results-1-0.json` and so on. A spec file that `specFileRetries` runs again keeps its worker id, so its next batch goes to `flakemetry-results-0-0-retry1.json`. A file that exists is never overwritten, so start each run with an empty directory. The file is written before the upload starts. To upload the files in a later step, send each one with the CLI. The GitHub Action uploads one file per step, so use the loop:
 
 ```bash
 for file in flakemetry-results-*.json; do
