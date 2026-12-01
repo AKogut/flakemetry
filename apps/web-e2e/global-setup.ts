@@ -6,7 +6,10 @@ import type { FullConfig } from '@playwright/test'
 
 import {
   type Account,
+  ADDED_TESTS,
+  type AddedRole,
   AUTH_DIR,
+  FULL_HISTORY,
   MEMBER,
   OWNER,
   type Seeded,
@@ -14,7 +17,15 @@ import {
   SEEDED_TITLES,
   type SeededRole,
 } from './support/seeded'
-import { regressionSpans, ROOT_SPAN_ID, TRACE_ID } from './support/trace'
+import {
+  BROWSER_ROOT_SPAN_ID,
+  BROWSER_TEST_MS,
+  BROWSER_TRACE_ID,
+  browserStartSpans,
+  regressionSpans,
+  ROOT_SPAN_ID,
+  TRACE_ID,
+} from './support/trace'
 
 const SESSION_COOKIE = 'authjs.session-token'
 const SESSION_LIFETIME_MS = 24 * 60 * 60 * 1000
@@ -84,7 +95,9 @@ const signIn = async (
 const giveTheRegressionATrace = async (prisma: PrismaClient, projectId: string) => {
   const report = await prisma.rcaReport.findFirst({
     where: { projectId, executionId: { not: null } },
-    select: { execution: { select: { id: true, startedAt: true, testIdentityId: true } } },
+    select: {
+      execution: { select: { id: true, startedAt: true, testIdentityId: true, durationMs: true } },
+    },
   })
   const execution = report?.execution
   if (!execution) throw new Error('The demo dataset has no root-cause analysis. Run `pnpm demo`.')
@@ -98,6 +111,96 @@ const giveTheRegressionATrace = async (prisma: PrismaClient, projectId: string) 
     },
   })
   return execution
+}
+
+const ADDED_RUN_KEY = 'e2e-added-tests'
+const DAY_MS = 24 * 60 * 60 * 1000
+const MINUTE_MS = 60 * 1000
+
+const addTestsWithOneAndAFullHistory = async (
+  prisma: PrismaClient,
+  tenant: { orgId: string; projectId: string },
+) => {
+  const earliest = await prisma.run.findFirst({
+    where: { projectId: tenant.projectId, idempotencyKey: { not: ADDED_RUN_KEY } },
+    orderBy: { startedAt: 'asc' },
+    select: { startedAt: true, commitSha: true },
+  })
+  if (!earliest) throw new Error('The demo dataset has no runs. Run `pnpm demo`.')
+  const startedAt = new Date(earliest.startedAt.getTime() - DAY_MS)
+
+  const run = await prisma.run.upsert({
+    where: {
+      projectId_idempotencyKey: { projectId: tenant.projectId, idempotencyKey: ADDED_RUN_KEY },
+    },
+    create: {
+      ...tenant,
+      idempotencyKey: ADDED_RUN_KEY,
+      commitSha: earliest.commitSha,
+      branch: 'main',
+      ciProvider: 'github_actions',
+      trigger: 'push',
+      status: 'passed',
+      startedAt,
+      finishedAt: new Date(startedAt.getTime() + FULL_HISTORY * MINUTE_MS),
+    },
+    update: {},
+  })
+
+  const identities = {} as Record<AddedRole, string>
+  for (const [role, test] of Object.entries(ADDED_TESTS) as [
+    AddedRole,
+    (typeof ADDED_TESTS)[AddedRole],
+  ][]) {
+    const identity = await prisma.testIdentity.upsert({
+      where: {
+        projectId_fingerprint: {
+          projectId: tenant.projectId,
+          fingerprint: `e2e:${test.filePath}:${test.title}`,
+        },
+      },
+      create: {
+        ...tenant,
+        fingerprint: `e2e:${test.filePath}:${test.title}`,
+        filePath: test.filePath,
+        suite: test.suite,
+        title: test.title,
+        firstSeenAt: run.startedAt,
+        lastSeenAt: run.startedAt,
+      },
+      update: {},
+    })
+    identities[role] = identity.id
+  }
+
+  await prisma.testExecution.deleteMany({
+    where: { testIdentityId: { in: Object.values(identities) } },
+  })
+  const once = await prisma.testExecution.create({
+    data: {
+      ...tenant,
+      runId: run.id,
+      testIdentityId: identities.once,
+      status: 'pass',
+      durationMs: BROWSER_TEST_MS,
+      startedAt: run.startedAt,
+      otelTraceId: BROWSER_TRACE_ID,
+      otelSpanId: BROWSER_ROOT_SPAN_ID,
+      spans: browserStartSpans(run.startedAt),
+    },
+  })
+  await prisma.testExecution.createMany({
+    data: Array.from({ length: FULL_HISTORY }, (_, index) => ({
+      ...tenant,
+      runId: run.id,
+      testIdentityId: identities.full,
+      status: 'pass' as const,
+      durationMs: 700,
+      startedAt: new Date(run.startedAt.getTime() + index * MINUTE_MS),
+    })),
+  })
+
+  return { identities, onceExecutionId: once.id }
 }
 
 export default async function globalSetup(config: FullConfig): Promise<void> {
@@ -123,13 +226,27 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
     }
 
     const traced = await giveTheRegressionATrace(prisma, project.id)
+    const { identities, onceExecutionId } = await addTestsWithOneAndAFullHistory(prisma, {
+      orgId: project.orgId,
+      projectId: project.id,
+    })
+    const added = {} as Seeded['added']
+    for (const role of Object.keys(ADDED_TESTS) as AddedRole[]) {
+      added[role] = {
+        title: ADDED_TESTS[role].title,
+        path: `${projectPath}/tests/${identities[role]}`,
+      }
+    }
     const seeded: Seeded = {
       project: projectPath,
       tests,
+      added,
       trace: {
         executionId: traced.id,
         path: `${projectPath}/tests/${traced.testIdentityId}/executions/${traced.id}`,
+        testMs: traced.durationMs,
       },
+      browserTrace: { path: `${added.once.path}/executions/${onceExecutionId}` },
     }
     writeFileSync(SEEDED_FILE, JSON.stringify(seeded, null, 2))
   } finally {

@@ -161,6 +161,9 @@ enough, because the reporter counts the projects in the config, not the ones tha
 - Tests assert what the demo dataset guarantees: which test is quarantined, which one has an
   analysis, the order of the flaky board. They do not assert counts that change when the seed
   does. The suite adds a trace to the regression's latest failure, because the seed has none.
+  It also adds two tests in a run of their own, older than the seed's, because the seed has
+  neither: one that ran once, with a trace that also times starting the browser, and one with a
+  full history of 60 executions.
 - Every page is checked with axe, and a serious or critical violation fails it. One that
   cannot be fixed yet goes in `KNOWN_VIOLATIONS` in `apps/web-e2e/support/accessibility.ts`,
   with its reason. An entry that stops happening fails as well, so the list cannot go stale.

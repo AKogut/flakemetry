@@ -14,6 +14,17 @@ export interface Waterfall {
 
 const startMs = (span: IngestSpan): number => new Date(span.startedAt).getTime()
 
+const spanBounds = (spans: readonly IngestSpan[]): { start: number; end: number } => ({
+  start: Math.min(...spans.map(startMs)),
+  end: Math.max(...spans.map((span) => startMs(span) + span.durationMs)),
+})
+
+export const traceSpanMs = (spans: readonly IngestSpan[]): number | null => {
+  if (spans.length === 0) return null
+  const { start, end } = spanBounds(spans)
+  return end - start
+}
+
 export const buildWaterfall = (
   spans: readonly IngestSpan[],
   rootSpanId: string | null,
@@ -33,8 +44,7 @@ export const buildWaterfall = (
     else childrenByParent.set(parent, [span])
   }
 
-  const traceStart = Math.min(...spans.map(startMs))
-  const traceEnd = Math.max(...spans.map((span) => startMs(span) + span.durationMs))
+  const { start: traceStart, end: traceEnd } = spanBounds(spans)
   const totalMs = Math.max(1, traceEnd - traceStart)
 
   const rows: WaterfallRow[] = []
