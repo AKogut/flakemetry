@@ -1,0 +1,76 @@
+{
+  "name": "@flakemetry/wdio-reporter",
+  "version": "0.0.0",
+  "description": "WebdriverIO reporter emitting OpenTelemetry test spans to Flakemetry",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.15"
+  },
+  "author": "Andrii Kohut",
+  "homepage": "https://github.com/AKogut/flakemetry#readme",
+  "bugs": "https://github.com/AKogut/flakemetry/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AKogut/flakemetry.git",
+    "directory": "packages/wdio-reporter"
+  },
+  "keywords": [
+    "webdriverio",
+    "wdio",
+    "wdio-reporter",
+    "appium",
+    "flaky-tests",
+    "opentelemetry"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsdown --config-loader native",
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "eslint .",
+    "clean": "rm -rf dist .turbo",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@flakemetry/build-config": "workspace:*",
+    "@flakemetry/eslint-config": "workspace:*",
+    "@flakemetry/tsconfig": "workspace:*",
+    "@types/node": "^22.20.5",
+    "@vitest/coverage-v8": "^5.1.1",
+    "vitest": "^5.1.1"
+  },
+  "dependencies": {
+    "@flakemetry/contracts": "workspace:*",
+    "@flakemetry/sdk": "workspace:*",
+    "@wdio/reporter": "^9.0.0 || ^10.0.0"
+  },
+  "peerDependencies": {
+    "@wdio/cli": "^9.0.0 || ^10.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@wdio/cli": {
+      "optional": true
+    }
+  }
+}

@@ -82,7 +82,7 @@ before pushing.
 
 Every PR that touches a published package must include a changeset. The published ones are:
 
-`@flakemetry/contracts` · `core` · `sdk` · `cli` · `playwright-reporter` · `vitest-reporter` · `jest-reporter`
+`@flakemetry/contracts` · `core` · `sdk` · `cli` · `playwright-reporter` · `vitest-reporter` · `jest-reporter` · `wdio-reporter`
 
 A test in `apps/api` checks this list against the workspace, so it cannot drift from what is
 actually published.

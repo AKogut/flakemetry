@@ -34,7 +34,7 @@ features:
   - title: CI-native, never blocks
     details: The write path returns 202 instantly and does the heavy work asynchronously. A GitHub Action and sticky PR comment ship out of the box.
   - title: Works with any runner
-    details: Native reporters for Playwright, Vitest, Jest, and pytest — plus Allure results, XCUITest summaries, and JUnit XML for Go, Ruby, PHPUnit, and anything else.
+    details: Native reporters for Playwright, Vitest, Jest, WebdriverIO, and pytest — plus Allure results, XCUITest summaries, and JUnit XML for Go, Ruby, PHPUnit, and anything else.
 ---
 
 ## Why Flakemetry

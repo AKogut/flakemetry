@@ -1,6 +1,6 @@
 # Reporters
 
-Flakemetry ships native reporters for **Playwright**, **Vitest**, **Jest**, and **pytest**. They share
+Flakemetry ships native reporters for **Playwright**, **Vitest**, **Jest**, **WebdriverIO**, and **pytest**. They share
 one OpenTelemetry model, so runs from any of them land with the same test identity and
 flaky scoring. No native reporter for your runner?
 [Upload JUnit XML instead](/guide/junit).
@@ -45,6 +45,42 @@ export default {
 }
 ```
 
+## WebdriverIO
+
+```bash
+npm i -D @flakemetry/wdio-reporter
+```
+
+```ts
+// wdio.conf.ts
+export const config: WebdriverIO.Config = {
+  reporters: ['spec', '@flakemetry/wdio-reporter'],
+}
+```
+
+It supports WebdriverIO 9 and 10 with Mocha and Jasmine. Every attempt is its own execution, so
+a test that passes on a Mocha retry (`this.retries()` or `mochaOpts.retries`) is recorded as flaky.
+A `before` or `after` hook that fails is recorded as a failed execution named after the hook, and
+a test that never ran because of it is skipped, not failed, as with an
+[Allure import](/guide/cli#flakemetry-allure-directory). WebdriverIO commands become spans of the
+test, so a WebdriverIO test has a trace on its page.
+
+WebdriverIO runs each spec file of each capability in its own worker, and each worker sends a batch
+of its own under its own key, so one CI run arrives as many batches and none replaces another.
+WebdriverIO waits for a worker's upload for up to `reporterSyncTimeout`, 5 seconds by default; raise
+it if your uploads take longer. With `FLAKEMETRY_OUTPUT_FILE` set, each worker writes its own file,
+`flakemetry-results-0-0.json`, `flakemetry-results-1-0.json` and so on, and a later step uploads
+them one by one:
+
+```bash
+for file in flakemetry-results-*.json; do npx @flakemetry/cli upload "$file"; done
+```
+
+WebdriverIO's own repeat argument, `it('...', fn, timeout, 2)`, which is the only way to retry a
+Jasmine spec, runs the function again inside one test and tells no reporter about the failed tries,
+so a test it rescued arrives as one pass. `specFileRetries` runs the spec file again in a new
+worker, so each try arrives as a batch of its own.
+
 ## pytest
 
 ::: warning Not on PyPI yet
@@ -82,6 +118,11 @@ flaky because it passes on Chromium, so each variant keeps its own identity, sco
 - **Playwright, Vitest and Jest** record the project as the variant whenever the config has more
   than one, using the project's name, or `displayName` on Jest. A single-project config records
   none, so its identities and history stay as they are.
+- **WebdriverIO** records the capability as the variant whenever the config has more than one: its
+  `flakemetry:variant` if it has one, otherwise its `platformName` with its `browserName` or
+  `appium:deviceName`, such as `Android Pixel 8`. Two capabilities that read the same get their
+  position, `chrome (2)`. A config with one capability records none, unless that capability sets
+  `flakemetry:variant`.
 - **Anything else** sets it for the run:
 
 ```bash
@@ -131,6 +172,7 @@ The reporters work out the shard on their own:
 | Playwright | `--shard=2/4` or `shard` in the config |
 | Vitest | `--shard=2/4` |
 | Jest | `--shard=2/4` |
+| WebdriverIO | `--shard=2/4` or `shard` in the config |
 | GitLab CI, CircleCI | the platform's parallel job variables, for any runner |
 
 When a suite is split some other way, for example a hand-built matrix that passes each job

@@ -19,6 +19,7 @@
     "@flakemetry/jest-reporter": "workspace:*",
     "@flakemetry/playwright-reporter": "workspace:*",
     "@flakemetry/vitest-reporter": "workspace:*",
+    "@flakemetry/wdio-reporter": "workspace:*",
     "@playwright/test": "^1.65.1",
     "jest": "^30.5.2",
     "vitest": "^5.1.1"
