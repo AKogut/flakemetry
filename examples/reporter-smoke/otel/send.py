@@ -1,4 +1,5 @@
 import json
+import sys
 from pathlib import Path
 
 from opentelemetry import trace
@@ -11,7 +12,10 @@ from opentelemetry.trace import Status, StatusCode
 
 STATUS = {"ok": StatusCode.OK, "error": StatusCode.ERROR, "unset": StatusCode.UNSET}
 
-run = json.loads((Path(__file__).parent / "run.json").read_text())
+arguments = [argument for argument in sys.argv[1:] if not argument.startswith("--")]
+expect_split = "--expect-split" in sys.argv[1:]
+source = Path(arguments[0]) if arguments else Path(__file__).parent / "run.json"
+run = json.loads(source.read_text())
 
 
 class RunIds(IdGenerator):
@@ -25,8 +29,16 @@ class RunIds(IdGenerator):
         return self.span_ids.pop(0)
 
 
+class CountingExporter(OTLPSpanExporter):
+    exports = 0
+
+    def export(self, spans):
+        CountingExporter.exports += 1
+        return super().export(spans)
+
+
 provider = TracerProvider(resource=Resource.create(run["resource"]), id_generator=RunIds())
-provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))
+provider.add_span_processor(BatchSpanProcessor(CountingExporter()))
 tracer = provider.get_tracer("flakemetry-otel-smoke")
 
 opened = {}
@@ -48,4 +60,10 @@ for definition in reversed(run["spans"]):
 
 provider.force_flush()
 provider.shutdown()
-print(f"sent {len(run['spans'])} spans as OTLP/HTTP protobuf from Python")
+print(
+    f"sent {len(run['spans'])} spans in {CountingExporter.exports} export(s) "
+    "as OTLP/HTTP protobuf from Python, with the default batch processor"
+)
+if expect_split and CountingExporter.exports < 2:
+    print("the run went out in one export, so it says nothing about assembly", file=sys.stderr)
+    sys.exit(1)

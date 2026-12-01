@@ -35,6 +35,17 @@ const parsedMaxQueueDepth =
 const maxQueueDepth =
   Number.isFinite(parsedMaxQueueDepth) && parsedMaxQueueDepth > 0 ? parsedMaxQueueDepth : undefined
 
+const DEFAULT_MAX_STAGED_SPANS = 2_000_000
+const configuredMaxStagedSpans = process.env.FLAKEMETRY_MAX_STAGED_SPANS
+const parsedMaxStagedSpans =
+  configuredMaxStagedSpans == null || configuredMaxStagedSpans === ''
+    ? DEFAULT_MAX_STAGED_SPANS
+    : Number(configuredMaxStagedSpans)
+const maxStagedSpans =
+  Number.isFinite(parsedMaxStagedSpans) && parsedMaxStagedSpans > 0
+    ? parsedMaxStagedSpans
+    : undefined
+
 const prisma = getPrismaClient()
 const queue = new IngestionQueue(prisma)
 
@@ -53,6 +64,7 @@ const app = buildApp({
     redact: ['req.headers.authorization'],
   },
   maxQueueDepth,
+  maxStagedSpans,
   trustProxy,
 })
 

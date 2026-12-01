@@ -1,4 +1,4 @@
-import type { PrismaClient } from '@flakemetry/db'
+import type { Prisma, PrismaClient } from '@flakemetry/db'
 
 export interface FailedIngestion {
   id: string
@@ -9,9 +9,24 @@ export interface FailedIngestion {
   updatedAt: Date
 }
 
+export interface IncompleteTrace {
+  id: string
+  traceId: string
+  idempotencyKey: string | null
+  state: 'assembled' | 'expired' | 'failed'
+  spans: number
+  declaredSpans: number | null
+  lateSpans: number
+  excessSpans: number
+  lastError: string | null
+  settledAt: Date | null
+}
+
 export interface IngestionHealth {
   failed: number
   recent: FailedIngestion[]
+  traces: number
+  recentTraces: IncompleteTrace[]
 }
 
 const RECENT_LIMIT = 5
@@ -27,7 +42,17 @@ export const getIngestionHealth = async (
   projectId: string,
   limit = RECENT_LIMIT,
 ): Promise<IngestionHealth> => {
-  const [failed, recent] = await Promise.all([
+  const incomplete: Prisma.OtlpTraceWhereInput = {
+    projectId,
+    OR: [
+      { state: { in: ['expired', 'failed'] } },
+      { state: 'assembled', lateSpans: { gt: 0 } },
+      { state: 'assembled', excessSpans: { gt: 0 } },
+      { state: 'assembled', spanCount: { lt: prisma.otlpTrace.fields.declaredSpans } },
+    ],
+  }
+
+  const [failed, recent, traces, recentTraces] = await Promise.all([
     prisma.ingestionJob.count({ where: { projectId, status: 'dead' } }),
     prisma.ingestionJob.findMany({
       where: { projectId, status: 'dead' },
@@ -42,7 +67,34 @@ export const getIngestionHealth = async (
         updatedAt: true,
       },
     }),
+    prisma.otlpTrace.count({ where: incomplete }),
+    prisma.otlpTrace.findMany({
+      where: incomplete,
+      orderBy: { settledAt: 'desc' },
+      take: limit,
+      select: {
+        id: true,
+        traceId: true,
+        idempotencyKey: true,
+        state: true,
+        spanCount: true,
+        declaredSpans: true,
+        lateSpans: true,
+        excessSpans: true,
+        lastError: true,
+        settledAt: true,
+      },
+    }),
   ])
 
-  return { failed, recent }
+  return {
+    failed,
+    recent,
+    traces,
+    recentTraces: recentTraces.map(({ spanCount, state, ...row }) => ({
+      ...row,
+      state: state as IncompleteTrace['state'],
+      spans: spanCount,
+    })),
+  }
 }

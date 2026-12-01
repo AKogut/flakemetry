@@ -1,5 +1,5 @@
 import { getPrismaClient } from '@flakemetry/db'
-import { getIngestionHealth, listRuns } from '@flakemetry/queries'
+import { getIngestionHealth, type IncompleteTrace, listRuns } from '@flakemetry/queries'
 
 import { ESTIMATED_DURATION_HINT, formatRunDuration, formatWhen, runStatusDot } from '@/lib/format'
 import { requireProjectViewer } from '@/lib/viewer'
@@ -7,6 +7,35 @@ import { requireProjectViewer } from '@/lib/viewer'
 const prisma = getPrismaClient()
 
 const RUNS_PER_PAGE = 20
+
+const count = (value: number, noun: string): string =>
+  `${value.toLocaleString('en-US')} ${noun}${value === 1 ? '' : 's'}`
+
+const describeTrace = (trace: IncompleteTrace): string => {
+  const refused =
+    trace.lateSpans > 0
+      ? `, and ${count(trace.lateSpans, 'span')} sent after that were refused`
+      : ''
+  if (trace.state === 'expired') {
+    return `its test.run span never arrived, so the ${count(trace.spans, 'span')} held for it were discarded${refused}`
+  }
+  if (trace.state === 'failed') {
+    return `could not be assembled: ${trace.lastError ?? 'no reason recorded'}${refused}`
+  }
+  const missing: string[] = []
+  if (trace.lateSpans > 0) {
+    missing.push(`${count(trace.lateSpans, 'span')} that arrived after it was assembled`)
+  }
+  if (trace.excessSpans > 0) {
+    missing.push(`${count(trace.excessSpans, 'span')} over the limit for one trace`)
+  }
+  if (trace.declaredSpans != null && trace.spans < trace.declaredSpans) {
+    missing.push(
+      `${count(trace.declaredSpans - trace.spans, 'span')} of the ${trace.declaredSpans.toLocaleString('en-US')} its run span declared`,
+    )
+  }
+  return `stored without ${missing.join(', ')}`
+}
 
 export default async function RunsPage({
   params,
@@ -66,6 +95,27 @@ export default async function RunsPage({
                   ({job.attempts} attempt{job.attempts === 1 ? '' : 's'},{' '}
                   {formatWhen(job.updatedAt)})
                 </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      {ingestion.traces > 0 ? (
+        <div className="error-box">
+          <strong>{count(ingestion.traces, 'OpenTelemetry run')} did not arrive whole</strong>
+          <p style={{ fontSize: '0.85rem', margin: '0.35rem 0 0.5rem' }}>
+            The API accepted their spans and held them for their run. These runs are missing from
+            the list below, or are in it without some of their spans.
+          </p>
+          <ul style={{ fontSize: '0.8rem', margin: 0, paddingLeft: '1.1rem' }}>
+            {ingestion.recentTraces.map((trace) => (
+              <li key={trace.id}>
+                <span className="mono">{trace.idempotencyKey ?? `trace ${trace.traceId}`}</span> —{' '}
+                {describeTrace(trace)}
+                {trace.settledAt ? (
+                  <span className="muted"> ({formatWhen(trace.settledAt)})</span>
+                ) : null}
               </li>
             ))}
           </ul>

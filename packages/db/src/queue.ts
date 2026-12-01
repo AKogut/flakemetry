@@ -65,7 +65,7 @@ export class IngestionQueue {
   private readonly options: Required<IngestionQueueOptions>
 
   constructor(
-    private readonly prisma: PrismaClient,
+    private readonly prisma: PrismaClient | Prisma.TransactionClient,
     options: IngestionQueueOptions = {},
   ) {
     this.options = { ...DEFAULTS, ...options }
@@ -81,22 +81,20 @@ export class IngestionQueue {
     payload: Prisma.InputJsonValue,
     contentDigest: string | null,
   ): Promise<string | null> {
-    try {
-      const job = await this.prisma.ingestionJob.create({
-        data: {
+    const [job] = await this.prisma.ingestionJob.createManyAndReturn({
+      data: [
+        {
           orgId: input.orgId,
           projectId: input.projectId,
           idempotencyKey,
           payload,
           contentDigest,
         },
-        select: { id: true },
-      })
-      return job.id
-    } catch (error) {
-      if ((error as { code?: string }).code !== 'P2002') throw error
-      return null
-    }
+      ],
+      skipDuplicates: true,
+      select: { id: true },
+    })
+    return job?.id ?? null
   }
 
   private findJob(projectId: string, idempotencyKey: string) {

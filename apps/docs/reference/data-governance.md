@@ -43,6 +43,10 @@ only way to tell a truncated download from a small project — both are valid gz
 | `ingestion_job` | The ingestion queue. Its payloads are the runs and executions already in the archive. |
 | `data_request` | This audit log itself — a record about the tenant rather than part of it. |
 
+An OpenTelemetry run sent in several exports is held until it is whole, so the archive also
+carries `otlp_trace`, one row for each such trace and what became of it, and
+`otlp_staged_span`, the spans of a run that has not finished arriving.
+
 Artifacts are listed, not inlined: the archive carries the key, size and timestamp of every
 stored object so you can fetch the bytes from your own bucket. Base64 inside an NDJSON
 stream would inflate a multi-gigabyte export by a third for no gain.

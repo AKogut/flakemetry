@@ -36,6 +36,7 @@ const otlpRequest = (idempotencyKey: string) => ({
               startTimeUnixNano: nano(0),
               endTimeUnixNano: nano(5000),
               status: { code: 2 },
+              attributes: [{ key: SPAN_ATTR.traceSpanCount, value: i(2) }],
             },
             {
               traceId: 'a'.repeat(32),
@@ -128,8 +129,8 @@ describe.skipIf(!hasDb)('POST /v1/traces', () => {
     expect(await prisma.ingestionJob.count({ where: { projectId } })).toBe(1)
   })
 
-  it('rejects an OTLP payload with no run span', async () => {
-    const { raw } = await seedToken()
+  it('accepts an export without the run span and holds its spans for the rest of the run', async () => {
+    const { raw, projectId } = await seedToken()
     const req = otlpRequest('run-000001')
     req.resourceSpans[0]!.scopeSpans[0]!.spans = req.resourceSpans[0]!.scopeSpans[0]!.spans.filter(
       (span) => span.name !== SPAN_NAMES.run,
@@ -140,7 +141,32 @@ describe.skipIf(!hasDb)('POST /v1/traces', () => {
       headers: { authorization: `Bearer ${raw}` },
       payload: req,
     })
+    expect(res.statusCode).toBe(200)
+    expect(JSON.parse(res.body)).toEqual({})
+    expect(await prisma.ingestionJob.count({ where: { projectId } })).toBe(0)
+    expect(await prisma.otlpStagedSpan.count({ where: { projectId } })).toBe(1)
+  })
+
+  it('still refuses a case span without the attributes a test needs, run span or not', async () => {
+    const { raw, projectId } = await seedToken()
+    const req = otlpRequest('run-000001')
+    const caseSpan = req.resourceSpans[0]!.scopeSpans[0]!.spans[1]! as { attributes: unknown[] }
+    req.resourceSpans[0]!.scopeSpans[0]!.spans = [
+      caseSpan,
+    ] as (typeof req.resourceSpans)[0]['scopeSpans'][0]['spans']
+    caseSpan.attributes = caseSpan.attributes.filter(
+      (attr) => (attr as { key: string }).key !== SPAN_ATTR.title,
+    )
+    const res = await app.inject({
+      method: 'POST',
+      url: '/v1/traces',
+      headers: { authorization: `Bearer ${raw}` },
+      payload: req,
+    })
     expect(res.statusCode).toBe(400)
-    expect(JSON.parse(res.body).partialSuccess.errorMessage).toMatch(/test.run/)
+    expect(JSON.parse(res.body).partialSuccess.errorMessage).toBe(
+      'test.case span missing required attributes',
+    )
+    expect(await prisma.otlpTrace.count({ where: { projectId } })).toBe(0)
   })
 })

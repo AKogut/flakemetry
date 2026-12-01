@@ -122,6 +122,17 @@ jobs:
           OTEL_EXPORTER_OTLP_TRACES_HEADERS="Authorization=Bearer%20$OTELPROTOBUFGZIP_TOKEN" \
             node otel/send.mjs protobuf
 
+      - name: A run of 1,601 spans, in one export and as the default batch processor splits it
+        working-directory: examples/reporter-smoke
+        env:
+          OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${{ env.FLAKEMETRY_ENDPOINT }}/v1/traces
+        run: |
+          node otel/large-run.mjs "$RUNNER_TEMP/large-run.json"
+          OTEL_EXPORTER_OTLP_TRACES_HEADERS="Authorization=Bearer%20$OTELLARGEONE_TOKEN" \
+            node otel/send.mjs protobuf --run "$RUNNER_TEMP/large-run.json" --batch one
+          OTEL_EXPORTER_OTLP_TRACES_HEADERS="Authorization=Bearer%20$OTELLARGEJS_TOKEN" \
+            node otel/send.mjs protobuf --run "$RUNNER_TEMP/large-run.json" --batch default
+
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
@@ -136,6 +147,8 @@ jobs:
           pip install --require-hashes -r otel/requirements.txt
           OTEL_EXPORTER_OTLP_TRACES_HEADERS="Authorization=Bearer%20$OTELPYTHON_TOKEN" \
             python otel/send.py
+          OTEL_EXPORTER_OTLP_TRACES_HEADERS="Authorization=Bearer%20$OTELLARGEPYTHON_TOKEN" \
+            python otel/send.py "$RUNNER_TEMP/large-run.json" --expect-split
 
       - name: Run the rest on the oldest Node the reporters support
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0

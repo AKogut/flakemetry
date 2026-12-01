@@ -31,6 +31,12 @@ M1 emits `test.run` + `test.case`. `test.step` and network/browser child spans a
 | `flakemetry.idempotency_key` | `gh-9000001-1` | one per ingested run; makes re-delivery safe (falls back to the run span trace id). A sharded run sends one key per shard (`-shard<index>`), and jobs of a matrix get a digest of their results appended (`-<digest>`). The server treats a repeated key with different results as a new run |
 | `flakemetry.contract_version` | `0.1.0` | conventions/contract version stamp |
 
+## Run span attributes
+
+| Key | Example | Meaning |
+|---|---|---|
+| `flakemetry.trace.span_count` | `1601` | how many spans the run's trace holds, the `test.run` span included. Optional. When it is set, the run is assembled as soon as that many have arrived instead of after the grace period ([Runs in several exports](#runs-in-several-exports)). The SDK behind the reporters sets it |
+
 ## Case span attributes
 
 | Key | Example | Meaning |
@@ -61,7 +67,7 @@ M1 emits `test.run` + `test.case`. `test.step` and network/browser child spans a
 
 ## OTLP → contracts mapping
 
-Reporters export real OTLP spans via `@opentelemetry/exporter-trace-otlp-http` to `POST /v1/traces` (OTLP/HTTP JSON), and any OpenTelemetry exporter can send the same spans there in either OTLP/HTTP encoding ([Encodings](#encodings)). The API normalizes the span tree into a contract-valid `ingestRunBatch` (`@flakemetry/contracts`) with `otlpToIngestBatch` before enqueueing, so downstream stages stay transport-agnostic. A run arrives in one export request: the `test.run` span together with its `test.case` spans and their children. Field mapping:
+Reporters export real OTLP spans via `@opentelemetry/exporter-trace-otlp-http` to `POST /v1/traces` (OTLP/HTTP JSON), and any OpenTelemetry exporter can send the same spans there in either OTLP/HTTP encoding ([Encodings](#encodings)). The API normalizes the span tree into a contract-valid `ingestRunBatch` (`@flakemetry/contracts`) with `otlpToIngestBatch` before enqueueing, so downstream stages stay transport-agnostic. A run may arrive in one export or in many, in any order ([Runs in several exports](#runs-in-several-exports)). Field mapping:
 
 | Batch field | Source |
 |---|---|
@@ -71,6 +77,20 @@ Reporters export real OTLP spans via `@opentelemetry/exporter-trace-otlp-http` t
 | `executions[].error` | the case span `exception` event (`exception.type` / `exception.message` / `exception.stacktrace`) |
 | `run.status` | `test.run` span status (`ERROR` → `failed`), or any failing case |
 | `idempotencyKey` | `flakemetry.idempotency_key`, else the run span trace id |
+
+## Runs in several exports
+
+An SDK's batch span processor exports at most 512 spans at a time by default, so a run of any size reaches the API as several requests, and the `test.run` span, which ends last, comes in the final one or in one of several sent at once. The API holds spans by project and trace id until the run is whole, and then maps every span of the trace together, as if it had come in one request ([ADR-0011](https://github.com/AKogut/flakemetry/blob/main/docs/adr/0011-assemble-otlp-runs-from-many-exports.md)):
+
+- **Held.** Every span is kept under the token's project and its trace id. A trace id sent to two projects is two runs. A span id the trace already holds is a duplicate, so a retried export adds nothing.
+- **Assembled.** A trace is assembled into one batch when its `test.run` span has arrived and either it holds the `flakemetry.trace.span_count` it declared or 15 seconds have passed since the run span arrived, long enough for an SDK's own retries of the exports before it. The spans are put in the order a batch processor exports them, by end time, start time and span id, so the batch is the same whichever way they were split or ordered on the wire. A request that carries every span its run span declares is enqueued at once without being held.
+- **Late.** A span that arrives after its run was assembled is answered with a partial success that counts it in `rejectedSpans` and says why, and the runs page counts it against the run. A retry of a span the trace already held is still a duplicate for 15 minutes after assembly.
+- **Expired.** A trace whose `test.run` span has not arrived 6 hours after its last span is expired: its spans are deleted, it is listed on the runs page with the number of spans it held, and anything sent for it afterwards is refused as late.
+- **Limits.** One trace holds at most 100,000 spans, and the API refuses with `503` once 2,000,000 spans are held for runs not yet assembled. Each request keeps its body limit, so a run larger than one body can be sent in several.
+
+The grace and the expiry are `FLAKEMETRY_OTLP_GRACE_MS` and `FLAKEMETRY_OTLP_EXPIRY_MS` on the worker, and the held-span limit is `FLAKEMETRY_MAX_STAGED_SPANS` on the API ([configuration](https://github.com/AKogut/flakemetry/blob/main/docs/configuration.md)).
+
+A span without a trace id or a span id cannot be held, and is refused in the partial success. A `test.case` span without the attributes a test needs, or a `test.run` span whose resource lacks the run attributes, still fails the whole request with `400`, before anything is held.
 
 ## Encodings
 
@@ -89,12 +109,12 @@ Answers follow the [OTLP/HTTP specification](https://opentelemetry.io/docs/specs
 
 | Status | When |
 |---|---|
-| `200` | Accepted, with an empty `ExportTraceServiceResponse`: `{}` in JSON, a zero-length message in protobuf. A request that carries no spans is accepted and stores nothing |
-| `400` | A body that does not decode, or spans that do not map, such as a payload without a `test.run` span |
+| `200` | Accepted, with an empty `ExportTraceServiceResponse`: `{}` in JSON, a zero-length message in protobuf. A request without the `test.run` span is accepted and held until the rest of its run arrives. When some spans could not be kept, because they came after their run was assembled, for a trace that expired, without a trace id, or past the limit of one trace, `partialSuccess` counts them in `rejectedSpans` and `errorMessage` says why. A request that carries no spans is accepted and stores nothing |
+| `400` | A body that does not decode, or spans that do not map, such as a `test.case` span without its required attributes |
 | `401`, `403` | A missing or invalid token, or one without the `ingest` scope |
 | `413` | A body over the size limit, 8 MB by default, counted after decompression too |
 | `415` | A content type or content encoding it does not take |
 | `429` | A rate limit, per project, per address or on failed authentication, with `Retry-After` |
-| `503` | Backpressure from a full queue, with `Retry-After` |
+| `503` | Backpressure from a full queue, or from the limit on spans held for runs not yet assembled, with `Retry-After` |
 
 A protobuf request that fails is answered with a `google.rpc.Status` carrying the reason in `message`. A JSON request keeps the JSON bodies it has always had. Size limits, authentication, the rate limits and backpressure apply to both encodings in the same order.

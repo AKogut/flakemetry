@@ -1,12 +1,38 @@
 import { readFileSync } from 'node:fs'
 
-const BASELINE = 'oteljson'
-export const OTEL_RUNNERS = [BASELINE, 'otelprotobuf', 'otelprotobufgzip', 'otelpython']
+import { largeRun } from './large-run.mjs'
 
-const run = JSON.parse(readFileSync(new URL('./run.json', import.meta.url), 'utf8'))
-const CASES = run.spans.filter((span) => span.name === 'test.case').length
-const STEPS = run.spans.length - CASES - 1
-const SENTINEL = 'sentinel-otel-failure'
+const smallRun = JSON.parse(readFileSync(new URL('./run.json', import.meta.url), 'utf8'))
+
+const shapeOf = (run) => {
+  const cases = run.spans.filter((span) => span.name === 'test.case')
+  return {
+    cases: cases.length,
+    steps: run.spans.length - cases.length - 1,
+    failures: cases.filter((span) => span.attributes['test.status'] === 'fail').length,
+    retries: cases.filter((span) => span.attributes['test.attempt'] > 1).length,
+  }
+}
+
+const GROUPS = [
+  {
+    baseline: 'oteljson',
+    runners: ['oteljson', 'otelprotobuf', 'otelprotobufgzip', 'otelpython'],
+    shape: shapeOf(smallRun),
+    sentinel: 'sentinel-otel-failure',
+    against: 'the same spans sent as JSON',
+  },
+  {
+    baseline: 'otellargeone',
+    runners: ['otellargeone', 'otellargejs', 'otellargepython'],
+    shape: shapeOf(largeRun()),
+    sentinel: 'sentinel-otel-large',
+    against: 'the same run sent in one export',
+  },
+]
+
+export const OTEL_RUNNERS = GROUPS.flatMap((group) => group.runners)
+
 const TIMEOUT_MS = 120_000
 const POLL_MS = 2_000
 
@@ -58,15 +84,15 @@ const snapshot = async (prisma, projectId) => {
   }
 }
 
-const settled = (state) =>
+const settled = (state, shape) =>
   state.runs.length === 1 &&
-  state.executions.length === CASES &&
+  state.executions.length === shape.cases &&
   state.executions.some((execution) => execution.errorSignature)
 
-const load = async (prisma, projectId) => {
+const load = async (prisma, projectId, shape) => {
   const deadline = Date.now() + TIMEOUT_MS
   let state = await snapshot(prisma, projectId)
-  while (!settled(state) && Date.now() < deadline) {
+  while (!settled(state, shape) && Date.now() < deadline) {
     await sleep(POLL_MS)
     state = await snapshot(prisma, projectId)
   }
@@ -79,61 +105,78 @@ const describe = (state) => {
     (total, execution) => total + (Array.isArray(execution.spans) ? execution.spans.length : 0),
     0,
   )
-  return `${state.runs.length} run, ${state.executions.length} executions, ${retries} retry, ${spans} spans`
+  return `${state.runs.length} run, ${state.executions.length} executions, ${retries} ${retries === 1 ? 'retry' : 'retries'}, ${spans} spans`
+}
+
+const checkBaseline = (group, baseline, problems) => {
+  const { shape, sentinel } = group
+  const failed = baseline.executions.filter((execution) => execution.status === 'fail')
+  if (
+    failed.length !== shape.failures ||
+    !failed.every((execution) => execution.errorMessage?.includes(sentinel))
+  ) {
+    problems.push(`${group.baseline}: the failures arrived without their message`)
+  }
+  const spans = baseline.executions.flatMap((execution) => execution.spans ?? [])
+  if (spans.length !== shape.steps) {
+    problems.push(
+      `${group.baseline}: expected ${shape.steps} spans under the cases, stored ${spans.length}`,
+    )
+  }
+  const retried = baseline.executions.filter((execution) => execution.attempt === 2)
+  if (
+    retried.length !== shape.retries ||
+    !retried.every((execution) => execution.retryOf === execution.ordinal - 1)
+  ) {
+    problems.push(`${group.baseline}: a second attempt is not linked to the first`)
+  }
 }
 
 export const verifyOtel = async (prisma, env = process.env) => {
-  const states = new Map()
   const problems = []
+  const lines = []
 
-  for (const runner of OTEL_RUNNERS) {
-    const projectId = env[`${runner.toUpperCase()}_PROJECT_ID`]
-    if (!projectId) {
-      problems.push(`${runner}: no project id in the environment — provisioning did not run`)
-      continue
+  for (const group of GROUPS) {
+    const states = new Map()
+    for (const runner of group.runners) {
+      const projectId = env[`${runner.toUpperCase()}_PROJECT_ID`]
+      if (!projectId) {
+        problems.push(`${runner}: no project id in the environment — provisioning did not run`)
+        continue
+      }
+      const state = await load(prisma, projectId, group.shape)
+      if (state.runs.length === 0) {
+        problems.push(`${runner}: no run arrived, so the exporter never delivered`)
+        continue
+      }
+      if (!settled(state, group.shape)) {
+        problems.push(
+          `${runner}: expected 1 run and ${group.shape.cases} executions, stored ${describe(state)}`,
+        )
+        continue
+      }
+      states.set(runner, state)
     }
-    const state = await load(prisma, projectId)
-    if (state.runs.length === 0) {
-      problems.push(`${runner}: no run arrived, so the exporter never delivered`)
-      continue
-    }
-    if (!settled(state)) {
-      problems.push(`${runner}: expected 1 run and ${CASES} executions, stored ${describe(state)}`)
-      continue
-    }
-    states.set(runner, state)
-  }
 
-  const baseline = states.get(BASELINE)
-  if (baseline) {
-    const failed = baseline.executions.filter((execution) => execution.status === 'fail')
-    if (failed.length !== 1 || !failed[0].errorMessage?.includes(SENTINEL)) {
-      problems.push(`${BASELINE}: the failure arrived without its message`)
-    }
-    const spans = baseline.executions.flatMap((execution) => execution.spans ?? [])
-    if (spans.length !== STEPS) {
-      problems.push(`${BASELINE}: expected ${STEPS} spans under the cases, stored ${spans.length}`)
-    }
-    const retried = baseline.executions.find((execution) => execution.attempt === 2)
-    if (retried?.retryOf !== 0)
-      problems.push(`${BASELINE}: the second attempt is not linked to the first`)
-  }
+    const baseline = states.get(group.baseline)
+    if (baseline) checkBaseline(group, baseline, problems)
 
-  for (const [runner, state] of states) {
-    if (!baseline || runner === BASELINE) continue
-    const differences = ['runs', 'executions', 'payloads'].filter(
-      (part) => JSON.stringify(state[part]) !== JSON.stringify(baseline[part]),
-    )
-    if (differences.length > 0) {
-      problems.push(`${runner}: ${differences.join(', ')} differ from the same spans sent as JSON`)
-    }
-  }
-
-  if (problems.length === 0) {
     for (const [runner, state] of states) {
-      const same = runner === BASELINE ? 'the baseline' : `identical to ${BASELINE}`
-      process.stdout.write(`${runner}: ${describe(state)}, error text intact, ${same}\n`)
+      if (!baseline || runner === group.baseline) continue
+      const differences = ['runs', 'executions', 'payloads'].filter(
+        (part) => JSON.stringify(state[part]) !== JSON.stringify(baseline[part]),
+      )
+      if (differences.length > 0) {
+        problems.push(`${runner}: ${differences.join(', ')} differ from ${group.against}`)
+      }
+    }
+
+    for (const [runner, state] of states) {
+      const same = runner === group.baseline ? 'the baseline' : `identical to ${group.baseline}`
+      lines.push(`${runner}: ${describe(state)}, error text intact, ${same}`)
     }
   }
+
+  if (problems.length === 0) process.stdout.write(`${lines.join('\n')}\n`)
   return problems
 }

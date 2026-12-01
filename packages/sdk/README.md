@@ -42,7 +42,7 @@ await exportRunOverOtlp(recorder, 'ci-run-42', {
 })
 ```
 
-The whole run ships as one OTLP/HTTP request (`test.run` parent span with a `test.case` child per attempt) to `POST /v1/traces`.
+The whole run ships as one OTLP/HTTP request (`test.run` parent span with a `test.case` child per attempt) to `POST /v1/traces`. The `test.run` span says how many spans the run holds in `flakemetry.trace.span_count`, so the API stores the run as soon as it has them all, in this one request or in several.
 
 ## What it gives you
 

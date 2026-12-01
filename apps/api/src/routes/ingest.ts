@@ -3,7 +3,6 @@ import {
   junitIngestSchema,
   junitToIngestBatch,
   OTLP_CONTENT_TYPES,
-  otlpToIngestBatch,
   otlpTraceRequestSchema,
   parsedReportSchema,
   parseJunitXml,
@@ -14,6 +13,7 @@ import { errorCodes, type FastifyInstance, type FastifyReply, type FastifyReques
 
 import { authenticateProject, hasScope } from '../auth'
 import { decodeOtlpProtobuf, protobufReplyBody } from '../otlp-protobuf'
+import { emptyRefusals, planTraces, refusalMessage, refusedSpans } from '../otlp-traces'
 import { apiMetrics } from '../telemetry'
 import type { RouteDeps } from './deps'
 
@@ -50,7 +50,7 @@ const registerOtlpProtobufParser = (app: FastifyInstance): void => {
 }
 
 export const registerIngestRoutes = (app: FastifyInstance, deps: RouteDeps): void => {
-  const { prisma, queue, admit, setRetryAfter } = deps
+  const { prisma, queue, staging, maxSpansPerTrace, admit, admitStaging, setRetryAfter } = deps
 
   registerOtlpProtobufParser(app)
 
@@ -325,28 +325,49 @@ export const registerIngestRoutes = (app: FastifyInstance, deps: RouteDeps): voi
     )
     if (!carriesSpans) return reply.code(200).send({})
 
-    let batch
-    try {
-      batch = ingestRunBatchSchema.parse(otlpToIngestBatch(parsedRequest.data))
-    } catch (error) {
+    const plan = planTraces(parsedRequest.data)
+    if (!plan.ok) {
       return reply.code(400).send({
-        partialSuccess: {
-          rejectedSpans: '0',
-          errorMessage: error instanceof Error ? error.message : 'unmappable OTLP payload',
-        },
+        partialSuccess: { rejectedSpans: '0', errorMessage: plan.problem },
       })
     }
 
-    await queue.enqueue({
-      orgId: project.orgId,
-      projectId: project.projectId,
-      idempotencyKey: batch.idempotencyKey,
-      payload: JSON.parse(JSON.stringify(batch)),
+    if (plan.traces.some((trace) => !trace.input.whole)) {
+      const staged = await admitStaging()
+      if (!staged.ok) {
+        setRetryAfter(reply, staged.retryAfterMs)
+        return reply
+          .code(staged.status)
+          .send({ partialSuccess: { rejectedSpans: '0', errorMessage: staged.reason } })
+      }
+    }
+
+    const refusals = emptyRefusals(plan.unaddressed)
+    for (const trace of plan.traces) {
+      const outcome = await staging.receive({
+        orgId: project.orgId,
+        projectId: project.projectId,
+        ...trace.input,
+      })
+      if (outcome.kind === 'enqueued') {
+        apiMetrics.runsAccepted.add(1)
+        apiMetrics.executionsAccepted.add(trace.executions)
+      } else if (outcome.kind === 'staged') {
+        apiMetrics.spansStaged.add(outcome.staged)
+        refusals.excess += outcome.excess
+      } else {
+        refusals.late[outcome.state] += outcome.late
+      }
+    }
+
+    const refused = refusedSpans(refusals)
+    if (refused === 0) return reply.code(200).send({})
+    apiMetrics.spansRefused.add(refused)
+    return reply.code(200).send({
+      partialSuccess: {
+        rejectedSpans: String(refused),
+        errorMessage: refusalMessage(refusals, maxSpansPerTrace),
+      },
     })
-
-    apiMetrics.runsAccepted.add(1)
-    apiMetrics.executionsAccepted.add(batch.executions.length)
-
-    return reply.code(200).send({})
   })
 }

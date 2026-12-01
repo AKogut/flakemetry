@@ -84,13 +84,37 @@ const seedTenant = async (label: string): Promise<Tenant> => {
   await prisma.ingestToken.create({
     data: { ...tenant, name: 'ci', tokenHash: `hash-${slug}` },
   })
-  await prisma.ingestionJob.create({
+  const deadJob = await prisma.ingestionJob.create({
     data: {
       ...tenant,
       idempotencyKey: `job-${slug}`,
       payload: {} as Prisma.InputJsonValue,
       status: 'dead',
       lastError: 'boom',
+    },
+  })
+  const expiredTrace = await prisma.otlpTrace.create({
+    data: {
+      ...tenant,
+      traceId: '5b8efff798038103d269b633813fc60c',
+      state: 'expired',
+      spanCount: 1488,
+      settledAt: new Date(),
+    },
+  })
+  await prisma.otlpTrace.create({
+    data: {
+      ...tenant,
+      traceId: '0af7651916cd43dd8448eb211c80319c',
+      spanCount: 1,
+      spans: {
+        create: {
+          orgId: org.id,
+          spanId: '00f067aa0ba902b7',
+          resource: 'r1',
+          span: { name: 'test.case' },
+        },
+      },
     },
   })
   await prisma.dataRequest.create({
@@ -265,6 +289,8 @@ const seedTenant = async (label: string): Promise<Tenant> => {
       signature.id,
       cluster.id,
       report.id,
+      deadJob.id,
+      expiredTrace.id,
     ],
   }
 }

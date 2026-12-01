@@ -1,7 +1,8 @@
 import { type LlmProvider, resolveProvider } from '@flakemetry/ai'
 import { type FlakemetryPlugin, ingestRunBatchSchema } from '@flakemetry/contracts'
-import type { IngestionQueue, PrismaClient } from '@flakemetry/db'
+import { type IngestionQueue, OtlpStaging, type PrismaClient } from '@flakemetry/db'
 
+import { ASSEMBLY_DEFAULTS, type AssemblyOptions, settleStagedTraces } from './assembly'
 import type { EventBus } from './events'
 import { loadScoringPolicy, type ScoringPolicy } from './policy'
 import { processJob } from './processor'
@@ -15,6 +16,8 @@ export interface WorkerOptions {
   provider?: LlmProvider | null
   plugins?: readonly FlakemetryPlugin[]
   pluginTimeoutMs?: number
+  staging?: OtlpStaging
+  assembly?: Partial<AssemblyOptions>
 }
 
 export interface Worker {
@@ -37,9 +40,19 @@ export const createWorker = (
   const batchSize = options.batchSize ?? 5
   const now = options.now ?? (() => new Date())
   const provider = options.provider !== undefined ? options.provider : resolveProvider(process.env)
+  const staging = options.staging ?? new OtlpStaging(prisma)
+  const assembly: AssemblyOptions = { ...ASSEMBLY_DEFAULTS, ...options.assembly }
   let running = false
 
   const tick = async (): Promise<number> => {
+    try {
+      await settleStagedTraces(staging, assembly, (message) =>
+        process.stderr.write(`worker: ${message}\n`),
+      )
+    } catch (error) {
+      process.stderr.write(`worker: assembling staged OTLP traces failed: ${String(error)}\n`)
+    }
+
     const jobs = await queue.dequeue(batchSize)
     const policyCache = new Map<string, ScoringPolicy>()
     for (const job of jobs) {

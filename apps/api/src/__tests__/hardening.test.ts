@@ -55,6 +55,7 @@ const otlpRequest = (idempotencyKey: string) => ({
               startTimeUnixNano: nano(0),
               endTimeUnixNano: nano(5000),
               status: { code: 1 },
+              attributes: [{ key: SPAN_ATTR.traceSpanCount, value: i(2) }],
             },
             {
               traceId: 'a'.repeat(32),
