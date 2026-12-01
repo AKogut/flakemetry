@@ -18,6 +18,7 @@ const filesUnder = (directory: string): string[] =>
 
 const PUBLIC_PAGES = [
   'runs/page.tsx',
+  'runs/[runId]/page.tsx',
   'flaky/page.tsx',
   'suite-health/page.tsx',
   'health/page.tsx',
@@ -68,9 +69,9 @@ describe('what a visitor can reach', () => {
   it('finds the analysis of the selected failure by its signature, against its own history', () => {
     const page = source(join(PROJECT, 'tests/[testId]/page.tsx'))
     expect(page).toMatch(
-      /getExecutionRca\(prisma, projectId, selected\.executionId, HISTORY_LIMIT\)/,
+      /getExecutionRca\(prisma, projectId, selected\.executionId, TEST_HISTORY_LIMIT\)/,
     )
-    expect(page).toMatch(/getTest\(prisma, projectId, testId, HISTORY_LIMIT\)/)
+    expect(page).toMatch(/getTest\(prisma, projectId, testId, TEST_HISTORY_LIMIT\)/)
     expect(page).toMatch(
       /<RcaPanel\s+report=\{rcaReport\}[^>]*occurrence=\{rcaOccurrence\}[^>]*knownIssue=\{rca\?\.knownIssue \?\? null\}/,
     )

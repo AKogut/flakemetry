@@ -16,6 +16,7 @@ import { buildEvalSetFromFeedback } from '../feedback'
 import { flakyBoard } from '../flaky'
 import { getPrGate } from '../gate'
 import { getTeamHealthLeaderboard, getTestHealthMetrics } from '../health'
+import { inTestHistory } from '../history'
 import { findMergeCandidates, listIdentityChanges } from '../identity'
 import { getIngestionHealth } from '../ingestion'
 import { getParamBuckets } from '../params'
@@ -365,6 +366,13 @@ describe.skipIf(!hasDb)('tenant isolation', { timeout: 180_000 }, () => {
           ])),
         ],
       ],
+      [
+        'inTestHistory',
+        async () => {
+          const theirs = [{ id: b.executionId, testIdentityId: b.identityId }]
+          return [...(await inTestHistory(prisma, a.projectId, theirs, 50))]
+        },
+      ],
       ['getExecutionCluster', () => getExecutionCluster(prisma, a.projectId, b.executionId)],
       ['getClusterImpact', () => getClusterImpact(prisma, a.projectId, b.executionId)],
       ['getParamBuckets', () => getParamBuckets(prisma, a.projectId, b.identityId)],
@@ -543,11 +551,15 @@ describe.skipIf(!hasDb)('tenant isolation', { timeout: 180_000 }, () => {
     const run = await getRun(prisma, a.projectId, a.runId)
     const trace = await getExecutionTrace(prisma, a.projectId, a.executionId)
     const testCases = await getTestCaseMatrix(prisma, a.projectId)
+    const own = [{ id: a.executionId, testIdentityId: a.identityId }]
+    const listed = await inTestHistory(prisma, a.projectId, own, 50)
 
     expect(JSON.stringify(board)).toContain(a.identityId)
     expect(JSON.stringify(testCases)).toContain(a.identityId)
     expect(testCases.coverage).toEqual({ runs: 1, olderRunsLeftOut: false })
     expect(run).not.toBeNull()
+    expect(run?.executions.map((execution) => execution.id)).toEqual([a.executionId])
+    expect(listed).toEqual(new Set([a.executionId]))
     expect(trace).not.toBeNull()
   })
 })

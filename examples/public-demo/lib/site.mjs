@@ -20,6 +20,12 @@ export const pageFileFor = (url, projectBase, slug, fingerprintById, limits = {}
   if (['suite-health', 'health', 'cost', 'test-cases'].includes(rest) && query.length === 0) {
     return `${slug}/${rest}.html`
   }
+  const run = /^runs\/([0-9a-f-]{36})$/.exec(rest)
+  if (run) {
+    return query.length === 0 && limits.runPages?.has(run[1])
+      ? `${slug}/runs/${run[1].slice(0, 8)}.html`
+      : null
+  }
   if (rest === 'runs') {
     if (query.length === 0) return `${slug}/runs.html`
     const cursor = url.searchParams.get('cursor')
@@ -45,6 +51,16 @@ export const pageFileFor = (url, projectBase, slug, fingerprintById, limits = {}
     return fingerprint ? `${slug}/tests/${fingerprint}-${trace[2].slice(0, 8)}.html` : null
   }
   return null
+}
+
+export const selectedExecutionOf = (url, projectBase) => {
+  if (!url.pathname.startsWith(`${projectBase}/`)) return null
+  const test = /^tests\/([0-9a-f-]{36})$/.exec(url.pathname.slice(projectBase.length + 1))
+  const executionId = url.searchParams.get('execution')
+  if (!test || !executionId || [...url.searchParams.keys()].length !== 1) return null
+  return /^[0-9a-f-]{36}$/.test(executionId)
+    ? { testPath: url.pathname, anchor: `execution-${executionId}` }
+    : null
 }
 
 export const escapeHtml = (value) =>

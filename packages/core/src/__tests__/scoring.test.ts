@@ -7,6 +7,7 @@ import {
   isMassFailureRun,
   type RunFailure,
   type ScoringConfig,
+  SET_ASIDE_REASON,
 } from '../scoring'
 
 const NOW = new Date('2026-07-16T12:00:00Z')
@@ -167,6 +168,26 @@ describe('failures that many tests share in one run', () => {
     expect(result.reasonCodes.map((reason) => reason.code)).toEqual([
       'MASS_FAILURES_SET_ASIDE',
       'SHARED_FAILURES_SET_ASIDE',
+    ])
+  })
+
+  it('words each set-aside reason the way a run page quotes it', () => {
+    const crash: ExecutionPoint = { ...red('same-commit', 4), runId: 'crash', inMassFailure: true }
+    const result = computeFlakyScore([...nights, crash, outage], config)
+
+    expect(result.reasonCodes).toEqual([
+      {
+        code: SET_ASIDE_REASON.mass.code,
+        message: `1 failure(s) not counted, because ${SET_ASIDE_REASON.mass.because}`,
+      },
+      {
+        code: SET_ASIDE_REASON.shared.code,
+        message: `1 failure(s) not counted, because ${SET_ASIDE_REASON.shared.because}`,
+      },
+    ])
+    expect(result.reasonCodes.map((reason) => reason.message)).toEqual([
+      '1 failure(s) not counted, because most of the suite failed in the same run',
+      '1 failure(s) not counted, because many tests failed with the same error in one run and this test passed on that commit in another',
     ])
   })
 

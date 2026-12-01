@@ -5,7 +5,7 @@ import { getPrismaClient } from '@flakemetry/db'
 import * as cheerio from 'cheerio'
 
 import { browserTestsOf, renderOverview } from './lib/overview.mjs'
-import { pageFileFor, relativeLink } from './lib/site.mjs'
+import { pageFileFor, relativeLink, selectedExecutionOf } from './lib/site.mjs'
 
 const [provisionedFile, output] = process.argv.slice(2)
 if (!provisionedFile || !output) {
@@ -21,6 +21,7 @@ const projects = JSON.parse(readFileSync(provisionedFile, 'utf8'))
 const STYLESHEET = 'assets/style.css'
 const ICON = 'assets/icon.svg'
 const MAX_TRACES_PER_TEST = 2
+const RUN_PAGES_PER_PROJECT = 30
 const CONCURRENCY = 8
 
 rmSync(output, { recursive: true, force: true })
@@ -49,12 +50,26 @@ const snapshotProject = async (project) => {
     identities.map((row) => [row.id, row.fingerprint.replace('sha256:', '').slice(0, 16)]),
   )
 
+  const recentRuns = await prisma.run.findMany({
+    where: { projectId: project.projectId },
+    orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
+    take: RUN_PAGES_PER_PROJECT,
+    select: { id: true },
+  })
+  const runPages = new Set(recentRuns.map((run) => run.id))
+  const isRunPage = (file) => file.startsWith(`${project.slug}/runs/`)
+  const isRunList = (file) =>
+    file === `${project.slug}/runs.html` || file.startsWith(`${project.slug}/runs-`)
+  const isRunLink = (url) => /^\/runs\/[0-9a-f-]{36}$/.test(url.pathname.slice(base.length))
+
   const queued = new Map()
-  const fileOf = (url) => pageFileFor(url, base, project.slug, fingerprintById)
+  const deferred = new Map()
+  const fileOf = (url) => pageFileFor(url, base, project.slug, fingerprintById, { runPages })
   const enqueue = (pathAndQuery) => {
     const url = new URL(pathAndQuery, web)
     const file = fileOf(url)
-    if (file && !queued.has(file)) queued.set(file, url.pathname + url.search)
+    const into = file && isRunPage(file) ? deferred : queued
+    if (file && !into.has(file)) into.set(file, url.pathname + url.search)
     return file
   }
   for (const page of ['runs', 'flaky', 'suite-health', 'health', 'cost', 'test-cases']) {
@@ -76,6 +91,13 @@ const snapshotProject = async (project) => {
     return true
   }
 
+  const runPageLink = (url) => {
+    const selected = selectedExecutionOf(url, base)
+    const target = fileOf(selected ? new URL(selected.testPath, web) : url)
+    if (!target || !done.has(target)) return null
+    return { target, anchor: selected ? `#${selected.anchor}` : '' }
+  }
+
   const renderPage = async (file, path) => {
     const response = await fetch(`${web}${path}`, { redirect: 'manual' })
     if (response.status !== 200) throw new Error(`${path}: answered ${response.status}`)
@@ -87,18 +109,35 @@ const snapshotProject = async (project) => {
     $('head').append(`<link rel="stylesheet" href="${relativeLink(file, STYLESHEET)}">`)
     $('head').append(`<link rel="icon" type="image/svg+xml" href="${relativeLink(file, ICON)}">`)
 
+    let olderRunsUnlinked = false
     for (const element of $('a[href]').toArray()) {
       const link = $(element)
       const href = link.attr('href')
       if (/^https?:\/\//.test(href) && !href.startsWith(web)) continue
       const url = new URL(href, `${web}${path}`)
+      if (isRunPage(file)) {
+        const existing = runPageLink(url)
+        if (existing) link.attr('href', `${relativeLink(file, existing.target)}${existing.anchor}`)
+        else link.replaceWith(`<span>${link.html() ?? ''}</span>`)
+        continue
+      }
       const target = allowed(url) ? fileOf(url) : null
       if (!target) {
+        if (isRunLink(url)) olderRunsUnlinked = true
         link.replaceWith(`<span>${link.html() ?? ''}</span>`)
         continue
       }
       enqueue(url.pathname + url.search)
       link.attr('href', relativeLink(file, target))
+    }
+
+    if (isRunList(file) && olderRunsUnlinked) {
+      $('table')
+        .first()
+        .closest('.card')
+        .before(
+          `<p class="muted snapshot-note">Only the ${RUN_PAGES_PER_PROJECT} most recent runs of this project have a page in this snapshot, so older rows do not open. A running instance opens every run.</p>`,
+        )
     }
 
     for (const element of $('*').toArray()) {
@@ -124,14 +163,18 @@ const snapshotProject = async (project) => {
     done.add(file)
   }
 
-  while (done.size < queued.size) {
-    const pending = [...queued.entries()].filter(([file]) => !done.has(file))
-    for (let index = 0; index < pending.length; index += CONCURRENCY) {
-      await Promise.all(
-        pending.slice(index, index + CONCURRENCY).map(([file, path]) => renderPage(file, path)),
-      )
+  const renderAll = async (pages) => {
+    while ([...pages.keys()].some((file) => !done.has(file))) {
+      const pending = [...pages.entries()].filter(([file]) => !done.has(file))
+      for (let index = 0; index < pending.length; index += CONCURRENCY) {
+        await Promise.all(
+          pending.slice(index, index + CONCURRENCY).map(([file, path]) => renderPage(file, path)),
+        )
+      }
     }
   }
+  await renderAll(queued)
+  await renderAll(deferred)
 
   const badge = await fetch(`${api}/badge/${project.badgeToken}/health.json`)
   if (!badge.ok) throw new Error(`badge for ${project.slug}: ${badge.status}`)
@@ -157,6 +200,21 @@ const walk = async () => {
   return globSync('**/*.html', { cwd: output })
 }
 const pages = await walk()
+
+const linkedRows = new Set()
+for (const page of pages) {
+  for (const [, row] of readFileSync(join(output, page), 'utf8').matchAll(/#(execution-[^"]+)"/g)) {
+    linkedRows.add(row)
+  }
+}
+for (const page of pages) {
+  const html = readFileSync(join(output, page), 'utf8')
+  const pruned = html.replace(/ id="(execution-[^"]+)"/g, (id, row) =>
+    linkedRows.has(row) ? id : '',
+  )
+  if (pruned !== html) writeFileSync(join(output, page), pruned)
+}
+
 for (const page of pages) {
   const html = readFileSync(join(output, page), 'utf8')
   if (/<script\b/i.test(html)) problems.push(`${page}: has a script`)
@@ -168,11 +226,21 @@ for (const page of pages) {
   if ($('.pager span:contains("Next page")').length > 0) {
     problems.push(`${page}: has a dead "Next page"`)
   }
+  const unopened = $('tbody tr').filter((_, row) => $(row).find('a.run-link').length === 0)
+  if (/\/runs(-[0-9a-f]{8})?\.html$/.test(page) && unopened.length > 0) {
+    if ($('.snapshot-note').length === 0) {
+      problems.push(`${page}: ${unopened.length} run(s) do not open and the page does not say why`)
+    }
+  }
   for (const element of $('a[href], link[href]').toArray()) {
     const href = $(element).attr('href')
     if (/^https?:\/\//.test(href) || href.startsWith('#')) continue
-    const resolved = join(dirname(join(output, page)), href.split('#')[0])
+    const [path, anchor] = href.split('#')
+    const resolved = join(dirname(join(output, page)), path)
     if (!existsSync(resolved)) problems.push(`${page}: broken link ${href}`)
+    else if (anchor && !readFileSync(resolved, 'utf8').includes(`id="${anchor}"`)) {
+      problems.push(`${page}: links to #${anchor}, which ${path} does not have`)
+    }
   }
 }
 

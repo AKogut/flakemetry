@@ -25,6 +25,26 @@ export const formatExecutionDuration = (execution: {
     ? '—'
     : formatTestDuration(execution.durationMs)
 
+export const formatRunDuration = (ms: number | null): string => {
+  if (ms == null) return '—'
+  if (ms < 1000) return `${ms}ms`
+  const seconds = Math.round(ms / 1000)
+  if (seconds < 60) return `${seconds}s`
+  return `${Math.floor(seconds / 60)}m ${seconds % 60}s`
+}
+
+const RUN_STATUS_DOT: Record<string, string> = {
+  passed: 'dot-passed',
+  failed: 'dot-failed',
+  running: 'dot-running',
+  canceled: 'dot-canceled',
+}
+
+export const runStatusDot = (status: string): string => RUN_STATUS_DOT[status] ?? 'dot-canceled'
+
+export const ESTIMATED_DURATION_HINT =
+  'Sum of the test durations. The report does not say how long the run took.'
+
 const UTC_DATE_TIME = new Intl.DateTimeFormat('en', {
   month: 'short',
   day: 'numeric',

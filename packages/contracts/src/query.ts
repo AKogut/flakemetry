@@ -34,6 +34,12 @@ export const runListItemSchema = z.object({
   counts: runCountsSchema,
 })
 
+export const failureSetAsideSchema = z
+  .enum(['mass', 'shared'])
+  .describe(
+    'Why a failure is left out of its test score: mass when most of the suite failed in the run, shared when many tests failed with the same error and this test passed on that commit in another run',
+  )
+
 export const executionListItemSchema = z.object({
   id: idSchema,
   testIdentityId: idSchema,
@@ -42,15 +48,22 @@ export const executionListItemSchema = z.object({
   title: z.string(),
   status: testStatusSchema,
   attempt: z.number().int().min(1),
+  startedAt: timestampSchema,
   durationMs: z.number().int().nonnegative(),
   errorMessage: z.string().nullable(),
   hasRca: z.boolean(),
+  hasSpans: z.boolean(),
+  setAside: failureSetAsideSchema.nullable(),
   artifacts: z.array(artifactRefSchema),
 })
 
 export const runDetailSchema = runListItemSchema.extend({
   trigger: z.string(),
   finishedAt: timestampSchema.nullable(),
+  ciRunId: z.string().nullable(),
+  ciRunUrl: z.string().url().nullable(),
+  shardIndex: z.number().int().min(1).nullable(),
+  shardTotal: z.number().int().min(1).nullable(),
   executions: z.array(executionListItemSchema),
 })
 

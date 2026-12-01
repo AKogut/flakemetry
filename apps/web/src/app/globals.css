@@ -640,6 +640,198 @@ label {
   }
 }
 
+.run-link,
+.run-action {
+  color: var(--accent);
+}
+
+.run-head,
+.run-card,
+.run-group {
+  margin-bottom: 1.25rem;
+}
+
+.run-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 0.9rem 1.25rem;
+  margin: 0;
+}
+
+.run-fact dt {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  font-weight: 600;
+  margin-bottom: 0.2rem;
+}
+
+.run-fact dd {
+  margin: 0;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.run-fact a {
+  text-decoration: underline;
+}
+
+.run-verdict,
+.run-set-aside-box {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--skip);
+  border-radius: 6px;
+  padding: 0.7rem 0.85rem;
+  margin-bottom: 1.25rem;
+}
+
+.run-verdict[data-tone='pass'] {
+  border-left-color: var(--pass);
+}
+
+.run-verdict[data-tone='fail'] {
+  border-left-color: var(--fail);
+}
+
+.run-set-aside-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.6rem;
+  border-left-color: var(--flaky);
+}
+
+.run-group-title {
+  font-size: 0.95rem;
+  margin: 0 0 0.75rem;
+}
+
+.run-counts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 0.9rem 1.25rem;
+}
+
+.run-count {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.run-count-value {
+  font-size: 1.5rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.run-count-label {
+  font-weight: 600;
+  font-size: 0.85rem;
+}
+
+.run-count-meaning,
+.run-bound {
+  font-size: 0.82rem;
+}
+
+.run-bound {
+  margin: 0.75rem 0 0;
+}
+
+.run-tests,
+.run-attempts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.run-test {
+  padding: 0.65rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.run-test:first-child {
+  padding-top: 0;
+}
+
+.run-test:last-child {
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
+.run-test-line,
+.run-attempt-line,
+.run-set-aside {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.75rem;
+}
+
+.run-test-title {
+  font-weight: 600;
+}
+
+.run-test-title:hover,
+.run-attempt-line a:hover {
+  text-decoration: underline;
+}
+
+.run-test-where {
+  font-size: 0.78rem;
+  overflow-wrap: anywhere;
+}
+
+.run-attempts {
+  margin-top: 0.4rem;
+  padding-left: 0.9rem;
+  border-left: 2px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.run-attempt-line {
+  font-size: 0.85rem;
+  margin-top: 0.25rem;
+}
+
+.run-attempt-line a:first-child {
+  color: var(--accent);
+}
+
+.run-error {
+  margin: 0.4rem 0 0;
+  font-size: 0.8rem;
+}
+
+.run-set-aside {
+  font-size: 0.82rem;
+  color: var(--muted);
+  margin: 0.4rem 0 0;
+}
+
+.run-group-note {
+  margin: 0 0 0.75rem;
+}
+
+.run-group summary {
+  cursor: pointer;
+}
+
+.run-group-summary {
+  display: inline;
+}
+
+.run-group details[open] > summary {
+  margin-bottom: 0.75rem;
+}
+
 @media (max-width: 899.98px) {
   .shell {
     flex-direction: column;
