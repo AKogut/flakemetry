@@ -173,6 +173,67 @@ describe('a worker delivers through the events the runner sends', () => {
     )
   })
 
+  it('keeps the batch of a spec file that WebdriverIO runs again under the same worker id', async () => {
+    const hookFailure: Event[] = [
+      [
+        'suite:start',
+        {
+          file: spec(),
+          specs: [`file://${spec()}`],
+          uid: 'suite-0-0',
+          title: 'checkout',
+          parent: '',
+          fullTitle: 'checkout',
+        },
+      ],
+      [
+        'hook:start',
+        {
+          file: spec(),
+          specs: [`file://${spec()}`],
+          uid: 'hook-0-0',
+          title: '"before all" hook for checkout',
+          parent: 'checkout',
+          hookSuiteUid: 'suite-0-0',
+        },
+      ],
+      [
+        'hook:end',
+        {
+          file: spec(),
+          specs: [`file://${spec()}`],
+          uid: 'hook-0-0',
+          title: '"before all" hook for checkout',
+          parent: 'checkout',
+          hookSuiteUid: 'suite-0-0',
+          error: { message: 'the session did not start' },
+        },
+      ],
+      [
+        'suite:end',
+        {
+          file: spec(),
+          specs: [`file://${spec()}`],
+          uid: 'suite-0-0',
+          title: 'checkout',
+          parent: '',
+          fullTitle: 'checkout',
+        },
+      ],
+    ]
+    await runWorker({ events: hookFailure })
+    await runWorker()
+
+    const first = batchOf()
+    const retried = ingestRunBatchSchema.parse(
+      JSON.parse(readFileSync(join(root, 'results-0-0-retry1.json'), 'utf8')),
+    )
+    expect(first.executions.map((execution) => [execution.title, execution.status])).toEqual([
+      ['"before all" hook for checkout', 'fail'],
+    ])
+    expect(retried.executions).toHaveLength(4)
+  })
+
   it('sends nothing for a worker whose spec ran no tests', async () => {
     await runWorker({ events: [] })
     expect(existsSync(join(root, 'results-0-0.json'))).toBe(false)

@@ -85,7 +85,7 @@ jobs:
         env:
           FLAKEMETRY_TOKEN: ${{ env.VITEST5_TOKEN }}
         run: |
-          npm install --no-save --no-package-lock --no-audit --no-fund
+          npm ci --no-audit --no-fund
           node -e "const v = require('vitest/package.json').version; if (!v.startsWith('5.')) { console.error('expected Vitest 5, resolved ' + v); process.exit(1) }"
           npm run smoke || true
 
@@ -95,7 +95,7 @@ jobs:
           FLAKEMETRY_TOKEN: ${{ env.WDIO9_TOKEN }}
           FLAKEMETRY_OUTPUT_FILE: out/flakemetry-results.json
         run: |
-          npm install --no-save --no-package-lock --no-audit --no-fund
+          npm ci --no-audit --no-fund
           node -e "const v = JSON.parse(require('fs').readFileSync('node_modules/@wdio/cli/package.json', 'utf8')).version; if (!v.startsWith('9.')) { console.error('expected WebdriverIO 9, resolved ' + v); process.exit(1) } console.log('WebdriverIO ' + v)"
           npm run smoke || true
 
@@ -105,7 +105,7 @@ jobs:
           FLAKEMETRY_TOKEN: ${{ env.WDIO10_TOKEN }}
           FLAKEMETRY_OUTPUT_FILE: out/flakemetry-results.json
         run: |
-          npm install --no-save --no-package-lock --no-audit --no-fund
+          npm ci --no-audit --no-fund
           node -e "const v = JSON.parse(require('fs').readFileSync('node_modules/@wdio/cli/package.json', 'utf8')).version; if (!v.startsWith('10.')) { console.error('expected WebdriverIO 10, resolved ' + v); process.exit(1) } console.log('WebdriverIO ' + v)"
           npm run smoke || true
 

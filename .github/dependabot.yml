@@ -25,6 +25,42 @@ updates:
       - dependency-name: '@types/node'
         update-types: [version-update:semver-major]
 
+  - package-ecosystem: npm
+    directory: /examples/reporter-smoke/vitest5
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 1
+    groups:
+      smoke-vitest5:
+        patterns: ['*']
+    ignore:
+      - dependency-name: 'vitest'
+        update-types: [version-update:semver-major]
+
+  - package-ecosystem: npm
+    directory: /examples/reporter-smoke/wdio9
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 1
+    groups:
+      smoke-wdio9:
+        patterns: ['*']
+    ignore:
+      - dependency-name: '@wdio/*'
+        update-types: [version-update:semver-major]
+
+  - package-ecosystem: npm
+    directory: /examples/reporter-smoke/wdio10
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 1
+    groups:
+      smoke-wdio10:
+        patterns: ['*']
+    ignore:
+      - dependency-name: '@wdio/*'
+        update-types: [version-update:semver-major]
+
   - package-ecosystem: pip
     directory: /packages/pytest-flakemetry
     schedule:

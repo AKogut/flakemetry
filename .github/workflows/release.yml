@@ -46,6 +46,9 @@ jobs:
           node-version: 24
           registry-url: https://registry.npmjs.org
 
+      - name: A package never versioned waits for its first version pull request
+        run: node scripts/hold-unversioned-packages.mjs >> "$GITHUB_STEP_SUMMARY"
+
       - name: npm can publish through trusted publishing
         run: >
           node -e "if (process.argv[1].localeCompare('11.5.1', undefined, { numeric: true }) < 0)
