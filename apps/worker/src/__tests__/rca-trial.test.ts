@@ -355,7 +355,7 @@ describe('buildReport and renderSummary', () => {
       return () => times.shift() ?? 0
     })()
     const entries = await runTrial(provider, pickSignatures(byProject, 10), { clock })
-    return buildReport(provider, byProject, 40, entries, host)
+    return buildReport({ ...provider, temperature: 0 }, byProject, 40, entries, host)
   }
 
   it('totals what parsed and how long it took', async () => {
@@ -364,6 +364,7 @@ describe('buildReport and renderSummary', () => {
     expect(built).toMatchObject({
       provider: 'fake',
       model: 'fake-3b',
+      temperature: 0,
       promptVersion: ACTIVE_RCA_PROMPT_VERSION,
       host,
       signaturesInHistory: { 'restful-booker': 1, mobile: 1 },
@@ -394,6 +395,7 @@ describe('buildReport and renderSummary', () => {
     expect(summary).toContain('| Median per signature | 7.0 s |')
     expect(summary).toContain('| Slowest signature | 10.0 s |')
     expect(summary).toContain('| Model | `fake-3b` (fake) |')
+    expect(summary).toContain('| Temperature | 0 |')
     expect(summary).toContain(`| Prompt version | ${ACTIVE_RCA_PROMPT_VERSION} |`)
     expect(summary).toContain(`40 were asked for and the cap is ${MAX_TRIAL_SIGNATURES}`)
     expect(summary).toContain(

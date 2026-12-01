@@ -71,6 +71,10 @@ export class IngestionQueue {
     this.options = { ...DEFAULTS, ...options }
   }
 
+  get visibilityTimeoutMs(): number {
+    return this.options.visibilityTimeoutMs
+  }
+
   private async createJob(
     input: EnqueueInput,
     idempotencyKey: string,
@@ -150,6 +154,19 @@ export class IngestionQueue {
       )
       SELECT * FROM claimed ORDER BY "createdAt" ASC
     `
+  }
+
+  async renew(job: Pick<QueuedJob, 'id' | 'attempts'>): Promise<boolean> {
+    const timeout = `${this.options.visibilityTimeoutMs} milliseconds`
+    const renewed = await this.prisma.$executeRaw`
+      UPDATE ingestion_job
+      SET visible_at = now() + ${timeout}::interval,
+          updated_at = now()
+      WHERE id = ${job.id}::uuid
+        AND status = 'processing'
+        AND attempts = ${job.attempts}
+    `
+    return renewed === 1
   }
 
   async complete(jobId: string): Promise<void> {

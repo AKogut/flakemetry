@@ -81,6 +81,26 @@ variable. See the [Configuration reference](/reference/configuration) for the co
 list, and the [Threat model](/reference/threat-model) for the transport and token
 hardening story.
 
+### Root-cause analysis on your own hardware
+
+To keep failure data on your machines, point the worker at an Ollama server:
+
+```bash
+FLAKEMETRY_AI_RCA=true
+FLAKEMETRY_AI_PROVIDER=ollama
+FLAKEMETRY_AI_ENDPOINT=http://ollama:11434
+FLAKEMETRY_AI_MODEL=qwen2.5:7b
+```
+
+Without `FLAKEMETRY_AI_ENDPOINT`, the worker reads `OLLAMA_HOST` as Ollama does, with or
+without a scheme. A GPU is not required. On four CPU cores a 7B model takes up to about a
+minute an analysis, and the Ollama provider allows two minutes by default
+(`FLAKEMETRY_AI_TIMEOUT_MS`). Analyses stop when four fifths of a job's lease has passed, four
+minutes by default, so a run with many new failures may leave some of them unanalysed. Raise
+`FLAKEMETRY_QUEUE_VISIBILITY_MS` to give each run more time. The temperature defaults to `0`
+and Ollama gets a fixed seed, so a failure gets the model's most likely explanation rather than
+a different one on each run.
+
 ## Production deployment
 
 ### One host

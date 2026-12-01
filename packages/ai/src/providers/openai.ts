@@ -2,6 +2,7 @@ import { z } from 'zod'
 
 import type { LlmProvider, LlmRequest, LlmResult } from '../provider'
 import { scrubText } from '../scrub'
+import { DEFAULT_TEMPERATURE, requestSignal } from './request'
 
 export const DEFAULT_OPENAI_ENDPOINT = 'https://api.openai.com/v1'
 export const DEFAULT_OPENAI_TIMEOUT_MS = 30_000
@@ -13,6 +14,7 @@ export interface OpenAiCompatibleProviderOptions {
   apiKey?: string
   maxTokens?: number
   timeoutMs?: number
+  temperature?: number
   fetchImpl?: typeof fetch
 }
 
@@ -47,11 +49,13 @@ export const createOpenAiCompatibleProvider = (
   const model = options.model
   const endpoint = trimTrailingSlashes(options.endpoint ?? DEFAULT_OPENAI_ENDPOINT)
   const timeoutMs = options.timeoutMs ?? DEFAULT_OPENAI_TIMEOUT_MS
+  const temperature = options.temperature ?? DEFAULT_TEMPERATURE
   const fetchImpl = options.fetchImpl ?? globalThis.fetch
 
   return {
     name: 'openai',
     model,
+    temperature,
     async complete(request: LlmRequest): Promise<LlmResult> {
       const response = await fetchImpl(`${endpoint}/chat/completions`, {
         method: 'POST',
@@ -59,10 +63,11 @@ export const createOpenAiCompatibleProvider = (
           'content-type': 'application/json',
           ...(options.apiKey ? { authorization: `Bearer ${options.apiKey}` } : {}),
         },
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: requestSignal(timeoutMs, request.signal),
         body: JSON.stringify({
           model,
           max_tokens: request.maxTokens ?? options.maxTokens ?? 1024,
+          temperature,
           messages: [
             { role: 'system', content: request.system },
             { role: 'user', content: request.prompt },
