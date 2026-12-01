@@ -106,6 +106,8 @@ Merging that pull request publishes every bumped package to npm with provenance,
 creates its GitHub release. The `release` workflow does this with the built-in `GITHUB_TOKEN`
 and never opens pull requests itself, so no personal token is stored in the repository or has
 to be rotated. Changesets merged after a version pull request was cut wait for the next one.
+A new package lands at `0.0.0` with a changeset and is held back from publishing until its first
+version pull request gives it a real version.
 
 ## Code style
 
