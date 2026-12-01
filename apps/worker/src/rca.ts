@@ -1,6 +1,12 @@
-import { analyzeFailure, type LlmProvider, scrubText } from '@flakemetry/ai'
+import {
+  analyzeFailure,
+  type LlmProvider,
+  type PriorAnalysis,
+  type RcaInput,
+  scrubText,
+} from '@flakemetry/ai'
 import { KNOWN_ISSUE_MODEL } from '@flakemetry/contracts'
-import { computeErrorSignature, errorTokens } from '@flakemetry/core'
+import { computeErrorSignature, type ErrorSignatureResult, errorTokens } from '@flakemetry/core'
 import type { PrismaClient } from '@flakemetry/db'
 
 import { assignCluster, recordClusterOccurrence, resolveClusterThreshold } from './clustering'
@@ -18,6 +24,31 @@ export interface FailureRecord {
   errorMessage: string
   errorStack: string | null
 }
+
+export interface SignedFailure {
+  message: string
+  stack: string | null
+  signature: ErrorSignatureResult
+}
+
+export const signFailure = (
+  failure: Pick<FailureRecord, 'errorMessage' | 'errorStack'>,
+): SignedFailure => {
+  const message = scrubText(failure.errorMessage)
+  const stack = failure.errorStack == null ? null : scrubText(failure.errorStack)
+  return { message, stack, signature: computeErrorSignature(message, stack) }
+}
+
+export const rcaInputFor = (
+  failure: Omit<FailureRecord, 'executionId'>,
+  similarPast: readonly PriorAnalysis[],
+): RcaInput => ({
+  testTitle: failure.title,
+  suite: failure.suite,
+  filePath: failure.filePath,
+  error: { type: failure.errorType, message: failure.errorMessage, stack: failure.errorStack },
+  similarPast,
+})
 
 export interface RcaContext {
   orgId: string
@@ -115,9 +146,7 @@ export const processFailures = async (
   const groups = new Map<string, SignatureGroup>()
 
   for (const failure of failures) {
-    const scrubbedMessage = scrubText(failure.errorMessage)
-    const scrubbedStack = failure.errorStack == null ? null : scrubText(failure.errorStack)
-    const signature = computeErrorSignature(scrubbedMessage, scrubbedStack)
+    const { message: scrubbedMessage, signature } = signFailure(failure)
     const execution = await prisma.testExecution.findUnique({
       where: { id: failure.executionId },
       select: { errorSignatureId: true, testIdentityId: true, startedAt: true },
@@ -277,17 +306,7 @@ export const processFailures = async (
 
     let outcome
     try {
-      outcome = await analyzeFailure(provider, {
-        testTitle: group.representative.title,
-        suite: group.representative.suite,
-        filePath: group.representative.filePath,
-        error: {
-          type: group.representative.errorType,
-          message: group.representative.errorMessage,
-          stack: group.representative.errorStack,
-        },
-        similarPast,
-      })
+      outcome = await analyzeFailure(provider, rcaInputFor(group.representative, similarPast))
     } catch (error) {
       workerMetrics.rcaSkipped.add(1)
       process.stderr.write(
