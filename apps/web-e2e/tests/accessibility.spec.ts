@@ -8,13 +8,44 @@ import { FAILING_REQUEST } from '../support/trace'
 interface AuditedPage {
   name: string
   path: (seeded: Seeded) => string
-  heading: string
+  heading: string | RegExp
   prepare?: (page: Page) => Promise<void>
 }
 
 const PAGES: AuditedPage[] = [
   { name: 'projects', path: () => '/projects', heading: 'Projects' },
   { name: 'runs', path: (seeded) => `${seeded.project}/runs`, heading: 'Runs' },
+  {
+    name: 'run rescued by retries',
+    path: (seeded) => seeded.runs.rescued.path,
+    heading: /^Run [0-9a-f]{7}$/,
+  },
+  { name: 'failed run', path: (seeded) => seeded.trace.runPath, heading: /^Run [0-9a-f]{7}$/ },
+  {
+    name: 'run where most of the suite failed',
+    path: (seeded) => seeded.runs.mass.path,
+    heading: /^Run [0-9a-f]{7}$/,
+  },
+  {
+    name: 'run with a partial outage',
+    path: (seeded) => seeded.runs.outage.path,
+    heading: /^Run [0-9a-f]{7}$/,
+  },
+  {
+    name: 'run where no test ran',
+    path: (seeded) => seeded.runs.empty.path,
+    heading: /^Run [0-9a-f]{7}$/,
+  },
+  {
+    name: 'run of 5,000 tests with its passed tests open',
+    path: (seeded) => seeded.runs.large.path,
+    heading: /^Run [0-9a-f]{7}$/,
+    prepare: async (page) => {
+      const passed = page.getByRole('region', { name: /^Passed/ })
+      await passed.locator('summary').click()
+      await expect(passed.getByText(/^Showing the first/)).toBeVisible()
+    },
+  },
   { name: 'flaky board', path: (seeded) => `${seeded.project}/flaky`, heading: 'Flaky board' },
   {
     name: 'quarantined test',

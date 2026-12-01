@@ -1,7 +1,7 @@
 import { KNOWN_ISSUE_MODEL, type RcaGetResult, type RcaSimilarPast } from '@flakemetry/contracts'
 import type { PrismaClient } from '@flakemetry/db'
 
-import { TEST_HISTORY_ORDER } from './history'
+import { inTestHistory } from './history'
 
 export interface RetainedOccurrence {
   retained: true
@@ -119,12 +119,15 @@ const occurrenceOf = async (
   const { execution, executionId } = report
   if (!execution || !executionId) return { retained: false, startedAt: report.executionStartedAt }
 
-  const window = await prisma.testExecution.findMany({
-    where: { projectId, testIdentityId: execution.testIdentityId },
-    orderBy: TEST_HISTORY_ORDER,
-    take: historyLimit,
-    select: { id: true },
-  })
+  const listed =
+    execution.status === 'fail'
+      ? await inTestHistory(
+          prisma,
+          projectId,
+          [{ id: executionId, testIdentityId: execution.testIdentityId }],
+          historyLimit,
+        )
+      : new Set<string>()
 
   return {
     retained: true,
@@ -132,7 +135,7 @@ const occurrenceOf = async (
     testIdentityId: execution.testIdentityId,
     testTitle: execution.identity.title,
     startedAt: execution.startedAt,
-    reachable: execution.status === 'fail' && window.some((row) => row.id === executionId),
+    reachable: listed.has(executionId),
   }
 }
 

@@ -1,30 +1,12 @@
 import { getPrismaClient } from '@flakemetry/db'
 import { getIngestionHealth, listRuns } from '@flakemetry/queries'
 
-import { formatWhen } from '@/lib/format'
+import { ESTIMATED_DURATION_HINT, formatRunDuration, formatWhen, runStatusDot } from '@/lib/format'
 import { requireProjectViewer } from '@/lib/viewer'
 
 const prisma = getPrismaClient()
 
 const RUNS_PER_PAGE = 20
-
-const statusDot: Record<string, string> = {
-  passed: 'dot-passed',
-  failed: 'dot-failed',
-  running: 'dot-running',
-  canceled: 'dot-canceled',
-}
-
-const formatDuration = (ms: number | null): string => {
-  if (ms == null) return '—'
-  if (ms < 1000) return `${ms}ms`
-  const seconds = Math.round(ms / 1000)
-  if (seconds < 60) return `${seconds}s`
-  return `${Math.floor(seconds / 60)}m ${seconds % 60}s`
-}
-
-const ESTIMATED_DURATION_HINT =
-  'Sum of the test durations. The report does not say how long the run took.'
 
 export default async function RunsPage({
   params,
@@ -116,12 +98,14 @@ export default async function RunsPage({
                 <tr key={run.id}>
                   <td>
                     <span className="status">
-                      <span className={`dot ${statusDot[run.status] ?? 'dot-canceled'}`} />
+                      <span className={`dot ${runStatusDot(run.status)}`} />
                       {run.status}
                     </span>
                   </td>
                   <td className="mono">
-                    {run.commitSha.slice(0, 7)}
+                    <a href={`${base}/${run.id}`} className="run-link">
+                      {run.commitSha.slice(0, 7)}
+                    </a>
                     {run.variant ? (
                       <span className="pill" style={{ marginLeft: '0.4rem' }}>
                         {run.variant}
@@ -148,9 +132,11 @@ export default async function RunsPage({
                   </td>
                   <td className="muted" data-label="Duration">
                     {run.durationEstimated ? (
-                      <span title={ESTIMATED_DURATION_HINT}>~{formatDuration(run.durationMs)}</span>
+                      <span title={ESTIMATED_DURATION_HINT}>
+                        ~{formatRunDuration(run.durationMs)}
+                      </span>
                     ) : (
-                      formatDuration(run.durationMs)
+                      formatRunDuration(run.durationMs)
                     )}
                   </td>
                   <td className="muted">{formatWhen(run.startedAt)}</td>
