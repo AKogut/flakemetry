@@ -10,7 +10,12 @@ const AUTH_LABELS: Record<string, string> = {
   'any-token': 'project token with either scope (`Authorization: Bearer …`)',
 }
 
-import { REST_ENDPOINTS, type RestEndpoint, TRPC_PROCEDURES } from '@flakemetry/contracts'
+import {
+  OTLP_GRPC,
+  REST_ENDPOINTS,
+  type RestEndpoint,
+  TRPC_PROCEDURES,
+} from '@flakemetry/contracts'
 import type { ZodTypeAny } from 'zod'
 import { z } from 'zod'
 
@@ -113,6 +118,7 @@ const render = (): string =>
     '',
     'Flakemetry exposes two surfaces: a **REST API** for ingestion and CI integrations,',
     'authenticated with a per-project ingest token, and a **tRPC API** for dashboard queries.',
+    'OpenTelemetry traces can also come in over **OTLP/gRPC**.',
     '',
     '## REST',
     '',
@@ -121,6 +127,25 @@ const render = (): string =>
     'so a malformed upload fails fast rather than corrupting history.',
     '',
     ...REST_ENDPOINTS.map(endpointSection),
+    '## OTLP over gRPC',
+    '',
+    `With \`FLAKEMETRY_OTLP_GRPC_PORT\` set, ${OTLP_GRPC.conventionalPort} by convention, the API also serves`,
+    `\`${OTLP_GRPC.traceExportMethod}\` over gRPC, the method of the OTLP trace service in`,
+    'opentelemetry-proto 1.11.1. It takes the `ExportTraceServiceRequest` that `/v1/traces` takes as',
+    'protobuf and hands it to the same code, so the answers mean the same: an',
+    '`ExportTraceServiceResponse` whose `partial_success` counts the spans it could not keep, or a status.',
+    '',
+    `**Auth:** ${AUTH_LABELS['ingest-token']?.replace('`Authorization: Bearer …`', '`authorization: Bearer …` metadata')}`,
+    '',
+    '| Status | When |',
+    '| --- | --- |',
+    '| `OK` | Accepted |',
+    '| `INVALID_ARGUMENT` | A message that does not decode, or spans that do not map |',
+    '| `UNAUTHENTICATED` | A missing or invalid token |',
+    '| `PERMISSION_DENIED` | A token without the `ingest` scope |',
+    '| `RESOURCE_EXHAUSTED` | A rate limit, with `RetryInfo`; or a message over the size limit, without it |',
+    '| `UNAVAILABLE` | Backpressure, with `RetryInfo` |',
+    '',
     '## tRPC',
     '',
     'The dashboard query API. Every procedure is scoped to the project the token belongs to.',

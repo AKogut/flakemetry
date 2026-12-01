@@ -75,6 +75,7 @@ services:
         condition: service_completed_successfully
     environment:
       PORT: 4000
+      FLAKEMETRY_OTLP_GRPC_PORT: 4317
       DATABASE_URL: postgresql://${POSTGRES_USER:-flakemetry}:${POSTGRES_PASSWORD:-flakemetry}@postgres:5432/${POSTGRES_DB:-flakemetry}?schema=public
       FLAKEMETRY_PLUGINS: ${FLAKEMETRY_PLUGINS:-}
       FLAKEMETRY_PLUGIN_TIMEOUT_MS: ${FLAKEMETRY_PLUGIN_TIMEOUT_MS:-}
@@ -88,6 +89,7 @@ services:
       FLAKEMETRY_S3_FORCE_PATH_STYLE: 'true'
     ports:
       - '${BIND_ADDRESS:-127.0.0.1}:${API_PORT:-4000}:4000'
+      - '${BIND_ADDRESS:-127.0.0.1}:${OTLP_GRPC_PORT:-4317}:4317'
     healthcheck:
       test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:4000/health']
       interval: 10s

@@ -107,11 +107,12 @@ The reporter also syncs the repo's CODEOWNERS to the project on each run, so the
 | `FLAKEMETRY_MAX_STAGED_SPANS` | Backpressure for OpenTelemetry runs that arrive in several exports — return `503` to a `/v1/traces` request that would hold more spans once this many are held for runs not yet assembled. A request that carries a whole run is still taken. Defaults to `2000000`; set `0` to disable. See [Runs in several exports](https://github.com/AKogut/flakemetry/blob/main/docs/otel-conventions.md#runs-in-several-exports) |
 | `FLAKEMETRY_SELF_OTEL_ENDPOINT` | OTLP/HTTP endpoint to export the API's own metrics to, such as `http://otel-collector:4318`; metrics are no-ops when unset. See [`deploy/observability`](https://github.com/AKogut/flakemetry/tree/main/deploy/observability) |
 | `OTEL_METRIC_EXPORT_INTERVAL` | How often self-telemetry is exported, in milliseconds (default `30000`) |
+| `FLAKEMETRY_OTLP_GRPC_PORT` | The port to serve OTLP over gRPC on, `opentelemetry.proto.collector.trace.v1.TraceService/Export`, beside HTTP on `PORT` and on the same `HOST`. `4317` is the port OTLP/gRPC uses by convention and the one exporters default to. Unset or empty, the default, the API takes OTLP over HTTP only. Anything but a port from 1 to 65535 stops the API at startup. The listener is plaintext HTTP/2, like the HTTP port; put TLS in front of it the same way. See [Transports](https://github.com/AKogut/flakemetry/blob/main/docs/otel-conventions.md#transports) |
 | `FLAKEMETRY_TRUST_PROXY` | Which peers the API believes when they name the client in `X-Forwarded-For`. Unset or `false`, the default, uses the address of the connection itself. `true` believes every peer. Otherwise a comma-separated list of addresses and CIDRs, such as `10.0.0.5` or `172.16.0.0/12`, which may also use the names `loopback`, `linklocal` and `uniquelocal` (every private range). A hop count such as `1` is refused: Fastify no longer honours one, since a client that can reach the API directly could then choose its own address. A value that is none of these stops the API at startup. See [Rate limits and the client address](#rate-limits-and-the-client-address) |
 
 ### Rate limits and the client address
 
-The API applies three limits, each a fixed window, and answers `429` with `Retry-After` when one is exceeded.
+The API applies three limits, each a fixed window, and answers `429` with `Retry-After` when one is exceeded. Over gRPC the answer is `RESOURCE_EXHAUSTED` with a `RetryInfo` that carries the same delay, and an export counts toward every limit as one request does over HTTP. The counters are shared, so an address or a project has one budget whichever transport it uses.
 
 | Limit | Counted per | Default | Counts |
 |---|---|---|---|
@@ -123,7 +124,7 @@ The failed-authentication limit is checked before the token is looked up. Once a
 
 The per-address limit is a ceiling. A seven-shard run costs about thirty requests, so 10,000 is more than three hundred such runs a minute from one address. `/health`, `/openapi.json` and the badges are outside it. GitHub fetches a README's badges through its image proxy, from a handful of addresses, for every reader of that README, so a limit per address would ration all of them together; badges keep their own limit per badge token instead. The health check and the OpenAPI document never touch the database.
 
-The client address is the address of the connection unless `FLAKEMETRY_TRUST_PROXY` names that connection as a proxy, in which case it is the address the proxy reports. IPv6 addresses are counted per `/64`.
+The client address is the address of the connection unless `FLAKEMETRY_TRUST_PROXY` names that connection as a proxy, in which case it is the address the proxy reports. IPv6 addresses are counted per `/64`. The gRPC listener applies the same rule to the `x-forwarded-for` metadata of an export, which is where a proxy that speaks gRPC to the API puts the header: Caddy's `reverse_proxy` sets it for an `h2c://` upstream as it does for HTTP, and ingress-nginx sets it for a `GRPC` backend.
 
 - **Leave it unset** when clients connect to the API directly, as they do in the quickstart.
 - **Set it** when a reverse proxy, load balancer or ingress controller is in front, to the addresses that proxy connects from. [`deploy/compose`](https://github.com/AKogut/flakemetry/tree/main/deploy/compose) sets `uniquelocal`, which covers the Docker network Caddy is on. The Helm chart sets `api.trustProxy`, also `uniquelocal` by default, which covers the pod network of most clusters.

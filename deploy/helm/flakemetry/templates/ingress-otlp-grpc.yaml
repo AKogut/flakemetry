@@ -1,0 +1,31 @@
+{{- if and .Values.ingress.enabled .Values.ingress.otlpGrpc.enabled .Values.api.otlpGrpc.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "flakemetry.fullname" . }}-otlp-grpc
+  labels:
+    {{- include "flakemetry.labels" . | nindent 4 }}
+  {{- with merge (deepCopy .Values.ingress.otlpGrpc.annotations) .Values.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .Values.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- with .Values.ingress.otlpGrpc.tls | default .Values.ingress.tls }}
+  tls:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    - host: {{ .Values.ingress.otlpGrpc.host | default .Values.ingress.api.host | quote }}
+      http:
+        paths:
+          - path: {{ .Values.ingress.otlpGrpc.path }}
+            pathType: {{ .Values.ingress.otlpGrpc.pathType }}
+            backend:
+              service:
+                name: {{ include "flakemetry.fullname" . }}-api
+                port:
+                  number: {{ .Values.api.otlpGrpc.service.port }}
+{{- end }}

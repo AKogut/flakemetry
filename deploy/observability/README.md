@@ -42,7 +42,7 @@ export, or if an ingestion route falls outside the SLO's route selector.
 
 | Metric | Kind | Meaning |
 | --- | --- | --- |
-| `flakemetry.http.server.duration` | histogram, ms | Every api request, by `route` and `status`. The ingestion SLOs read it on `/v1/ingest*` and `/v1/traces` |
+| `flakemetry.http.server.duration` | histogram, ms | Every api request over HTTP, by `route` and `status`. The ingestion SLOs read it on `/v1/ingest*` and `/v1/traces`. Exports over OTLP/gRPC are not in it; the ingest counters below count them with the HTTP ones |
 | `flakemetry.ingest.runs_accepted`, `…executions_accepted` | counter | Accepted for processing |
 | `flakemetry.ingest.spans_staged`, `…spans_refused` | counter | OTLP spans held until the rest of their run arrives, and spans answered as rejected in a partial success: late for a run already assembled or expired, without a trace id, or past the limit of one trace |
 | `flakemetry.ingest.rate_limited`, `…backpressured` | counter | Refused with 429 or 503 before anything was queued. A refusal by a per-address limit carries `limit`: `failed_auth` for an address with too many bad tokens, `address` for the per-address ceiling. The per-project limit sets none. A `503` because too many OTLP spans are held carries `limit`: `staging` |

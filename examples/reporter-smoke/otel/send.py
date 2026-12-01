@@ -1,16 +1,29 @@
 import json
+import os
 import sys
 from pathlib import Path
 
 from opentelemetry import trace
-from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
-from opentelemetry.sdk.trace.export import BatchSpanProcessor
+from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExportResult
 from opentelemetry.sdk.trace.id_generator import IdGenerator
 from opentelemetry.trace import Status, StatusCode
 
 STATUS = {"ok": StatusCode.OK, "error": StatusCode.ERROR, "unset": StatusCode.UNSET}
+
+PROTOCOL = os.environ.get("OTEL_EXPORTER_OTLP_TRACES_PROTOCOL", "http/protobuf")
+if PROTOCOL == "grpc":
+    from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
+
+    TRANSPORT = "OTLP/gRPC"
+elif PROTOCOL == "http/protobuf":
+    from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+
+    TRANSPORT = "OTLP/HTTP protobuf"
+else:
+    print(f"this sender does not take OTEL_EXPORTER_OTLP_TRACES_PROTOCOL={PROTOCOL}", file=sys.stderr)
+    sys.exit(2)
 
 arguments = [argument for argument in sys.argv[1:] if not argument.startswith("--")]
 expect_split = "--expect-split" in sys.argv[1:]
@@ -31,10 +44,14 @@ class RunIds(IdGenerator):
 
 class CountingExporter(OTLPSpanExporter):
     exports = 0
+    failures = 0
 
     def export(self, spans):
         CountingExporter.exports += 1
-        return super().export(spans)
+        result = super().export(spans)
+        if result != SpanExportResult.SUCCESS:
+            CountingExporter.failures += 1
+        return result
 
 
 provider = TracerProvider(resource=Resource.create(run["resource"]), id_generator=RunIds())
@@ -62,8 +79,11 @@ provider.force_flush()
 provider.shutdown()
 print(
     f"sent {len(run['spans'])} spans in {CountingExporter.exports} export(s) "
-    "as OTLP/HTTP protobuf from Python, with the default batch processor"
+    f"as {TRANSPORT} from Python, with the default batch processor"
 )
+if CountingExporter.failures > 0:
+    print(f"{CountingExporter.failures} export(s) failed", file=sys.stderr)
+    sys.exit(1)
 if expect_split and CountingExporter.exports < 2:
     print("the run went out in one export, so it says nothing about assembly", file=sys.stderr)
     sys.exit(1)

@@ -8,6 +8,7 @@ export const PROTO_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..', 
 export const PROTO_FILES = [
   'opentelemetry/proto/collector/trace/v1/trace_service.proto',
   'google/rpc/status.proto',
+  'google/rpc/error_details.proto',
 ]
 export const DESCRIPTOR_PATH = resolve(PROTO_DIR, '..', 'src', 'otlp-descriptor.json')
 

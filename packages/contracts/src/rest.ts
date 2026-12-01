@@ -73,7 +73,7 @@ export const REST_ENDPOINTS: readonly RestEndpoint[] = [
     method: 'POST',
     path: '/v1/traces',
     summary:
-      'OTLP/HTTP trace ingestion for reporters and OpenTelemetry SDKs that emit spans directly, as JSON or binary protobuf, with or without gzip. Both are mapped to the same run batch. A run may arrive in several exports: its spans are held by trace id until the `test.run` span has arrived and the rest of the run has had time to follow, then assembled into one batch. Any other content type gets `415` naming these two.',
+      'OTLP/HTTP trace ingestion for reporters and OpenTelemetry SDKs that emit spans directly, as JSON or binary protobuf, with or without gzip. Both are mapped to the same run batch. A run may arrive in several exports: its spans are held by trace id until the `test.run` span has arrived and the rest of the run has had time to follow, then assembled into one batch. Any other content type gets `415` naming these two. The same service is served over gRPC on a port of its own when the API is configured for it, below.',
     auth: 'ingest-token',
     request: {
       name: 'OtlpTraceRequest',

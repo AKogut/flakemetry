@@ -50,6 +50,23 @@ jobs:
             > /tmp/rendered.yaml
           test "$(grep -c '^kind:' /tmp/rendered.yaml)" -ge 10
           test "$(grep -c 'name: FLAKEMETRY_SELF_OTEL_ENDPOINT' /tmp/rendered.yaml)" -eq 2
+          test "$(grep -c 'otlp-grpc\|OTLP_GRPC' /tmp/rendered.yaml)" -eq 0
+
+      - name: OTLP over gRPC gets a container port, a Service port and its own gRPC Ingress
+        run: |
+          helm template ci deploy/helm/flakemetry \
+            --set database.url='postgresql://u:p@db:5432/flakemetry?schema=public' \
+            --set auth.secret='ci-placeholder-secret-value-0001' \
+            --set ingress.enabled=true \
+            --set api.otlpGrpc.enabled=true \
+            --set ingress.otlpGrpc.enabled=true \
+            > /tmp/grpc.yaml
+          test "$(grep -c 'name: FLAKEMETRY_OTLP_GRPC_PORT' /tmp/grpc.yaml)" -eq 1
+          test "$(grep -c 'containerPort: 4317' /tmp/grpc.yaml)" -eq 1
+          test "$(grep -c 'appProtocol: kubernetes.io/h2c' /tmp/grpc.yaml)" -eq 1
+          test "$(grep -c 'nginx.ingress.kubernetes.io/backend-protocol: GRPC' /tmp/grpc.yaml)" -eq 1
+          test "$(grep -c 'kind: Ingress' /tmp/grpc.yaml)" -eq 2
+          grep -q 'path: /opentelemetry.proto.collector.trace.v1.TraceService' /tmp/grpc.yaml
 
       - name: A database CA bundle reaches every component that connects
         run: |
@@ -129,7 +146,8 @@ jobs:
             --set image.tag=ci --set image.pullPolicy=Never \
             --set database.url='postgresql://flakemetry:flakemetry@postgres:5432/flakemetry?schema=public' \
             --set auth.secret='ci-placeholder-secret-value-0001' \
-            --set auth.url=http://localhost:3000
+            --set auth.url=http://localhost:3000 \
+            --set api.otlpGrpc.enabled=true
           applied=$(kubectl -n flakemetry exec deploy/postgres -- psql -U flakemetry -tAc \
             'select count(*) from _prisma_migrations where finished_at is not null')
           shipped=$(find packages/db/prisma/migrations -mindepth 1 -maxdepth 1 -type d | wc -l)
@@ -153,6 +171,20 @@ jobs:
             done
             curl -sf "http://localhost:$port/health" > /dev/null
           done
+
+      - name: The api takes OTLP over gRPC through its Service
+        run: |
+          kubectl -n flakemetry port-forward svc/fm-flakemetry-api 4317:4317 > /dev/null 2>&1 &
+          printf '\0\0\0\0\0' > /tmp/empty-export
+          for _ in $(seq 1 30); do
+            if curl -s --http2-prior-knowledge -o /dev/null http://localhost:4317/; then break; fi
+            sleep 2
+          done
+          curl -si --http2-prior-knowledge -X POST \
+            http://localhost:4317/opentelemetry.proto.collector.trace.v1.TraceService/Export \
+            -H 'content-type: application/grpc' -H 'te: trailers' \
+            --data-binary @/tmp/empty-export | tr -d '\r' | tee /tmp/grpc-answer
+          grep -q '^grpc-status: 16$' /tmp/grpc-answer
 
       - name: A database that requires a verified certificate, trusted through caBundle
         run: |

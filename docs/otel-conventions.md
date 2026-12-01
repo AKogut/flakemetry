@@ -67,7 +67,7 @@ M1 emits `test.run` + `test.case`. `test.step` and network/browser child spans a
 
 ## OTLP → contracts mapping
 
-Reporters export real OTLP spans via `@opentelemetry/exporter-trace-otlp-http` to `POST /v1/traces` (OTLP/HTTP JSON), and any OpenTelemetry exporter can send the same spans there in either OTLP/HTTP encoding ([Encodings](#encodings)). The API normalizes the span tree into a contract-valid `ingestRunBatch` (`@flakemetry/contracts`) with `otlpToIngestBatch` before enqueueing, so downstream stages stay transport-agnostic. A run may arrive in one export or in many, in any order ([Runs in several exports](#runs-in-several-exports)). Field mapping:
+Reporters export real OTLP spans via `@opentelemetry/exporter-trace-otlp-http` to `POST /v1/traces` (OTLP/HTTP JSON), and any OpenTelemetry exporter can send the same spans there in either OTLP/HTTP encoding ([Encodings](#encodings)), or over OTLP/gRPC when the API serves it ([Transports](#transports)). The API normalizes the span tree into a contract-valid `ingestRunBatch` (`@flakemetry/contracts`) with `otlpToIngestBatch` before enqueueing, so downstream stages stay transport-agnostic. A run may arrive in one export or in many, in any order ([Runs in several exports](#runs-in-several-exports)). Field mapping:
 
 | Batch field | Source |
 |---|---|
@@ -91,6 +91,28 @@ An SDK's batch span processor exports at most 512 spans at a time by default, so
 The grace and the expiry are `FLAKEMETRY_OTLP_GRACE_MS` and `FLAKEMETRY_OTLP_EXPIRY_MS` on the worker, and the held-span limit is `FLAKEMETRY_MAX_STAGED_SPANS` on the API ([configuration](https://github.com/AKogut/flakemetry/blob/main/docs/configuration.md)).
 
 A span without a trace id or a span id cannot be held, and is refused in the partial success. A `test.case` span without the attributes a test needs, or a `test.run` span whose resource lacks the run attributes, still fails the whole request with `400`, before anything is held.
+
+## Transports
+
+The API takes OTLP over HTTP on `POST /v1/traces`, always, and over gRPC when `FLAKEMETRY_OTLP_GRPC_PORT` gives it a port of its own, `4317` by convention ([configuration](https://github.com/AKogut/flakemetry/blob/main/docs/configuration.md#ingestion-api-service)). Over gRPC it serves `opentelemetry.proto.collector.trace.v1.TraceService/Export`, the method the collector's `otlp` exporter (named `otlp_grpc` since collector 0.144, which keeps `otlp` as an alias) and every SDK's `grpc` exporter call, so `OTEL_EXPORTER_OTLP_PROTOCOL=grpc` works as it is.
+
+Both transports go through one path. A gRPC message is decoded by the same protobuf decoder as an `application/x-protobuf` body, and from there the token, the per-project limit, backpressure, the mapping, the [runs in several exports](#runs-in-several-exports), the whole-run shortcut, idempotency and the queue are the same code. The same spans make a byte-identical batch whichever transport and encoding carried them, and the exports of one run can arrive over both.
+
+The token is read from the `authorization` metadata, `Bearer <token>`, as the HTTP routes read the header. A message may be sent with `gzip` compression, and grpc-js also inflates `deflate`. Its size is bounded as an HTTP body is, 8 MB by default, both as received and after inflating. Answers follow the [OTLP/gRPC specification](https://opentelemetry.io/docs/specs/otlp/#otlpgrpc-response):
+
+| gRPC status | When | HTTP equivalent |
+|---|---|---|
+| `OK` | Accepted, with an `ExportTraceServiceResponse` whose `partial_success` counts the spans that could not be kept and says why, as over HTTP. A request that carries no spans is accepted and stores nothing | `200` |
+| `INVALID_ARGUMENT` | A message that does not decode, or spans that do not map | `400` |
+| `UNAUTHENTICATED` | A missing or invalid token | `401` |
+| `PERMISSION_DENIED` | A token without the `ingest` scope | `403` |
+| `RESOURCE_EXHAUSTED` with `RetryInfo` | A rate limit, per project, per address or on failed authentication, retryable after the delay `RetryInfo` gives | `429` |
+| `UNAVAILABLE` with `RetryInfo` | Backpressure from a full queue, or from the limit on spans held for runs not yet assembled. The specification asks for `UNAVAILABLE` to signal backpressure | `503` |
+| `RESOURCE_EXHAUSTED` | A message over the size limit, before or after inflating; without `RetryInfo`, so it is not retried | `413` |
+| `UNIMPLEMENTED` | A compression other than `gzip`, `deflate` or none | `415` |
+| `INTERNAL` | A compressed message that does not inflate, refused by grpc-js before the API reads it; not retried either | `400` |
+
+Every error carries a `google.rpc.Status` in the `grpc-status-details-bin` trailer, the standard place for error details and where the collector reads them, with the `RetryInfo` among its details when the client may retry. The `RetryInfo` is also sent on its own as `google.rpc.retryinfo-bin`, which is where the Python exporter looks for it. The collector waits the longer of its own backoff and that delay before it retries. The JavaScript exporter does not retry a failed gRPC export at all, so a JavaScript SDK behind a busy instance does better over HTTP or through a collector.
 
 ## Encodings
 
@@ -117,4 +139,4 @@ Answers follow the [OTLP/HTTP specification](https://opentelemetry.io/docs/specs
 | `429` | A rate limit, per project, per address or on failed authentication, with `Retry-After` |
 | `503` | Backpressure from a full queue, or from the limit on spans held for runs not yet assembled, with `Retry-After` |
 
-A protobuf request that fails is answered with a `google.rpc.Status` carrying the reason in `message`. A JSON request keeps the JSON bodies it has always had. Size limits, authentication, the rate limits and backpressure apply to both encodings in the same order.
+A protobuf request that fails is answered with a `google.rpc.Status` carrying the reason in `message`. A JSON request keeps the JSON bodies it has always had. Size limits, authentication, the rate limits and backpressure apply to both encodings, and to gRPC, in the same order: the per-address limits, the size of the message, decoding, the token, the per-project limit and backpressure, the mapping.

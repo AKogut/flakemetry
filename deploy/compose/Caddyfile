@@ -14,8 +14,14 @@
 # address, which is what the api's FLAKEMETRY_TRUST_PROXY relies on. Put a CDN in front and
 # both have to trust it: trusted_proxies here, and its ranges in FLAKEMETRY_TRUST_PROXY.
 {$API_DOMAIN} {
-	encode zstd gzip
-	reverse_proxy api:4000
+	@otlp_grpc protocol grpc
+	handle @otlp_grpc {
+		reverse_proxy h2c://api:4317
+	}
+	handle {
+		encode zstd gzip
+		reverse_proxy api:4000
+	}
 }
 
 # Artifacts are presigned and expire in minutes, so the object store is exposed but not

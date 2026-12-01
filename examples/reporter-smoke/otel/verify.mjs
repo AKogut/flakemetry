@@ -17,14 +17,30 @@ const shapeOf = (run) => {
 const GROUPS = [
   {
     baseline: 'oteljson',
-    runners: ['oteljson', 'otelprotobuf', 'otelprotobufgzip', 'otelpython'],
+    runners: [
+      'oteljson',
+      'otelprotobuf',
+      'otelprotobufgzip',
+      'otelpython',
+      'otelgrpc',
+      'otelgrpcgzip',
+      'otelpythongrpc',
+      'otelcollector',
+    ],
     shape: shapeOf(smallRun),
     sentinel: 'sentinel-otel-failure',
     against: 'the same spans sent as JSON',
   },
   {
     baseline: 'otellargeone',
-    runners: ['otellargeone', 'otellargejs', 'otellargepython'],
+    runners: [
+      'otellargeone',
+      'otellargejs',
+      'otellargepython',
+      'otellargegrpc',
+      'otellargepythongrpc',
+      'otellargecollector',
+    ],
     shape: shapeOf(largeRun()),
     sentinel: 'sentinel-otel-large',
     against: 'the same run sent in one export',

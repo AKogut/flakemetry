@@ -54,6 +54,22 @@ balancer, that is the client only with `externalTrafficPolicy: Local` on the con
 Service or with the PROXY protocol, and otherwise a node. [Rate limits and the client address](../docs/configuration.md#rate-limits-and-the-client-address)
 covers what goes wrong either way.
 
+To take OTLP over gRPC as well, for an OpenTelemetry Collector's `otlp` exporter or an SDK set
+to `OTEL_EXPORTER_OTLP_PROTOCOL=grpc`, set `api.otlpGrpc.enabled`. The api then listens on
+`api.otlpGrpc.port`, `4317`, as plaintext HTTP/2, and its Service gets an `otlp-grpc` port
+with `appProtocol: kubernetes.io/h2c`, which a collector inside the cluster can export to as
+`<release>-flakemetry-api.<namespace>:4317` with `tls.insecure: true`. To reach it from outside
+the cluster, also set `ingress.otlpGrpc.enabled`. That adds a second Ingress on
+`ingress.api.host` (or `ingress.otlpGrpc.host`) for the path
+`/opentelemetry.proto.collector.trace.v1.TraceService` only, annotated
+`nginx.ingress.kubernetes.io/backend-protocol: GRPC` so that ingress-nginx speaks gRPC to the
+pod, while the first Ingress keeps HTTP for everything else on the same host. Annotations are
+per Ingress, which is why it is a separate one. ingress-nginx serves gRPC to clients only over
+TLS, so give the host a certificate in `ingress.tls` or `ingress.otlpGrpc.tls`, and the exporter
+connects to `<host>:443`. ingress-nginx passes `X-Forwarded-For` to a gRPC backend as it does to
+an HTTP one, so `api.trustProxy` covers both. Another controller needs its own annotation in
+`ingress.otlpGrpc.annotations` in place of that one.
+
 ### 4. Install
 
 ```bash

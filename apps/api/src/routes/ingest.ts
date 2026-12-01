@@ -3,7 +3,6 @@ import {
   junitIngestSchema,
   junitToIngestBatch,
   OTLP_CONTENT_TYPES,
-  otlpTraceRequestSchema,
   parsedReportSchema,
   parseJunitXml,
   pluginIngestRequestSchema,
@@ -11,9 +10,8 @@ import {
 import { DEFAULT_PLUGIN_TIMEOUT_MS, withDeadline } from '@flakemetry/plugin-host'
 import { errorCodes, type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify'
 
-import { authenticateProject, hasScope } from '../auth'
+import { authenticateProject, bearerToken, hasScope } from '../auth'
 import { decodeOtlpProtobuf, protobufReplyBody } from '../otlp-protobuf'
-import { emptyRefusals, planTraces, refusalMessage, refusedSpans } from '../otlp-traces'
 import { apiMetrics } from '../telemetry'
 import type { RouteDeps } from './deps'
 
@@ -50,7 +48,7 @@ const registerOtlpProtobufParser = (app: FastifyInstance): void => {
 }
 
 export const registerIngestRoutes = (app: FastifyInstance, deps: RouteDeps): void => {
-  const { prisma, queue, staging, maxSpansPerTrace, admit, admitStaging, setRetryAfter } = deps
+  const { prisma, queue, acceptTraces, admit, setRetryAfter } = deps
 
   registerOtlpProtobufParser(app)
 
@@ -295,79 +293,27 @@ export const registerIngestRoutes = (app: FastifyInstance, deps: RouteDeps): voi
   }
 
   app.post('/v1/traces', tracesRouteOptions, async (request, reply) => {
-    const project = await authenticateProject(prisma, request)
-    if (!project) {
-      return reply.code(401).send({ error: 'unauthorized', message: 'missing or invalid token' })
-    }
-    if (!hasScope(project, 'ingest')) {
-      return reply
-        .code(403)
-        .send({ error: 'insufficient_scope', message: 'this endpoint needs the "ingest" scope' })
-    }
-
-    const admission = await admit(project.projectId)
-    if (!admission.ok) {
-      setRetryAfter(reply, admission.retryAfterMs)
-      return reply
-        .code(admission.status)
-        .send({ partialSuccess: { rejectedSpans: '0', errorMessage: admission.reason } })
-    }
-
-    const parsedRequest = otlpTraceRequestSchema.safeParse(request.body)
-    if (!parsedRequest.success) {
-      return reply.code(400).send({
-        partialSuccess: { rejectedSpans: '0', errorMessage: 'malformed OTLP payload' },
-      })
-    }
-
-    const carriesSpans = parsedRequest.data.resourceSpans.some((resourceSpans) =>
-      resourceSpans.scopeSpans.some((scopeSpans) => scopeSpans.spans.length > 0),
-    )
-    if (!carriesSpans) return reply.code(200).send({})
-
-    const plan = planTraces(parsedRequest.data)
-    if (!plan.ok) {
-      return reply.code(400).send({
-        partialSuccess: { rejectedSpans: '0', errorMessage: plan.problem },
-      })
-    }
-
-    if (plan.traces.some((trace) => !trace.input.whole)) {
-      const staged = await admitStaging()
-      if (!staged.ok) {
-        setRetryAfter(reply, staged.retryAfterMs)
+    const outcome = await acceptTraces(bearerToken(request.headers.authorization), request.body)
+    switch (outcome.kind) {
+      case 'unauthenticated':
+        return reply.code(401).send({ error: 'unauthorized', message: 'missing or invalid token' })
+      case 'forbidden':
         return reply
-          .code(staged.status)
-          .send({ partialSuccess: { rejectedSpans: '0', errorMessage: staged.reason } })
-      }
+          .code(403)
+          .send({ error: 'insufficient_scope', message: 'this endpoint needs the "ingest" scope' })
+      case 'refused':
+        setRetryAfter(reply, outcome.retryAfterMs)
+        return reply
+          .code(outcome.status)
+          .send({ partialSuccess: { rejectedSpans: '0', errorMessage: outcome.reason } })
+      case 'invalid':
+        return reply.code(400).send({
+          partialSuccess: { rejectedSpans: '0', errorMessage: outcome.problem },
+        })
+      case 'accepted':
+        return reply
+          .code(200)
+          .send(outcome.partialSuccess ? { partialSuccess: outcome.partialSuccess } : {})
     }
-
-    const refusals = emptyRefusals(plan.unaddressed)
-    for (const trace of plan.traces) {
-      const outcome = await staging.receive({
-        orgId: project.orgId,
-        projectId: project.projectId,
-        ...trace.input,
-      })
-      if (outcome.kind === 'enqueued') {
-        apiMetrics.runsAccepted.add(1)
-        apiMetrics.executionsAccepted.add(trace.executions)
-      } else if (outcome.kind === 'staged') {
-        apiMetrics.spansStaged.add(outcome.staged)
-        refusals.excess += outcome.excess
-      } else {
-        refusals.late[outcome.state] += outcome.late
-      }
-    }
-
-    const refused = refusedSpans(refusals)
-    if (refused === 0) return reply.code(200).send({})
-    apiMetrics.spansRefused.add(refused)
-    return reply.code(200).send({
-      partialSuccess: {
-        rejectedSpans: String(refused),
-        errorMessage: refusalMessage(refusals, maxSpansPerTrace),
-      },
-    })
   })
 }
