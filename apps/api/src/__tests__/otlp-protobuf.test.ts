@@ -21,6 +21,12 @@ import { asJson, asProtobuf, batchOf, runSpans } from './otlp-fixtures'
 
 const OTLP_SPAN_KIND_CLIENT = 3
 const OTLP_STATUS_CODE_ERROR = 2
+const SAMPLED_AND_LOCAL = 0x101
+const LINKED = {
+  traceId: '0af7651916cd43dd8448eb211c80319c',
+  spanId: 'b7ad6b7169203331',
+  traceFlags: 1,
+}
 
 const requestType = protobuf.Root.fromJSON(descriptor as protobuf.INamespace).lookupType(
   'opentelemetry.proto.collector.trace.v1.ExportTraceServiceRequest',
@@ -39,6 +45,7 @@ const spanWith = (
     startTime: start,
     kind: SpanKind.CLIENT,
     attributes,
+    links: [{ context: LINKED, attributes: { reason: 'rerun' } }],
   })
   root.setStatus({ code: SpanStatusCode.ERROR, message: 'boom' })
   tracer
@@ -97,6 +104,16 @@ describe('decoding an OTLP protobuf trace request', () => {
     expect(root.spanId).toMatch(/^[0-9a-f]{16}$/)
     expect('parentSpanId' in root).toBe(false)
     expect(child.parentSpanId).toBe(root.spanId)
+    expect(root.links).toEqual([
+      {
+        traceId: LINKED.traceId,
+        spanId: LINKED.spanId,
+        traceState: '',
+        attributes: [{ key: 'reason', value: { stringValue: 'rerun' } }],
+        droppedAttributesCount: 0,
+        flags: SAMPLED_AND_LOCAL,
+      },
+    ])
   })
 
   it('reads an empty parent id written on the wire as no parent', () => {
