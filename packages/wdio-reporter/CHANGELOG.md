@@ -1,5 +1,11 @@
 # @flakemetry/wdio-reporter
 
+## 0.1.1
+
+### Patch Changes
+
+- 4c1b955: A spec file that `specFileRetries` runs again keeps its worker id, so with `FLAKEMETRY_OUTPUT_FILE` set its batch replaced the file of its first attempt, and the failed attempts that made WebdriverIO retry it were lost. The next batch of a worker now goes to the next free name, `flakemetry-results-0-0-retry1.json`, and no file is overwritten.
+
 ## 0.1.0
 
 ### Minor Changes
