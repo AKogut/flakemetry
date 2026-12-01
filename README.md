@@ -92,7 +92,7 @@ The dashboard is on [localhost:3000](http://localhost:3000) and the ingestion AP
 - **Playwright**: [`@flakemetry/playwright-reporter`](https://akogut.github.io/flakemetry/guide/reporters#playwright)
 - **Vitest**: [`@flakemetry/vitest-reporter`](https://akogut.github.io/flakemetry/guide/reporters#vitest)
 - **Jest**: [`@flakemetry/jest-reporter`](https://akogut.github.io/flakemetry/guide/reporters#jest)
-- **WebdriverIO**: [`@flakemetry/wdio-reporter`](https://akogut.github.io/flakemetry/guide/reporters#webdriverio), for WebdriverIO 9 and 10, browser and Appium
+- **WebdriverIO**: [`@flakemetry/wdio-reporter`](https://akogut.github.io/flakemetry/guide/reporters#webdriverio), for WebdriverIO 9 and 10
 - **pytest**: [`pytest-flakemetry`](https://akogut.github.io/flakemetry/guide/reporters#pytest), installed from this repository until it is on PyPI
 - **Anything else**: Allure, XCUITest and JUnit XML through [`@flakemetry/cli`](https://akogut.github.io/flakemetry/guide/junit)
 
