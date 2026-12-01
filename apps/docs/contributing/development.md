@@ -186,6 +186,11 @@ pull request sees the same table `main` does. The coverage badge is the total li
 the latest `main` run, kept as a Shields endpoint on the `badges` branch. Coverage is reported,
 not gated: there is no threshold, so there is nothing to tune the number towards.
 
+The figure is Vitest's alone. The dashboard's pages and components are tested by the browser
+suite in `apps/web-e2e`, which drives a production build in Chromium and WebKit, so the low
+figure for `@flakemetry/web` describes its unit tests, not how much of the dashboard is tested.
+The summary says so under the table.
+
 To measure the same way on your machine:
 
 ```bash
