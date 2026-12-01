@@ -178,6 +178,34 @@ describe.skipIf(!hasDb)('IngestionQueue', () => {
     expect(processed).toEqual(keys)
   })
 
+  it('renews the lease of a job it still holds, so a job held past its first lease is not handed out again', async () => {
+    const { orgId, projectId } = await seedProject()
+    const queue = new IngestionQueue(prisma, { visibilityTimeoutMs: 300 })
+    await queue.enqueue({ orgId, projectId, idempotencyKey: 'held', payload: payload('held') })
+
+    const [job] = await queue.dequeue(1)
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(await queue.renew(job!)).toBe(true)
+    await new Promise((resolve) => setTimeout(resolve, 200))
+
+    expect(await queue.dequeue(1)).toHaveLength(0)
+    expect(queue.visibilityTimeoutMs).toBe(300)
+  })
+
+  it('refuses to renew a job another worker has taken since', async () => {
+    const { orgId, projectId } = await seedProject()
+    const queue = new IngestionQueue(prisma, { visibilityTimeoutMs: 100 })
+    await queue.enqueue({ orgId, projectId, idempotencyKey: 'lapsed', payload: payload('lapsed') })
+
+    const [mine] = await queue.dequeue(1)
+    await new Promise((resolve) => setTimeout(resolve, 150))
+    const [theirs] = await queue.dequeue(1)
+
+    expect(theirs?.id).toBe(mine?.id)
+    expect(await queue.renew(mine!)).toBe(false)
+    expect(await queue.renew(theirs!)).toBe(true)
+  })
+
   it('completes a job and reflects it in depth', async () => {
     const { orgId, projectId } = await seedProject()
     const queue = new IngestionQueue(prisma)

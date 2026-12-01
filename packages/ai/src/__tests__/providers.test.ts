@@ -1,9 +1,33 @@
+import type Anthropic from '@anthropic-ai/sdk'
 import { describe, expect, it, vi } from 'vitest'
 
 import type { LlmProvider } from '../provider'
-import { createOllamaProvider, createOpenAiCompatibleProvider, resolveProvider } from '../providers'
+import {
+  createClaudeProvider,
+  createOllamaProvider,
+  createOpenAiCompatibleProvider,
+  DEFAULT_TEMPERATURE,
+  OLLAMA_SEED,
+  parseTemperature,
+  resolveOllamaHost,
+  resolveProvider,
+} from '../providers'
+import { analyzeFailure } from '../rca'
 
 const stub = (name: string): LlmProvider => ({ name, model: 'm', complete: vi.fn() })
+
+type FetchCall = [string, { body: string; headers: Record<string, string>; signal: AbortSignal }]
+
+const answering = (status: number, body: unknown) =>
+  vi.fn(async () => ({
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => body,
+    text: async () => (typeof body === 'string' ? body : JSON.stringify(body)),
+  })) as unknown as typeof fetch
+
+const callOf = (fetchImpl: typeof fetch): FetchCall =>
+  (fetchImpl as unknown as ReturnType<typeof vi.fn>).mock.calls[0] as FetchCall
 
 describe('createOllamaProvider', () => {
   it('posts a chat request and maps content and token counts', async () => {
@@ -34,20 +58,172 @@ describe('createOllamaProvider', () => {
       createOllamaProvider({ fetchImpl }).complete({ system: 's', prompt: 'p' }),
     ).rejects.toThrow('500')
   })
+
+  it("asks for greedy, seeded sampling instead of Ollama's default of 0.8", async () => {
+    const fetchImpl = answering(200, { message: { content: '{}' } })
+    await createOllamaProvider({ fetchImpl }).complete({ system: 's', prompt: 'p' })
+
+    expect(JSON.parse(callOf(fetchImpl)[1].body).options).toEqual({
+      num_predict: 1024,
+      temperature: DEFAULT_TEMPERATURE,
+      seed: OLLAMA_SEED,
+    })
+    expect(DEFAULT_TEMPERATURE).toBe(0)
+  })
+
+  it('sends the configured temperature and keeps the seed', async () => {
+    const fetchImpl = answering(200, { message: { content: '{}' } })
+    const provider = createOllamaProvider({ temperature: 0.4, fetchImpl })
+    await provider.complete({ system: 's', prompt: 'p' })
+
+    expect(provider.temperature).toBe(0.4)
+    expect(JSON.parse(callOf(fetchImpl)[1].body).options).toMatchObject({
+      temperature: 0.4,
+      seed: OLLAMA_SEED,
+    })
+  })
+
+  it('gives up when the caller aborts, before its own timeout', async () => {
+    const fetchImpl = vi.fn(
+      (_url: string, init: { signal: AbortSignal }) =>
+        new Promise((_resolve, reject) => {
+          init.signal.addEventListener('abort', () => reject(init.signal.reason))
+        }),
+    ) as unknown as typeof fetch
+    const caller = new AbortController()
+    const pending = createOllamaProvider({ timeoutMs: 60_000, fetchImpl }).complete({
+      system: 's',
+      prompt: 'p',
+      signal: caller.signal,
+    })
+    caller.abort(new Error('the lease is running out'))
+
+    await expect(pending).rejects.toThrow('the lease is running out')
+  })
+
+  it('answers the same failure the same way every time when the model samples as Ollama does', async () => {
+    const answers = [
+      { summary: 'The API answered 201', likelyCause: 'Created', suggestedAction: 'Expect 201' },
+      { summary: 'The server failed', likelyCause: 'A 500', suggestedAction: 'Fix the server' },
+      { summary: 'The test is wrong', likelyCause: 'Bad data', suggestedAction: 'Adjust the test' },
+      { summary: 'A flaky network', likelyCause: 'Timeout', suggestedAction: 'Retry' },
+    ]
+    const ollamaStandIn = vi.fn(async (_url: string, init: { body: string }) => {
+      const options = JSON.parse(init.body).options as { temperature?: number; seed?: number }
+      const temperature = options.temperature ?? 0.8
+      const seed = options.seed ?? -1
+      let state = seed === -1 ? Math.floor(Math.random() * 2 ** 31) : seed
+      const next = (): number => {
+        state = (state * 1_103_515_245 + 12_345) % 2 ** 31
+        return state / 2 ** 31
+      }
+      const pick = temperature === 0 ? 0 : Math.floor(next() * answers.length)
+      return {
+        ok: true,
+        json: async () => ({
+          message: { content: JSON.stringify({ ...answers[pick], confidence: 0.6 }) },
+        }),
+      }
+    }) as unknown as typeof fetch
+
+    const provider = createOllamaProvider({ fetchImpl: ollamaStandIn })
+    const failure = {
+      testTitle: 'room case: minimum accepted price',
+      suite: 'tests/data-driven/rooms.data.test.ts',
+      filePath: 'tests/data-driven/rooms.data.test.ts',
+      error: { type: 'AssertionError', message: 'expected 201 to be 200', stack: null },
+    }
+    const runs = await Promise.all(
+      Array.from({ length: 8 }, () => analyzeFailure(provider, failure)),
+    )
+
+    expect(new Set(runs.map((run) => JSON.stringify(run?.analysis))).size).toBe(1)
+  })
 })
 
-type FetchCall = [string, { body: string; headers: Record<string, string>; signal: AbortSignal }]
+describe('resolveOllamaHost', () => {
+  it.each([
+    [undefined, 'http://127.0.0.1:11434'],
+    ['', 'http://127.0.0.1:11434'],
+    ['127.0.0.1:11434', 'http://127.0.0.1:11434'],
+    ['0.0.0.0', 'http://127.0.0.1:11434'],
+    ['0.0.0.0:11434', 'http://127.0.0.1:11434'],
+    [':11434', 'http://127.0.0.1:11434'],
+    [':8080', 'http://127.0.0.1:8080'],
+    ['ollama', 'http://ollama:11434'],
+    ['ollama:8080', 'http://ollama:8080'],
+    ['ollama:port', 'http://ollama:11434'],
+    [' "127.0.0.1:11434" ', 'http://127.0.0.1:11434'],
+    ["'ollama:11434'", 'http://ollama:11434'],
+    ['::1', 'http://[::1]:11434'],
+    ['[::1]:11500', 'http://[::1]:11500'],
+    ['[::]:11434', 'http://127.0.0.1:11434'],
+    ['http://ollama:11434', 'http://ollama:11434'],
+    ['http://ollama', 'http://ollama:80'],
+    ['https://models.example.com', 'https://models.example.com:443'],
+    ['https://proxy.example.com/ollama', 'https://proxy.example.com:443/ollama'],
+    ['ollama.com', 'https://ollama.com:443'],
+  ])('reads %j as %s', (value, expected) => {
+    expect(resolveOllamaHost(value)).toBe(expected)
+    expect(() => new URL(`${expected}/api/chat`)).not.toThrow()
+  })
 
-const answering = (status: number, body: unknown) =>
-  vi.fn(async () => ({
-    ok: status >= 200 && status < 300,
-    status,
-    json: async () => body,
-    text: async () => (typeof body === 'string' ? body : JSON.stringify(body)),
-  })) as unknown as typeof fetch
+  it("reaches the server OLLAMA_HOST names in Ollama's own format", async () => {
+    const fetchImpl = answering(200, { message: { content: '{}' } })
+    const provider = resolveProvider(
+      { FLAKEMETRY_AI_PROVIDER: 'ollama', OLLAMA_HOST: '127.0.0.1:11434' },
+      { createOllama: (options) => createOllamaProvider({ ...options, fetchImpl }) },
+    )
 
-const callOf = (fetchImpl: typeof fetch): FetchCall =>
-  (fetchImpl as unknown as ReturnType<typeof vi.fn>).mock.calls[0] as FetchCall
+    await provider?.complete({ system: 's', prompt: 'p' })
+    expect(callOf(fetchImpl)[0]).toBe('http://127.0.0.1:11434/api/chat')
+  })
+})
+
+describe('parseTemperature', () => {
+  it.each([
+    ['0', 0],
+    ['0.2', 0.2],
+    [' 1 ', 1],
+    ['2', 2],
+  ])('takes %j', (raw, expected) => {
+    expect(parseTemperature(raw)).toBe(expected)
+  })
+
+  it.each([undefined, '', '  ', '-0.1', '2.5', 'warm', 'NaN', 'Infinity'])(
+    'ignores %j, so the default applies',
+    (raw) => {
+      expect(parseTemperature(raw)).toBeUndefined()
+    },
+  )
+})
+
+describe('createClaudeProvider', () => {
+  it('sends no sampling parameter, since the API version this SDK speaks refuses them', async () => {
+    const create = vi.fn(async () => ({
+      content: [{ type: 'text', text: '{"ok":true}' }],
+      usage: { input_tokens: 7, output_tokens: 3 },
+    }))
+    const client = { messages: { create } } as unknown as Anthropic
+    const caller = new AbortController()
+
+    const result = await createClaudeProvider({ client, timeoutMs: 5_000 }).complete({
+      system: 'sys',
+      prompt: 'why did it fail?',
+      signal: caller.signal,
+    })
+
+    expect(result).toEqual({ text: '{"ok":true}', inputTokens: 7, outputTokens: 3 })
+    const [body, options] = create.mock.calls[0] as unknown as [
+      Record<string, unknown>,
+      { timeout: number; signal: AbortSignal },
+    ]
+    expect(body).not.toHaveProperty('temperature')
+    expect(body).not.toHaveProperty('top_p')
+    expect(body).not.toHaveProperty('top_k')
+    expect(options).toEqual({ timeout: 5_000, signal: caller.signal })
+  })
+})
 
 const COMPLETION = {
   id: 'chatcmpl-1',
@@ -76,6 +252,7 @@ describe('createOpenAiCompatibleProvider', () => {
     expect(JSON.parse(init.body)).toEqual({
       model: 'qwen2.5-7b-instruct',
       max_tokens: 1024,
+      temperature: 0,
       messages: [
         { role: 'system', content: 'sys' },
         { role: 'user', content: 'why did it fail?' },
@@ -95,6 +272,15 @@ describe('createOpenAiCompatibleProvider', () => {
     expect(url).toBe('https://api.openai.com/v1/chat/completions')
     expect(init.headers).not.toHaveProperty('authorization')
     expect(JSON.parse(init.body).max_tokens).toBe(300)
+  })
+
+  it('sends the configured temperature', async () => {
+    const fetchImpl = answering(200, COMPLETION)
+    const provider = createOpenAiCompatibleProvider({ model: 'm', temperature: 1.2, fetchImpl })
+    await provider.complete({ system: 's', prompt: 'p' })
+
+    expect(provider.temperature).toBe(1.2)
+    expect(JSON.parse(callOf(fetchImpl)[1].body).temperature).toBe(1.2)
   })
 
   it('trims any run of trailing slashes in time linear in the endpoint', async () => {
@@ -233,5 +419,38 @@ describe('resolveProvider', () => {
 
   it('returns null for an OpenAI-compatible server without a model, since none can be assumed', () => {
     expect(resolveProvider({ FLAKEMETRY_AI_PROVIDER: 'openai' }, deps)).toBeNull()
+  })
+
+  it('hands a valid FLAKEMETRY_AI_TEMPERATURE to Ollama and to an OpenAI-compatible server', () => {
+    resolveProvider({ FLAKEMETRY_AI_PROVIDER: 'ollama', FLAKEMETRY_AI_TEMPERATURE: '0.3' }, deps)
+    expect(deps.createOllama).toHaveBeenLastCalledWith(
+      expect.objectContaining({ temperature: 0.3 }),
+    )
+
+    resolveProvider(
+      {
+        FLAKEMETRY_AI_PROVIDER: 'openai',
+        FLAKEMETRY_AI_MODEL: 'm',
+        FLAKEMETRY_AI_TEMPERATURE: '0.3',
+      },
+      deps,
+    )
+    expect(deps.createOpenAi).toHaveBeenLastCalledWith(
+      expect.objectContaining({ temperature: 0.3 }),
+    )
+  })
+
+  it('leaves the default temperature in charge when the setting is not a number from 0 to 2', () => {
+    resolveProvider({ FLAKEMETRY_AI_PROVIDER: 'ollama', FLAKEMETRY_AI_TEMPERATURE: 'warm' }, deps)
+    expect(deps.createOllama).toHaveBeenLastCalledWith(
+      expect.objectContaining({ temperature: undefined }),
+    )
+  })
+
+  it('gives Claude no temperature at all', () => {
+    resolveProvider({ ANTHROPIC_API_KEY: 'sk-x', FLAKEMETRY_AI_TEMPERATURE: '0.3' }, deps)
+    expect(deps.createClaude).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ temperature: expect.anything() }),
+    )
   })
 })

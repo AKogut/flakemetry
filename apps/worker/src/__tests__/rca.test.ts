@@ -1,4 +1,4 @@
-import type { LlmProvider } from '@flakemetry/ai'
+import type { LlmProvider, LlmRequest, LlmResult } from '@flakemetry/ai'
 import { KNOWN_ISSUE_MODEL } from '@flakemetry/contracts'
 import { createPrismaClient } from '@flakemetry/db'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -623,5 +623,87 @@ describe.skipIf(!hasDb)('grounding analysis in history', () => {
     )
 
     expect(spy.mock.calls[0]?.[0]?.prompt ?? '').not.toContain('Earlier failures')
+  })
+})
+
+describe.skipIf(!hasDb)("analysing inside the job's lease", () => {
+  beforeEach(async () => {
+    await prisma.rcaReport.deleteMany()
+    await prisma.errorSignature.deleteMany()
+    await prisma.testExecution.deleteMany()
+    await prisma.testIdentity.deleteMany()
+    await prisma.run.deleteMany()
+    await prisma.project.deleteMany()
+    await prisma.org.deleteMany()
+  })
+
+  afterAll(async () => {
+    await prisma.$disconnect()
+  })
+
+  const neverAnswering = () => {
+    const aborted: unknown[] = []
+    const provider: LlmProvider = {
+      name: 'slow',
+      model: 'slow-model',
+      complete: vi.fn(
+        (request: LlmRequest) =>
+          new Promise<LlmResult>((_resolve, reject) => {
+            request.signal?.addEventListener('abort', () => {
+              aborted.push(request.signal?.reason)
+              reject(request.signal?.reason)
+            })
+          }),
+      ),
+    }
+    return { provider, aborted }
+  }
+
+  it('cuts a slow analysis off at the deadline instead of waiting the provider out', async () => {
+    const ctx = await seed()
+    const { provider, aborted } = neverAnswering()
+    const started = Date.now()
+
+    await processFailures(
+      prisma,
+      {
+        orgId: ctx.orgId,
+        projectId: ctx.projectId,
+        now: NOW,
+        provider,
+        aiEnabled: true,
+        dailyTokenBudget: 10_000,
+        deadline: new Date(started + 300),
+      },
+      [failure(ctx.executionId)],
+    )
+
+    expect(provider.complete).toHaveBeenCalledTimes(1)
+    expect(String(aborted[0])).toContain('lease')
+    expect(Date.now() - started).toBeLessThan(5_000)
+    expect(await prisma.errorSignature.count({ where: { projectId: ctx.projectId } })).toBe(1)
+    expect(await prisma.rcaReport.count()).toBe(0)
+  })
+
+  it('starts no analysis once the deadline has passed, and still records the signature', async () => {
+    const ctx = await seed()
+    const { provider } = neverAnswering()
+
+    await processFailures(
+      prisma,
+      {
+        orgId: ctx.orgId,
+        projectId: ctx.projectId,
+        now: NOW,
+        provider,
+        aiEnabled: true,
+        dailyTokenBudget: 10_000,
+        deadline: new Date(Date.now() - 1),
+      },
+      [failure(ctx.executionId)],
+    )
+
+    expect(provider.complete).not.toHaveBeenCalled()
+    expect(await prisma.errorSignature.count({ where: { projectId: ctx.projectId } })).toBe(1)
   })
 })
