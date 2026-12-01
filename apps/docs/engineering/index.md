@@ -196,6 +196,32 @@ tests cover a matrix whose jobs all land and a job delivered twice.
 
 [#409](https://github.com/AKogut/flakemetry/pull/409)
 
+## A dashboard tested only below the browser
+
+The dashboard had unit tests for its helpers and no browser tests, so every page had been checked
+by hand or by a one-off screenshot script. A Playwright suite now drives the production build
+against a real Postgres, signs in the way Auth.js does with database sessions instead of through a
+test-only door, and runs every page through axe, failing on serious or critical violations.
+
+Its first runs found what the unit tests could not see. The demo dataset had aged out of every
+dashboard window, so suite health and cost opened empty right after `pnpm demo`. White on the
+primary blue was 3.2:1, five selects had no accessible name, and a link was told apart by colour
+alone. A new ingest token, on a page that says it is shown only once, came back on every reload for
+two minutes, because it travelled in a cookie the page read on render; it now exists only in the
+answer to the form. And in WebKit the page served by `docker compose up` loaded nothing at all: the
+Content-Security-Policy's `upgrade-insecure-requests` sent every stylesheet, script and form over
+https to a plain http localhost, which Chromium exempts and WebKit does not.
+
+The suite runs on every pull request that touches the dashboard, in Chromium and WebKit, and fails
+any test whose page leaves a request without an answer. That check matters on its own: without it,
+half the WebKit tests passed against the broken policy. It ran 385 of 385 with each test repeated
+five times, and its results reach the public demo, where the product's own browser tests show their
+traces next to its unit tests.
+
+[#514](https://github.com/AKogut/flakemetry/pull/514) ·
+[#520](https://github.com/AKogut/flakemetry/pull/520) ·
+[#524](https://github.com/AKogut/flakemetry/pull/524)
+
 ## The method these share
 
 - **Run what the docs promise, on clean state.** The Vitest defect showed up when the
