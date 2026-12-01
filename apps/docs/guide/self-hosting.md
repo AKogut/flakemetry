@@ -77,6 +77,41 @@ answered with a partial success saying so, which the SDK logs as a warning, and 
 and the [encodings](/concepts/otel-conventions#encodings) section lists what the API answers to
 each request.
 
+### Over gRPC
+
+The quickstart also serves OTLP over gRPC on port `4317`, the port exporters default to, so the
+`grpc` protocol works too:
+
+```bash
+export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://localhost:4317
+export OTEL_EXPORTER_OTLP_TRACES_PROTOCOL=grpc
+export OTEL_EXPORTER_OTLP_TRACES_INSECURE=true
+export OTEL_EXPORTER_OTLP_TRACES_COMPRESSION=gzip
+export OTEL_EXPORTER_OTLP_TRACES_HEADERS="authorization=Bearer%20fmk_..."
+```
+
+The endpoint has no path, `http://` and `INSECURE=true` mean plaintext, which is what the
+quickstart serves on `localhost`, and the header is the same token. Elsewhere the API serves gRPC
+only when `FLAKEMETRY_OTLP_GRPC_PORT` is set, and is reached through TLS:
+[`deploy/compose`](https://github.com/AKogut/flakemetry/tree/main/deploy/compose) routes gRPC on
+the API's own hostname, port 443, and the Helm chart has `api.otlpGrpc` and `ingress.otlpGrpc`.
+
+A collector that already sends traces elsewhere needs one more exporter, its `otlp` exporter
+(`otlp_grpc` in recent releases), with its defaults:
+
+```yaml
+exporters:
+  otlp_grpc/flakemetry:
+    endpoint: api.flakemetry.example.com:443
+    headers:
+      authorization: Bearer ${env:FLAKEMETRY_TOKEN}
+```
+
+The run arrives the same over gRPC as over HTTP, split into as many exports as the batch processor
+or the collector makes. [Transports](/concepts/otel-conventions#transports) lists what the API
+answers over gRPC: the codes the OTLP specification gives, with the delay to retry after when a
+limit or backpressure refuses an export.
+
 Behind an OpenTelemetry Collector, which retries a failed export for up to five minutes, raise
 `FLAKEMETRY_OTLP_GRACE_MS` on the worker to the collector's retry time, so a retried export still
 counts toward its run.

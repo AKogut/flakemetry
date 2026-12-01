@@ -155,6 +155,28 @@ in the Caddyfile and add the CDN's ranges to `FLAKEMETRY_TRUST_PROXY` in `.env`.
 [configuration reference](../../docs/configuration.md#rate-limits-and-the-client-address)
 explains both settings and what goes wrong when they are wrong.
 
+## OpenTelemetry over gRPC
+
+The api also serves OTLP over gRPC on its own port, `4317`, and Caddy routes it on the API
+hostname: a request whose `Content-Type` is `application/grpc` goes to `h2c://api:4317`, and
+everything else to the HTTP port as before. Caddy terminates TLS and speaks HTTP/2 to clients,
+which gRPC needs, and plaintext HTTP/2 to the api. So an OpenTelemetry Collector's `otlp`
+exporter, or an SDK with `OTEL_EXPORTER_OTLP_PROTOCOL=grpc`, needs only the hostname and port
+443:
+
+```yaml
+exporters:
+  otlp_grpc/flakemetry:
+    endpoint: api.flakemetry.example.com:443
+    headers:
+      authorization: Bearer ${env:FLAKEMETRY_TOKEN}
+```
+
+The answers are not compressed, since gRPC compresses messages itself. Caddy sets
+`X-Forwarded-For` on the gRPC request as it does for HTTP, so `FLAKEMETRY_TRUST_PROXY` covers
+both, and the rate limits count each client by its own address. To turn gRPC off, remove
+`FLAKEMETRY_OTLP_GRPC_PORT` from the api's environment.
+
 ## Operations
 
 ```bash
@@ -192,6 +214,7 @@ This stack has been run end to end — not only `docker compose config`:
 | Only Caddy publishes | 80 and 443; Postgres and MinIO are reachable only inside the network |
 | Both apps answer `/health` | `{"service":"api"}` and `{"service":"web"}` on their own hostnames, which is why they are separate hostnames |
 | Artifacts round-trip | presign → `PUT` → presigned `GET` returns the same bytes |
+| OTLP over gRPC through Caddy | with this Caddyfile in `caddy:2-alpine` 2.11.9 and the api image, a collector's `otlp_grpc` exporter over TLS stored a run, and one split into four exports, identical to the same runs sent over HTTP; a client that failed 100 tokens while claiming the collector's address in `x-forwarded-for` was refused, and the collector was not |
 | The object store refuses unsigned requests | `403 AccessDenied` on a plain `GET` |
 
 That run built the images from source. Pulling the published images has not been run end to

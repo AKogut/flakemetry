@@ -10,6 +10,9 @@ const traceResponseType = root.lookupType(
   'opentelemetry.proto.collector.trace.v1.ExportTraceServiceResponse',
 )
 const statusType = root.lookupType('google.rpc.Status')
+const retryInfoType = root.lookupType('google.rpc.RetryInfo')
+
+export const RETRY_INFO_TYPE_URL = 'type.googleapis.com/google.rpc.RetryInfo'
 
 export interface AnyValue<B> {
   stringValue?: string
@@ -212,13 +215,29 @@ export interface ExportPartialSuccess {
   errorMessage?: string
 }
 
-const encodeTraceResponse = (partialSuccess?: ExportPartialSuccess): Uint8Array =>
+export const encodeTraceResponse = (partialSuccess?: ExportPartialSuccess): Uint8Array =>
   traceResponseType
     .encode(traceResponseType.fromObject(partialSuccess ? { partialSuccess } : {}))
     .finish()
 
-const encodeStatus = (code: number, message: string): Uint8Array =>
+export const encodeStatus = (code: number, message: string): Uint8Array =>
   statusType.encode(statusType.fromObject({ code, message })).finish()
+
+export const encodeRetryInfo = (retryDelaySeconds: number): Uint8Array =>
+  retryInfoType.encode({ retryDelay: { seconds: retryDelaySeconds, nanos: 0 } }).finish()
+
+export const encodeStatusWithRetry = (
+  code: number,
+  message: string,
+  retryDelaySeconds: number,
+): Uint8Array =>
+  statusType
+    .encode({
+      code,
+      message,
+      details: [{ type_url: RETRY_INFO_TYPE_URL, value: encodeRetryInfo(retryDelaySeconds) }],
+    })
+    .finish()
 
 const GRPC_CODE_FOR_STATUS: Readonly<Record<number, number>> = {
   400: 3,

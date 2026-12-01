@@ -18,7 +18,8 @@ import Fastify, {
   type FastifyServerOptions,
 } from 'fastify'
 
-import { createRateLimiter } from './rate-limit'
+import { type AddressRefusal, createAcceptTraces } from './otlp-ingest'
+import { createRateLimiter, retryAfterSeconds } from './rate-limit'
 import { registerReadApi } from './rest'
 import { registerArtifactRoutes } from './routes/artifacts'
 import { registerBadgeRoutes } from './routes/badges'
@@ -67,6 +68,9 @@ const PUBLIC_ROUTES: ReadonlySet<string> = new Set([
 
 type AddressCheck = ReturnType<FastifyInstance['createRateLimit']>
 
+const fromAddress = (ip: string): FastifyRequest =>
+  ({ ip, routeOptions: { config: {} } }) as unknown as FastifyRequest
+
 const GZIP_ENCODINGS: ReadonlySet<string> = new Set(['gzip', 'x-gzip'])
 
 const contentEncodingOf = (request: FastifyRequest): string => {
@@ -80,9 +84,10 @@ export const buildApp = (options: AppOptions): FastifyInstance => {
   const queue = options.queue ?? new IngestionQueue(prisma)
   const maxSpansPerTrace = options.maxSpansPerTrace ?? MAX_STAGED_SPANS_PER_TRACE
   const staging = options.staging ?? new OtlpStaging(prisma, { maxSpansPerTrace })
+  const bodyLimitBytes = options.bodyLimitBytes ?? 8 * 1024 * 1024
   const app = Fastify({
     logger: options.logger ?? false,
-    bodyLimit: options.bodyLimitBytes ?? 8 * 1024 * 1024,
+    bodyLimit: bodyLimitBytes,
     trustProxy: options.trustProxy ?? false,
   })
 
@@ -211,7 +216,7 @@ export const buildApp = (options: AppOptions): FastifyInstance => {
   }
 
   const setRetryAfter = (reply: FastifyReply, ms: number): void => {
-    reply.header('retry-after', Math.max(1, Math.ceil(ms / 1_000)))
+    reply.header('retry-after', retryAfterSeconds(ms))
   }
 
   const authenticated = (request: FastifyRequest): boolean => {
@@ -219,32 +224,41 @@ export const buildApp = (options: AppOptions): FastifyInstance => {
     return route !== undefined && !PUBLIC_ROUTES.has(route)
   }
 
+  const refuseAddress = async (address: string): Promise<AddressRefusal | null> => {
+    const subject = fromAddress(address)
+    const failures = await failedAuth(subject, { increment: false })
+    if (!failures.isAllowed && failures.isExceeded) {
+      apiMetrics.rateLimited.add(1, { limit: 'failed_auth' })
+      return {
+        message: 'too many failed authentications from this address',
+        retryAfterMs: failures.ttl,
+      }
+    }
+
+    const requests = await addressCeiling(subject)
+    if (!requests.isAllowed && requests.isExceeded) {
+      apiMetrics.rateLimited.add(1, { limit: 'address' })
+      return { message: 'too many requests from this address', retryAfterMs: requests.ttl }
+    }
+    return null
+  }
+
+  const countFailedAuth = async (address: string): Promise<void> => {
+    await failedAuth(fromAddress(address))
+  }
+
   app.addHook('onRequest', async (request, reply) => {
     if (!authenticated(request)) return
 
-    const failures = await failedAuth(request, { increment: false })
-    if (!failures.isAllowed && failures.isExceeded) {
-      apiMetrics.rateLimited.add(1, { limit: 'failed_auth' })
-      setRetryAfter(reply, failures.ttl)
-      return reply.code(429).send({
-        error: 'rate_limited',
-        message: 'too many failed authentications from this address',
-      })
-    }
-
-    const requests = await addressCeiling(request)
-    if (!requests.isAllowed && requests.isExceeded) {
-      apiMetrics.rateLimited.add(1, { limit: 'address' })
-      setRetryAfter(reply, requests.ttl)
-      return reply
-        .code(429)
-        .send({ error: 'rate_limited', message: 'too many requests from this address' })
-    }
+    const refusal = await refuseAddress(request.ip)
+    if (!refusal) return
+    setRetryAfter(reply, refusal.retryAfterMs)
+    return reply.code(429).send({ error: 'rate_limited', message: refusal.message })
   })
 
   app.addHook('onSend', async (request, reply, payload) => {
     const status = payload instanceof Response ? payload.status : reply.statusCode
-    if (status === 401 && authenticated(request)) await failedAuth(request)
+    if (status === 401 && authenticated(request)) await countFailedAuth(request.ip)
     return payload
   })
 
@@ -256,19 +270,33 @@ export const buildApp = (options: AppOptions): FastifyInstance => {
     return true
   }
 
+  const acceptTraces = createAcceptTraces({
+    prisma,
+    staging,
+    maxSpansPerTrace,
+    admit,
+    admitStaging,
+  })
+
+  app.decorate('otlpIngest', {
+    acceptTraces,
+    refuseAddress,
+    countFailedAuth,
+    trustProxy: options.trustProxy ?? false,
+    maxMessageBytes: Math.min(bodyLimitBytes, maxDecompressedBytes),
+  })
+
   const deps: RouteDeps = {
     prisma,
     queue,
-    staging,
-    maxSpansPerTrace,
     limiter,
     store: options.store,
     plugins: options.plugins,
     pluginTimeoutMs: options.pluginTimeoutMs,
     admit,
-    admitStaging,
     rateLimited,
     setRetryAfter,
+    acceptTraces,
   }
 
   registerHealthRoute(app)

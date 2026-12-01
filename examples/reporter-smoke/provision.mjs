@@ -16,9 +16,16 @@ export const RUNNERS = [
   'otelprotobuf',
   'otelprotobufgzip',
   'otelpython',
+  'otelgrpc',
+  'otelgrpcgzip',
+  'otelpythongrpc',
+  'otelcollector',
   'otellargeone',
   'otellargejs',
   'otellargepython',
+  'otellargegrpc',
+  'otellargepythongrpc',
+  'otellargecollector',
 ]
 
 const prisma = getPrismaClient()

@@ -104,6 +104,11 @@ api:
   service:
     type: ClusterIP
     port: 80
+  otlpGrpc:
+    enabled: false
+    port: 4317
+    service:
+      port: 4317
   resources:
     requests:
       cpu: 250m
@@ -177,4 +182,12 @@ ingress:
     host: ingest.flakemetry.example.com
     path: /
     pathType: Prefix
+  otlpGrpc:
+    enabled: false
+    host: ''
+    path: /opentelemetry.proto.collector.trace.v1.TraceService
+    pathType: Prefix
+    annotations:
+      nginx.ingress.kubernetes.io/backend-protocol: GRPC
+    tls: []
   tls: []

@@ -13,8 +13,9 @@ import { resourceFromAttributes } from '@opentelemetry/resources'
 import { BatchSpanProcessor, TracerProvider } from '@opentelemetry/sdk-trace'
 
 const EXPORTERS = {
-  json: '@opentelemetry/exporter-trace-otlp-http',
-  protobuf: '@opentelemetry/exporter-trace-otlp-proto',
+  json: { module: '@opentelemetry/exporter-trace-otlp-http', transport: 'OTLP/HTTP JSON' },
+  protobuf: { module: '@opentelemetry/exporter-trace-otlp-proto', transport: 'OTLP/HTTP protobuf' },
+  grpc: { module: '@opentelemetry/exporter-trace-otlp-grpc', transport: 'OTLP/gRPC' },
 }
 
 const STATUS = { ok: SpanStatusCode.OK, error: SpanStatusCode.ERROR, unset: SpanStatusCode.UNSET }
@@ -43,13 +44,17 @@ const hrTime = (nanos) => {
 }
 
 const spanIds = run.spans.map((span) => span.spanId)
-const { OTLPTraceExporter } = await import(EXPORTERS[encoding])
+const { OTLPTraceExporter } = await import(EXPORTERS[encoding].module)
 const exporter = new OTLPTraceExporter()
 let exports = 0
+const failures = []
 const exportBatch = exporter.export.bind(exporter)
 exporter.export = (spans, done) => {
   exports += 1
-  exportBatch(spans, done)
+  exportBatch(spans, (result) => {
+    if (result.code !== 0) failures.push(result.error?.message ?? String(result.code))
+    done(result)
+  })
 }
 
 const provider = new TracerProvider({
@@ -89,12 +94,16 @@ for (const definition of [...run.spans].reverse()) {
   open.get(definition.spanId).end(hrTime(definition.end))
 }
 
-await provider.forceFlush()
-await provider.shutdown()
+await provider.forceFlush().catch(() => undefined)
+await provider.shutdown().catch(() => undefined)
 
 process.stdout.write(
-  `sent ${run.spans.length} spans in ${exports} export(s) as OTLP/HTTP ${encoding}, ${values.batch === 'default' ? 'with the default batch processor' : 'in one batch'}\n`,
+  `sent ${run.spans.length} spans in ${exports} export(s) as ${EXPORTERS[encoding].transport}, ${values.batch === 'default' ? 'with the default batch processor' : 'in one batch'}\n`,
 )
+if (failures.length > 0) {
+  process.stderr.write(`${failures.length} export(s) failed: ${failures.join('; ')}\n`)
+  process.exit(1)
+}
 if (values.batch === 'default' && exports < 2) {
   process.stderr.write('the run went out in one export, so it says nothing about assembly\n')
   process.exit(1)

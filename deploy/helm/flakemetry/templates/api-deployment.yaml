@@ -39,9 +39,17 @@ spec:
           ports:
             - name: http
               containerPort: {{ .Values.api.port }}
+            {{- if .Values.api.otlpGrpc.enabled }}
+            - name: otlp-grpc
+              containerPort: {{ .Values.api.otlpGrpc.port }}
+            {{- end }}
           env:
             - name: PORT
               value: {{ .Values.api.port | quote }}
+            {{- if .Values.api.otlpGrpc.enabled }}
+            - name: FLAKEMETRY_OTLP_GRPC_PORT
+              value: {{ .Values.api.otlpGrpc.port | quote }}
+            {{- end }}
             - name: FLAKEMETRY_TRUST_PROXY
               value: {{ .Values.api.trustProxy | toString | quote }}
             {{- if .Values.database.caBundle }}

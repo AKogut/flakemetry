@@ -9,7 +9,7 @@ Flakemetry is a layered, event-driven platform with one governing constraint: **
 │  INGESTION EDGE                                                        │
 │  @flakemetry/playwright-reporter · OTLP endpoint · GitHub Action       │
 └────────────┬───────────────────────────────────────────────────────────┘
-             │  OTLP/HTTP JSON (ADR-0002), idempotency key per run
+             │  OTLP over HTTP or gRPC (ADR-0002), idempotency key per run
              ▼
 ┌──────────────────────────────────────────────────────────────────────┐
 │  INGESTION API  (apps/api)                                             │
@@ -35,7 +35,7 @@ Flakemetry is a layered, event-driven platform with one governing constraint: **
 
 ## Data flow
 
-1. A reporter emits OTel spans per the test semantic conventions and exports OTLP/HTTP with a per-run idempotency key.
+1. A reporter emits OTel spans per the test semantic conventions and exports OTLP/HTTP with a per-run idempotency key. Any other OpenTelemetry exporter can send the same spans over OTLP/HTTP, or over OTLP/gRPC to the API's own gRPC port, which hands them to the same code as `/v1/traces`.
 2. `apps/api` authenticates the project token, validates the payload against `@flakemetry/contracts`, enqueues it and ACKs `202` immediately. An OTLP run that arrives in several exports is held by trace instead, and the worker assembles it into one batch once its `test.run` span has arrived (ADR-0011).
 3. `apps/worker` dequeues with `SKIP LOCKED`, materializes `run` and `test_execution` rows, resolves the stable test identity, incrementally updates the flaky score (ADR-0003) and clusters the failure signature.
 4. New failure signatures trigger asynchronous, budget-gated AI root-cause analysis; known signatures reuse the cached report at zero cost.

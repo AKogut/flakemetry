@@ -58,3 +58,5 @@ export const createRateLimiter = (options: RateLimitOptions): RateLimiter => {
     },
   }
 }
+
+export const retryAfterSeconds = (ms: number): number => Math.max(1, Math.ceil(ms / 1_000))

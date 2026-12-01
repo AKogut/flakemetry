@@ -80,6 +80,11 @@ export const OTLP_CONTENT_TYPES = {
   protobuf: 'application/x-protobuf',
 } as const
 
+export const OTLP_GRPC = {
+  traceExportMethod: '/opentelemetry.proto.collector.trace.v1.TraceService/Export',
+  conventionalPort: 4317,
+} as const
+
 export type ResourceAttributeKey = (typeof RESOURCE_ATTR)[keyof typeof RESOURCE_ATTR]
 export type SpanAttributeKey = (typeof SPAN_ATTR)[keyof typeof SPAN_ATTR]
 

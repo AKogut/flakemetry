@@ -32,6 +32,7 @@
     "@flakemetry/eslint-config": "workspace:*",
     "@flakemetry/sdk": "workspace:*",
     "@flakemetry/tsconfig": "workspace:*",
+    "@opentelemetry/exporter-trace-otlp-grpc": "^0.301.2",
     "@opentelemetry/exporter-trace-otlp-http": "^0.301.2",
     "@opentelemetry/exporter-trace-otlp-proto": "^0.301.2",
     "@opentelemetry/otlp-exporter-base": "^0.301.2",
@@ -42,12 +43,14 @@
     "vitest": "^5.1.1"
   },
   "dependencies": {
+    "@fastify/proxy-addr": "^5.1.2",
     "@fastify/rate-limit": "^11.3.0",
     "@flakemetry/contracts": "workspace:*",
     "@flakemetry/db": "workspace:*",
     "@flakemetry/plugin-host": "workspace:*",
     "@flakemetry/queries": "workspace:*",
     "@flakemetry/storage": "workspace:*",
+    "@grpc/grpc-js": "^1.14.7",
     "@opentelemetry/api": "~1.10.0",
     "@opentelemetry/exporter-metrics-otlp-http": "^0.301.2",
     "@opentelemetry/resources": "^3.1.1",

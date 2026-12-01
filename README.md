@@ -65,7 +65,7 @@ config:
     wrappingWidth: 480
 ---
 flowchart TD
-  R["Reporter · OTLP · GitHub Action"] -- "OTLP-HTTP (JSON), idempotency key" --> API["Ingestion API (Fastify)<br/>validate + enqueue"]
+  R["Reporter · OTLP · GitHub Action"] -- "OTLP over HTTP or gRPC, idempotency key" --> API["Ingestion API (Fastify)<br/>validate + enqueue"]
   API -. "202, never blocks CI" .-> R
   API -- "durable queue (Postgres SKIP LOCKED)" --> W["Workers<br/>normalize → test identity → flaky scoring<br/>→ signature clustering → AI RCA"]
   W --> PG[("PostgreSQL<br/>relational + JSONB")] & OS[("Object store<br/>S3 / MinIO")]

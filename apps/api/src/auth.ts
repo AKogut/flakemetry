@@ -16,19 +16,17 @@ export interface AuthenticatedProject {
 export const hasScope = (project: AuthenticatedProject, scope: TokenScope): boolean =>
   (project.scopes.length > 0 ? project.scopes : ['ingest']).includes(scope)
 
-const extractBearer = (request: FastifyRequest): string | null => {
-  const header = request.headers.authorization
+export const bearerToken = (header: string | undefined): string | null => {
   if (!header) return null
   const [scheme, value] = header.split(' ')
   if (scheme?.toLowerCase() !== 'bearer' || !value) return null
   return value.trim()
 }
 
-export const authenticateProject = async (
+export const authenticateToken = async (
   prisma: PrismaClient,
-  request: FastifyRequest,
+  token: string | null,
 ): Promise<AuthenticatedProject | null> => {
-  const token = extractBearer(request)
   if (!token) return null
 
   const record = await prisma.ingestToken.findFirst({
@@ -48,3 +46,9 @@ export const authenticateProject = async (
     scopes: record.scopes,
   }
 }
+
+export const authenticateProject = (
+  prisma: PrismaClient,
+  request: FastifyRequest,
+): Promise<AuthenticatedProject | null> =>
+  authenticateToken(prisma, bearerToken(request.headers.authorization))

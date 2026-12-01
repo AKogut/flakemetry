@@ -143,6 +143,7 @@ services:
     environment:
       <<: [*database_url, *s3, *plugins, *self_telemetry]
       PORT: 4000
+      FLAKEMETRY_OTLP_GRPC_PORT: 4317
       # Every request reaches the api through Caddy, which replaces X-Forwarded-For with the
       # address it sees. Trusting the private ranges trusts Caddy on whatever subnet Docker
       # gives this network; without it every client shares Caddy's address and one bad
