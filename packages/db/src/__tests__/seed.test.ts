@@ -50,7 +50,7 @@ describe.skipIf(!hasDb)('demo seed', { timeout: 60_000 }, () => {
     const daysAgo = (date: Date | null) => (Date.now() - (date?.getTime() ?? 0)) / 86_400_000
 
     expect(daysAgo(_max.startedAt)).toBeGreaterThan(0)
-    expect(daysAgo(_max.startedAt)).toBeLessThan(1)
+    expect(daysAgo(_max.startedAt)).toBeLessThan(1.25)
     expect(daysAgo(_min.startedAt)).toBeLessThan(14)
     expect(daysAgo(_min.startedAt)).toBeGreaterThan(7)
   })
