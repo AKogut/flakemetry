@@ -257,7 +257,7 @@ const SCOPE_NOTE: Record<RestAuth, string | null> = {
   'ingest-token': 'Needs a token carrying the "ingest" scope.',
   'read-token': 'Needs a token carrying the "read" scope.',
   'quarantine-token': 'Needs a token carrying the "quarantine" scope.',
-  'any-token': 'Needs a project token carrying either the "ingest" or the "read" scope.',
+  'any-token': 'Needs any project token, whatever its scopes.',
 }
 
 const LEADING_STATUS = /^`(\d{3})`/
@@ -324,7 +324,9 @@ export const openApiDocument = (version: string): Record<string, unknown> => {
     }
     if (endpoint.auth !== 'none') {
       responses[401] = { description: 'Missing or invalid token' }
-      responses[403] = { description: 'The token does not carry the required scope' }
+      if (endpoint.auth !== 'any-token') {
+        responses[403] = { description: 'The token does not carry the required scope' }
+      }
       responses[429] = { description: 'Rate limited' }
     }
     if (alsoAccepts.length > 0) {

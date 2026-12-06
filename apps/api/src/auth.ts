@@ -13,8 +13,11 @@ export interface AuthenticatedProject {
  * A token that predates scopes, or one written by an older client, is treated as ingest-only.
  * Defaulting the other way would silently widen every CI credential already in circulation.
  */
+export const effectiveScopes = (project: AuthenticatedProject): string[] =>
+  project.scopes.length > 0 ? project.scopes : ['ingest']
+
 export const hasScope = (project: AuthenticatedProject, scope: TokenScope): boolean =>
-  (project.scopes.length > 0 ? project.scopes : ['ingest']).includes(scope)
+  effectiveScopes(project).includes(scope)
 
 export const bearerToken = (header: string | undefined): string | null => {
   if (!header) return null

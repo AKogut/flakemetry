@@ -95,7 +95,9 @@ allowed to do.
 ✓ endpoint: https://flakemetry.internal
 ✓ reachable: answered 200
 ✓ token: present (fmk_…037e)
-! read scope: valid token without the read scope — uploads will work, queries will not
+✓ ingest scope: uploads are allowed
+! read scope: not granted — queries will be refused
+✓ quarantine scope: not granted — only flakemetry quarantine needs it
 ```
 
 The token is always redacted: this is the command people paste into a chat when something is
@@ -106,10 +108,16 @@ server, and says where each setting lives instead. See
 [Keys with no effect](/reference/configuration#keys-with-no-effect). With `--json` the check
 lists them under `keys`, each with its `key`, `value` and `instead`.
 
-A missing **read** scope and keys that take no effect are warnings, not failures, and `doctor`
+`doctor` asks the server which scopes the token carries and prints one line for each. A missing
+**ingest** or **read** scope and keys that take no effect are warnings, not failures, and `doctor`
 still exits `0` — an upload-only token is a perfectly good CI setup, and failing would break the
-pipeline that has one. A config file that does not parse or validate, a missing endpoint, an
-unreachable server or a rejected token exit `1`.
+pipeline that has one. A missing **quarantine** scope is not a warning, because only
+`flakemetry quarantine` needs it. A config file that does not parse or validate, a missing
+endpoint, an unreachable server or a rejected token exit `1`.
+
+A server older than `GET /v1/token` cannot list the scopes. `doctor` then tries one query and
+prints a single `read scope` line, which says whether queries are allowed and nothing about
+uploads.
 
 A config file that does not parse or validate is a failed `config` check that names each problem.
 The other checks still run, taking the endpoint from `FLAKEMETRY_ENDPOINT` because the file's
@@ -121,7 +129,9 @@ cannot be read:
 ✓ endpoint: https://flakemetry.internal
 ✓ reachable: answered 200
 ✓ token: present (fmk_…037e)
-! read scope: valid token without the read scope — uploads will work, queries will not
+✓ ingest scope: uploads are allowed
+! read scope: not granted — queries will be refused
+✓ quarantine scope: not granted — only flakemetry quarantine needs it
 ```
 
 ## `flakemetry upload [file]`

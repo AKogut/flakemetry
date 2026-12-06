@@ -149,6 +149,15 @@ describe('the machine-readable description covers the whole surface', () => {
     expect(ingest?.security).not.toEqual([])
   })
 
+  it('lists no 403 for an endpoint any token may call', () => {
+    const token = document.paths['/v1/token']?.get as {
+      security?: unknown[]
+      responses: Record<string, unknown>
+    }
+
+    expect(Object.keys(token.responses)).toEqual(['200', '401', '429'])
+  })
+
   it('declares every path parameter it names', () => {
     const undeclared: string[] = []
     for (const [path, operations] of Object.entries(document.paths)) {

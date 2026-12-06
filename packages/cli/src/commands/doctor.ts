@@ -1,4 +1,4 @@
-import type { ConfigKeyWithoutEffect } from '@flakemetry/contracts'
+import { type ConfigKeyWithoutEffect, TOKEN_SCOPES } from '@flakemetry/contracts'
 
 import { describeKeysWithoutEffect, redactToken } from '../config-loader'
 import type { CommandModule } from '../registry'
@@ -29,6 +29,50 @@ const configCheck = (params: DoctorParams): Check => {
     name: 'config',
     status: 'warn',
     detail: 'no flakemetry.yml — endpoint and token must come from the environment',
+  }
+}
+
+interface ScopeWording {
+  granted: string
+  missing: string
+  whenMissing: CheckStatus
+}
+
+const SCOPE_WORDING: Record<(typeof TOKEN_SCOPES)[number], ScopeWording> = {
+  ingest: {
+    granted: 'uploads are allowed',
+    missing: 'not granted — uploads will be refused',
+    whenMissing: 'warn',
+  },
+  read: {
+    granted: 'queries are allowed',
+    missing: 'not granted — queries will be refused',
+    whenMissing: 'warn',
+  },
+  quarantine: {
+    granted: 'quarantine is allowed',
+    missing: 'not granted — only flakemetry quarantine needs it',
+    whenMissing: 'ok',
+  },
+}
+
+const tokenScopes = async (
+  fetchImpl: typeof fetch,
+  endpoint: string,
+  token: string,
+): Promise<string[] | 'rejected' | null> => {
+  try {
+    const response = await fetchImpl(new URL('/v1/token', endpoint).toString(), {
+      headers: { authorization: `Bearer ${token}` },
+    })
+    if (response.status === 401) return 'rejected'
+    if (!response.ok) return null
+    const body = (await response.json().catch(() => null)) as { scopes?: unknown } | null
+    const scopes = body?.scopes
+    if (!Array.isArray(scopes)) return null
+    return scopes.filter((scope): scope is string => typeof scope === 'string')
+  } catch {
+    return null
   }
 }
 
@@ -71,6 +115,24 @@ export const runDoctor = async (params: DoctorParams): Promise<Check[]> => {
   }
   checks.push({ name: 'token', status: 'ok', detail: `present (${redactToken(params.token)})` })
 
+  const scopes = await tokenScopes(fetchImpl, params.endpoint, params.token)
+  if (scopes === 'rejected') {
+    checks.push({ name: 'token scopes', status: 'fail', detail: 'the token was rejected' })
+    return checks
+  }
+  if (scopes) {
+    for (const scope of TOKEN_SCOPES) {
+      const wording = SCOPE_WORDING[scope]
+      const granted = scopes.includes(scope)
+      checks.push({
+        name: `${scope} scope`,
+        status: granted ? 'ok' : wording.whenMissing,
+        detail: granted ? wording.granted : wording.missing,
+      })
+    }
+    return checks
+  }
+
   try {
     const probe = await fetchImpl(new URL('/v1/flaky?limit=1', params.endpoint).toString(), {
       headers: { authorization: `Bearer ${params.token}` },
@@ -83,7 +145,8 @@ export const runDoctor = async (params: DoctorParams): Promise<Check[]> => {
       checks.push({
         name: 'read scope',
         status: 'warn',
-        detail: 'valid token without the read scope — uploads will work, queries will not',
+        detail:
+          'valid token without the read scope — queries will be refused; this server cannot say whether uploads are allowed',
       })
     } else if (probe.ok) {
       checks.push({ name: 'read scope', status: 'ok', detail: 'queries are allowed' })
