@@ -16,6 +16,14 @@ const JUNIT = `<testsuites>
   </testsuite>
 </testsuites>`
 
+const SUREFIRE_FLAKY = `<testsuite name="com.acme.CheckoutTest" tests="1" failures="0" flakes="1" time="0.9">
+  <testcase name="paysWithCard" classname="com.acme.CheckoutTest" time="0.4">
+    <flakyFailure message="expected 200 but was 503" type="java.lang.AssertionError">
+      <stackTrace>java.lang.AssertionError: expected 200 but was 503</stackTrace>
+    </flakyFailure>
+  </testcase>
+</testsuite>`
+
 const body = (overrides: Record<string, unknown> = {}) => ({
   idempotencyKey: 'junit-run-0001',
   resource: {
@@ -79,6 +87,24 @@ describe.skipIf(!hasDb)('POST /v1/ingest/junit', () => {
     expect(payload.executions).toHaveLength(2)
     expect(payload.executions.map((execution) => execution.status).sort()).toEqual(['fail', 'pass'])
     expect(payload.executions.every((execution) => execution.attempt === 1)).toBe(true)
+  })
+
+  it('enqueues the failed attempt and the flaky pass of a retried test, linked', async () => {
+    const { raw, projectId } = await seedToken()
+    const response = await post(raw, body({ xml: SUREFIRE_FLAKY }))
+
+    expect(response.statusCode).toBe(202)
+    expect(response.json()).toMatchObject({ acceptedExecutions: 2 })
+
+    const job = await prisma.ingestionJob.findFirstOrThrow({ where: { projectId } })
+    const payload = job.payload as {
+      run: { status: string }
+      executions: { status: string; attempt: number; retryOfIndex?: number }[]
+    }
+    expect(payload.run.status).toBe('passed')
+    expect(payload.executions).toHaveLength(2)
+    expect(payload.executions[0]).toMatchObject({ status: 'fail', attempt: 1 })
+    expect(payload.executions[1]).toMatchObject({ status: 'flaky', attempt: 2, retryOfIndex: 0 })
   })
 
   it('deduplicates a replayed upload rather than double-counting the run', async () => {

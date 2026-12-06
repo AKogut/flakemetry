@@ -11,6 +11,16 @@ const JUNIT = `<testsuites>
   </testsuite>
 </testsuites>`
 
+const GOTESTSUM_RERUN = `<testsuites>
+  <testsuite name="example.com/shop/cart" tests="3" failures="1" time="0.06">
+    <testcase classname="example.com/shop/cart" name="TestA" time="0.02">
+      <failure message="Failed" type="">cart_test.go:14: got 0 items, want 1</failure>
+    </testcase>
+    <testcase classname="example.com/shop/cart" name="TestB" time="0.01" />
+    <testcase classname="example.com/shop/cart" name="TestA" time="0.03" />
+  </testsuite>
+</testsuites>`
+
 const okFetch = () =>
   vi.fn(async () => ({
     ok: true,
@@ -58,6 +68,35 @@ describe('runJunitUpload', () => {
     expect(body.executions).toHaveLength(2)
     expect(body.run.status).toBe('failed')
     expect(body.executions[1]?.status).toBe('fail')
+  })
+
+  it('uploads a rerun that passed as a flaky second attempt of a passed run', async () => {
+    const fetchImpl = okFetch()
+    const outcome = await runJunitUpload({
+      file: 'junit.xml',
+      endpoint: 'https://api.test',
+      token: 'fmk_x',
+      env: { FLAKEMETRY_PROJECT: 'acme/web', FLAKEMETRY_COMMIT_SHA: 'deadbeef' },
+      fetchImpl,
+      ...withFile(GOTESTSUM_RERUN),
+    })
+
+    expect(outcome.status).toBe('uploaded')
+    const call = (fetchImpl as unknown as { mock: { calls: [string, { body: string }][] } }).mock
+      .calls[0]
+    const body = JSON.parse(call![1].body) as {
+      run: { status: string }
+      executions: { title: string; status: string; attempt: number; retryOfIndex?: number }[]
+    }
+    expect(body.run.status).toBe('passed')
+    expect(body.executions).toHaveLength(3)
+    expect(body.executions[0]).toMatchObject({ title: 'TestA', status: 'fail', attempt: 1 })
+    expect(body.executions[2]).toMatchObject({
+      title: 'TestA',
+      status: 'flaky',
+      attempt: 2,
+      retryOfIndex: 0,
+    })
   })
 
   it('fails when the file is missing', async () => {
