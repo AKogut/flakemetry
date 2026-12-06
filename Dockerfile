@@ -1,6 +1,6 @@
 FROM node:26-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS base
 RUN apk add --no-cache openssl
-RUN corepack enable
+RUN npm install --global corepack@0.36.0 && corepack enable
 ENV COREPACK_HOME=/usr/local/share/corepack
 WORKDIR /app
 
