@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 
 import { REST_ENDPOINTS } from '@flakemetry/contracts'
-import { createPrismaClient, generateToken, hashToken } from '@flakemetry/db'
+import { createPrismaClient, generateToken, hashToken, type Prisma } from '@flakemetry/db'
 import type { FastifyInstance } from 'fastify'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 
@@ -166,6 +166,63 @@ describe.skipIf(!hasDb)('read API', () => {
 
     // They arrive as strings; the shared contract expects a number and a boolean.
     expect(response.statusCode).toBe(200)
+  })
+
+  it('filters the flaky board to quarantined tests before the limit', async () => {
+    const { raw, orgId, projectId } = await seed(['read'])
+    const add = async (fingerprint: string, score: number, quarantined: boolean) => {
+      const identity = await prisma.testIdentity.create({
+        data: {
+          orgId,
+          projectId,
+          fingerprint,
+          filePath: 'e2e/x.spec.ts',
+          suite: 'x',
+          title: fingerprint,
+          quarantined,
+        },
+      })
+      await prisma.flakyScore.create({
+        data: {
+          testIdentityId: identity.id,
+          orgId,
+          projectId,
+          score,
+          flipRate: 0,
+          passOnRerunRate: 0,
+          sameShaVariance: 0,
+          entropy: 0,
+          failIsolation: 0,
+          modelVersion: 'test',
+          reasonCodes: [] as Prisma.InputJsonValue,
+        },
+      })
+      return identity.id
+    }
+    await add('fp-loud', 0.9, false)
+    const held = await add('fp-held', 0.4, true)
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/v1/flaky?quarantinedOnly=true&limit=1',
+      headers: bearer(raw),
+    })
+
+    expect(response.statusCode).toBe(200)
+    expect(response.json().items).toHaveLength(1)
+    expect(response.json().items[0].testIdentityId).toBe(held)
+  })
+
+  it('rejects a quarantinedOnly that is not true or false', async () => {
+    const { raw } = await seed(['read'])
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/v1/flaky?quarantinedOnly=maybe',
+      headers: bearer(raw),
+    })
+
+    expect(response.statusCode).toBe(400)
   })
 
   it('404s a run that does not exist rather than 500', async () => {

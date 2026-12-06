@@ -142,6 +142,10 @@ export const READ_ROUTES: ReadRoute[] = [
       { name: 'limit', description: 'Page size, 1-100 (default 20)' },
       { name: 'minScore', description: 'Only tests at or above this score' },
       { name: 'includeQuarantined', description: 'true or false (default true)' },
+      {
+        name: 'quarantinedOnly',
+        description: 'true or false (default false); only quarantined tests',
+      },
       { name: 'owner', description: 'Restrict to a CODEOWNERS owner' },
     ],
     handler: async ({ project, request, prisma }) =>
