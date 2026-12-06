@@ -56,23 +56,36 @@ const SCOPE_WORDING: Record<(typeof TOKEN_SCOPES)[number], ScopeWording> = {
   },
 }
 
+const REQUEST_TIMEOUT_MS = 10_000
+
+type TokenScopes = string[] | 'rejected' | 'absent' | { unread: string }
+
+const scopesIn = (text: string): unknown => {
+  try {
+    return (JSON.parse(text) as { scopes?: unknown } | null)?.scopes
+  } catch {
+    return undefined
+  }
+}
+
 const tokenScopes = async (
   fetchImpl: typeof fetch,
   endpoint: string,
   token: string,
-): Promise<string[] | 'rejected' | null> => {
+): Promise<TokenScopes> => {
   try {
     const response = await fetchImpl(new URL('/v1/token', endpoint).toString(), {
       headers: { authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     })
     if (response.status === 401) return 'rejected'
-    if (!response.ok) return null
-    const body = (await response.json().catch(() => null)) as { scopes?: unknown } | null
-    const scopes = body?.scopes
-    if (!Array.isArray(scopes)) return null
+    if (response.status === 404) return 'absent'
+    if (!response.ok) return { unread: `the server answered ${response.status}` }
+    const scopes = scopesIn(await response.text())
+    if (!Array.isArray(scopes)) return { unread: 'the answer does not list the scopes' }
     return scopes.filter((scope): scope is string => typeof scope === 'string')
-  } catch {
-    return null
+  } catch (error) {
+    return { unread: error instanceof Error ? error.message : String(error) }
   }
 }
 
@@ -94,7 +107,9 @@ export const runDoctor = async (params: DoctorParams): Promise<Check[]> => {
   checks.push({ name: 'endpoint', status: 'ok', detail: params.endpoint })
 
   try {
-    const health = await fetchImpl(new URL('/health', params.endpoint).toString())
+    const health = await fetchImpl(new URL('/health', params.endpoint).toString(), {
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    })
     checks.push(
       health.ok
         ? { name: 'reachable', status: 'ok', detail: `answered ${health.status}` }
@@ -120,7 +135,7 @@ export const runDoctor = async (params: DoctorParams): Promise<Check[]> => {
     checks.push({ name: 'token scopes', status: 'fail', detail: 'the token was rejected' })
     return checks
   }
-  if (scopes) {
+  if (Array.isArray(scopes)) {
     for (const scope of TOKEN_SCOPES) {
       const wording = SCOPE_WORDING[scope]
       const granted = scopes.includes(scope)
@@ -132,10 +147,19 @@ export const runDoctor = async (params: DoctorParams): Promise<Check[]> => {
     }
     return checks
   }
+  if (scopes !== 'absent') {
+    checks.push({
+      name: 'token scopes',
+      status: 'warn',
+      detail: `could not be read: ${scopes.unread}`,
+    })
+    return checks
+  }
 
   try {
     const probe = await fetchImpl(new URL('/v1/flaky?limit=1', params.endpoint).toString(), {
       headers: { authorization: `Bearer ${params.token}` },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     })
     if (probe.status === 401) {
       checks.push({ name: 'read scope', status: 'fail', detail: 'the token was rejected' })
