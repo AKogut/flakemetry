@@ -63,3 +63,7 @@ clear trail.
 `flakemetry upload flakemetry-results.json` from
 [`@flakemetry/cli`](/guide/cli) does the same over any CI provider, reading
 `FLAKEMETRY_ENDPOINT` and `FLAKEMETRY_TOKEN` from the environment.
+
+[`flakemetry gate --base main`](/guide/cli#flakemetry-gate) asks for the same verdict as the gate
+action and exits `1` when it blocks. It prints the verdict; the sticky comment, the commit status
+and the annotations stay with the action.

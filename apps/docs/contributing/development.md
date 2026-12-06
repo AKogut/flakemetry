@@ -51,7 +51,7 @@ else ships inside the Docker images.
 | `packages/vitest-reporter` | `@flakemetry/vitest-reporter` | yes |
 | `packages/jest-reporter` | `@flakemetry/jest-reporter` | yes |
 | `packages/wdio-reporter` | `@flakemetry/wdio-reporter` | yes |
-| `packages/cli` | `flakemetry` command: upload, run, junit, import, flaky, quarantine, doctor | yes |
+| `packages/cli` | `flakemetry` command: upload, run, junit, import, flaky, quarantine, gate, doctor | yes |
 | `packages/pytest-flakemetry` | pytest plugin (Python, released separately to PyPI) | no |
 | `packages/db` | Prisma schema, migrations, seed, client | no |
 | `packages/queries` | Tenant-scoped reads and writes shared by the API and the dashboard | no |

@@ -82,6 +82,58 @@ manually released test that it does gets quarantined again.
 the next run: the cooldown that decides when a quarantined test is safe to release needs run
 history, and guessing here would be a second copy of that rule, free to drift from the first.
 
+## `flakemetry gate`
+
+Asks for the gate verdict of a commit and fails the build on a new failure, from any CI. It is
+the same verdict the [GitHub Action](/guide/github-action#the-quality-gate) reads: the run for
+the commit is compared with the base branch, and a test that already flakes there, or is
+quarantined, does not block. Needs a token with the **`ingest`** or the **`read`** scope, so the
+token that uploads is enough.
+
+```bash
+flakemetry gate --base main
+flakemetry gate --commit "$CI_COMMIT_SHA" --base main --strictness any
+flakemetry gate --base main --markdown > gate.md
+flakemetry gate --base main --json | jq '.newFailures'
+```
+
+```
+flakemetry: gate blocked against main — 1 new failure(s), 1 known flake(s)
+  new failure   n/a  logs in  e2e/login.spec.ts
+  known flake  0.62  adds to cart  e2e/cart.spec.ts
+```
+
+Each test is a new failure, a known flake or quarantined, with its flaky score and its file.
+
+- `--commit` is the commit the run was uploaded under. Without it the command reads
+  `FLAKEMETRY_COMMIT_SHA`, then the variable of the CI provider it detects (GitHub Actions, GitLab
+  CI, CircleCI, Jenkins), which is where the upload took the commit from.
+- `--base` is the branch to compare against, or `FLAKEMETRY_BASE_BRANCH`. It is never guessed.
+- `--strictness` is `new` by default, which blocks on new failures only. `any` blocks on known
+  flakes too, and `off` only reports. Any other value is refused before a request is made.
+- `--retries` is how many times to ask while the run is still being processed, 3 seconds apart,
+  10 by default.
+- `--markdown` prints the comment the server rendered and `--json` prints the gate object, both
+  unchanged. Posting the comment to a merge request is left to the pipeline.
+
+The exit code is the verdict: `1` when the gate blocks, `0` when it passes. When there is no
+verdict, because the endpoint or the token is not set, no commit or base branch is named, the run
+is not processed after the retries, the token is refused or the server fails, the command prints
+one line on stderr and exits `0`, so a problem with Flakemetry does not fail the build. Pass
+`--fail-on-error` to exit `1` instead.
+
+In GitLab CI, with `FLAKEMETRY_ENDPOINT` and `FLAKEMETRY_TOKEN` set as CI/CD variables:
+
+```yaml
+e2e:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  script:
+    # The gate decides the job: a known flake no longer fails it, a new failure does.
+    - npx flakemetry run -- npx playwright test || true
+    - npx flakemetry gate --base "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
+```
+
 ## `flakemetry doctor`
 
 Checks the configuration file, the endpoint, whether it answers, and what the token is
@@ -281,7 +333,7 @@ flakemetry: invalid flakemetry configuration:
   - flaky.threshold: Too big: expected number to be <=1
 ```
 
-That is what `config` does, and what `upload`, `junit`, `allure`, `xcresult`, `import`, `flaky`
-and `quarantine` do when they need the endpoint from the file. With `--endpoint` or
+That is what `config` does, and what `upload`, `junit`, `allure`, `xcresult`, `import`, `flaky`,
+`quarantine` and `gate` do when they need the endpoint from the file. With `--endpoint` or
 `FLAKEMETRY_ENDPOINT` set they do not read it. `doctor` reports the problem as a failed `config`
 check, and `run` names it and runs the command anyway.
