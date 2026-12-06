@@ -84,6 +84,10 @@ const measured = suites.filter((suite) => suite.totals)
 const missing = suites.filter((suite) => !suite.totals)
 const withoutSuite = workspace.filter((pkg) => !suites.some((suite) => suite.name === pkg.name))
 const total = addUp(measured.map((suite) => suite.totals))
+const browserSuite = workspace.find((pkg) => pkg.name === '@flakemetry/web-e2e')
+const browserNote = browserSuite
+  ? `\`@flakemetry/web\` counts what its Vitest suite reaches. Its pages and components are driven in Chromium and WebKit by the browser suite in \`${browserSuite.directory}\`, which runs in the dashboard workflow and is not part of this figure.`
+  : null
 
 const markdown = [
   '## Coverage',
@@ -99,6 +103,7 @@ const markdown = [
   '',
   `Not in the figure, because they have no Vitest suite: ${withoutSuite.map((pkg) => `\`${pkg.name}\``).join(', ')}.`,
   '',
+  ...(browserNote ? [browserNote, ''] : []),
 ].join('\n')
 
 process.stdout.write(markdown)

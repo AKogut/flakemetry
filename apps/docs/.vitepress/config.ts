@@ -55,6 +55,7 @@ export default defineConfigWithTheme<ThemeConfig>({
       { text: 'Guide', link: '/guide/introduction' },
       { text: 'Concepts', link: '/concepts/test-identity' },
       { text: 'Reference', link: '/reference/configuration' },
+      { text: 'Compare', link: '/guide/compare' },
       { text: 'Blog', link: '/blog/tests-are-telemetry' },
       { text: 'Contributing', link: '/contributing/development' },
       { text: 'Engineering', link: '/engineering/' },
@@ -67,6 +68,7 @@ export default defineConfigWithTheme<ThemeConfig>({
           text: 'Getting started',
           items: [
             { text: 'Introduction', link: '/guide/introduction' },
+            { text: 'How Flakemetry compares', link: '/guide/compare' },
             { text: 'Self-hosting', link: '/guide/self-hosting' },
             { text: 'Integrating a project', link: '/guide/integrate' },
             { text: 'Your team', link: '/guide/team' },
@@ -84,7 +86,10 @@ export default defineConfigWithTheme<ThemeConfig>({
         {
           text: 'Sending test data',
           items: [
-            { text: 'Reporters (Playwright · Vitest · Jest)', link: '/guide/reporters' },
+            {
+              text: 'Reporters (Playwright · Vitest · Jest · WebdriverIO)',
+              link: '/guide/reporters',
+            },
             { text: 'Any runner via JUnit XML', link: '/guide/junit' },
             { text: 'GitHub Action', link: '/guide/github-action' },
             { text: 'CLI', link: '/guide/cli' },

@@ -1,5 +1,12 @@
-import { analyzeFailure, type LlmProvider, scrubText } from '@flakemetry/ai'
-import { computeErrorSignature, errorTokens } from '@flakemetry/core'
+import {
+  analyzeFailure,
+  type LlmProvider,
+  type PriorAnalysis,
+  type RcaInput,
+  scrubText,
+} from '@flakemetry/ai'
+import { KNOWN_ISSUE_MODEL } from '@flakemetry/contracts'
+import { computeErrorSignature, type ErrorSignatureResult, errorTokens } from '@flakemetry/core'
 import type { PrismaClient } from '@flakemetry/db'
 
 import { assignCluster, recordClusterOccurrence, resolveClusterThreshold } from './clustering'
@@ -18,6 +25,31 @@ export interface FailureRecord {
   errorStack: string | null
 }
 
+export interface SignedFailure {
+  message: string
+  stack: string | null
+  signature: ErrorSignatureResult
+}
+
+export const signFailure = (
+  failure: Pick<FailureRecord, 'errorMessage' | 'errorStack'>,
+): SignedFailure => {
+  const message = scrubText(failure.errorMessage)
+  const stack = failure.errorStack == null ? null : scrubText(failure.errorStack)
+  return { message, stack, signature: computeErrorSignature(message, stack) }
+}
+
+export const rcaInputFor = (
+  failure: Omit<FailureRecord, 'executionId'>,
+  similarPast: readonly PriorAnalysis[],
+): RcaInput => ({
+  testTitle: failure.title,
+  suite: failure.suite,
+  filePath: failure.filePath,
+  error: { type: failure.errorType, message: failure.errorMessage, stack: failure.errorStack },
+  similarPast,
+})
+
 export interface RcaContext {
   orgId: string
   projectId: string
@@ -26,16 +58,27 @@ export interface RcaContext {
   aiEnabled?: boolean
   dailyTokenBudget?: number
   events?: EventBus
+  deadline?: Date
+}
+
+const LEASE_SPENT = "the job's lease has no time left for analysis"
+
+const abortAt = (deadline: Date): AbortSignal => {
+  const controller = new AbortController()
+  setTimeout(
+    () => controller.abort(new Error(LEASE_SPENT)),
+    Math.max(0, deadline.getTime() - Date.now()),
+  ).unref()
+  return controller.signal
 }
 
 const startOfUtcDay = (now: Date): Date =>
   new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
 
-export const KNOWN_ISSUE_MODEL = 'known-issue'
-
 interface SignatureGroup {
   signatureId: string
   representative: FailureRecord
+  representativeStartedAt: Date | null
   testIdentityId: string | null
   clusterId: string | null
   isNew: boolean
@@ -78,6 +121,7 @@ const explainFromKnownIssue = async (
       orgId: ctx.orgId,
       projectId: ctx.projectId,
       executionId: group.representative.executionId,
+      executionStartedAt: group.representativeStartedAt,
       signatureId: group.signatureId,
       summary: prior ? prior.summary : `Known issue ${knownIssueRef}`,
       likelyCause: prior
@@ -114,12 +158,10 @@ export const processFailures = async (
   const groups = new Map<string, SignatureGroup>()
 
   for (const failure of failures) {
-    const scrubbedMessage = scrubText(failure.errorMessage)
-    const scrubbedStack = failure.errorStack == null ? null : scrubText(failure.errorStack)
-    const signature = computeErrorSignature(scrubbedMessage, scrubbedStack)
+    const { message: scrubbedMessage, signature } = signFailure(failure)
     const execution = await prisma.testExecution.findUnique({
       where: { id: failure.executionId },
-      select: { errorSignatureId: true, testIdentityId: true },
+      select: { errorSignatureId: true, testIdentityId: true, startedAt: true },
     })
     const existing = await prisma.errorSignature.findUnique({
       where: {
@@ -186,6 +228,7 @@ export const processFailures = async (
       groups.set(signature.normalizedHash, {
         signatureId,
         representative: failure,
+        representativeStartedAt: execution?.startedAt ?? null,
         testIdentityId: execution?.testIdentityId ?? null,
         clusterId: signatureClusterId,
         isNew,
@@ -213,6 +256,7 @@ export const processFailures = async (
     _sum: { tokenCost: true },
   })
   let spent = spentAgg._sum.tokenCost ?? 0
+  let outOfTime = 0
 
   for (const group of groups.values()) {
     if (!group.isNew) continue
@@ -223,6 +267,10 @@ export const processFailures = async (
       // explanations stopped.
       ctx.events?.emit('ai.budget.spent', { projectId: ctx.projectId, spent, budget })
       break
+    }
+    if (ctx.deadline && ctx.deadline.getTime() <= Date.now()) {
+      outOfTime += 1
+      continue
     }
 
     const alreadyReported = await prisma.rcaReport.findFirst({
@@ -275,17 +323,11 @@ export const processFailures = async (
 
     let outcome
     try {
-      outcome = await analyzeFailure(provider, {
-        testTitle: group.representative.title,
-        suite: group.representative.suite,
-        filePath: group.representative.filePath,
-        error: {
-          type: group.representative.errorType,
-          message: group.representative.errorMessage,
-          stack: group.representative.errorStack,
-        },
-        similarPast,
-      })
+      outcome = await analyzeFailure(
+        provider,
+        rcaInputFor(group.representative, similarPast),
+        ctx.deadline ? { signal: abortAt(ctx.deadline) } : {},
+      )
     } catch (error) {
       workerMetrics.rcaSkipped.add(1)
       process.stderr.write(
@@ -303,6 +345,7 @@ export const processFailures = async (
         orgId: ctx.orgId,
         projectId: ctx.projectId,
         executionId: group.representative.executionId,
+        executionStartedAt: group.representativeStartedAt,
         signatureId: group.signatureId,
         summary: outcome.analysis.summary,
         likelyCause: outcome.analysis.likelyCause,
@@ -324,5 +367,12 @@ export const processFailures = async (
       model: outcome.model,
       tokenCost: outcome.tokenCost,
     })
+  }
+
+  if (outOfTime > 0) {
+    workerMetrics.rcaSkipped.add(outOfTime)
+    process.stderr.write(
+      `worker: rca skipped ${outOfTime} new signature(s) in project ${ctx.projectId}: ${LEASE_SPENT}\n`,
+    )
   }
 }

@@ -1,0 +1,75 @@
+import {
+  type GateStrictness,
+  getPrGate,
+  getRunSummaryByCommit,
+  renderGateComment,
+  renderPrComment,
+} from '@flakemetry/queries'
+import type { FastifyInstance } from 'fastify'
+
+import { authenticateProject, hasScope } from '../auth'
+import type { RouteDeps } from './deps'
+
+export const registerRunRoutes = (app: FastifyInstance, deps: RouteDeps): void => {
+  const { prisma, rateLimited } = deps
+
+  app.get('/v1/runs/summary', async (request, reply) => {
+    const project = await authenticateProject(prisma, request)
+    if (!project) {
+      return reply.code(401).send({ error: 'unauthorized', message: 'missing or invalid token' })
+    }
+    // A summary is a read. Accepting either scope keeps the PR-comment action working with
+    // the ingest token it already has, while a read-only token can fetch it too.
+    if (!hasScope(project, 'ingest') && !hasScope(project, 'read')) {
+      return reply.code(403).send({ error: 'insufficient_scope' })
+    }
+
+    if (rateLimited(project.projectId, reply)) {
+      return reply.code(429).send({ error: 'rate_limited' })
+    }
+
+    const commitSha = (request.query as { commitSha?: string }).commitSha
+    if (!commitSha || !/^[0-9a-f]{7,40}$/i.test(commitSha)) {
+      return reply.code(400).send({ error: 'invalid_commit_sha' })
+    }
+
+    const summary = await getRunSummaryByCommit(prisma, project.projectId, commitSha)
+    if (!summary) return reply.code(200).send({ found: false })
+
+    return reply.code(200).send({ found: true, summary, markdown: renderPrComment(summary) })
+  })
+
+  app.get('/v1/runs/gate', async (request, reply) => {
+    const project = await authenticateProject(prisma, request)
+    if (!project) {
+      return reply.code(401).send({ error: 'unauthorized', message: 'missing or invalid token' })
+    }
+    if (!hasScope(project, 'ingest') && !hasScope(project, 'read')) {
+      return reply.code(403).send({ error: 'insufficient_scope' })
+    }
+
+    if (rateLimited(project.projectId, reply)) {
+      return reply.code(429).send({ error: 'rate_limited' })
+    }
+
+    const query = request.query as { commitSha?: string; baseBranch?: string; strictness?: string }
+    if (!query.commitSha || !/^[0-9a-f]{7,40}$/i.test(query.commitSha)) {
+      return reply.code(400).send({ error: 'invalid_commit_sha' })
+    }
+    if (!query.baseBranch || !/^[\w./-]{1,255}$/.test(query.baseBranch)) {
+      return reply.code(400).send({ error: 'invalid_base_branch' })
+    }
+    const strictnessValues: GateStrictness[] = ['off', 'new', 'any']
+    const strictness = strictnessValues.includes(query.strictness as GateStrictness)
+      ? (query.strictness as GateStrictness)
+      : 'new'
+
+    const gate = await getPrGate(prisma, project.projectId, query.commitSha, {
+      baseBranch: query.baseBranch,
+      strictness,
+    })
+    if (!gate) return reply.code(200).send({ found: false })
+
+    return reply.code(200).send({ found: true, gate, markdown: renderGateComment(gate) })
+  })
+}

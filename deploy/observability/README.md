@@ -42,11 +42,13 @@ export, or if an ingestion route falls outside the SLO's route selector.
 
 | Metric | Kind | Meaning |
 | --- | --- | --- |
-| `flakemetry.http.server.duration` | histogram, ms | Every api request, by `route` and `status`. The ingestion SLOs read it on `/v1/ingest*` and `/v1/traces` |
+| `flakemetry.http.server.duration` | histogram, ms | Every api request over HTTP, by `route` and `status`. The ingestion SLOs read it on `/v1/ingest*` and `/v1/traces`. Exports over OTLP/gRPC are not in it; the ingest counters below count them with the HTTP ones |
 | `flakemetry.ingest.runs_accepted`, `…executions_accepted` | counter | Accepted for processing |
-| `flakemetry.ingest.rate_limited`, `…backpressured` | counter | Refused with 429 or 503 before anything was queued |
+| `flakemetry.ingest.spans_staged`, `…spans_refused` | counter | OTLP spans held until the rest of their run arrives, and spans answered as rejected in a partial success: late for a run already assembled or expired, without a trace id, or past the limit of one trace |
+| `flakemetry.ingest.rate_limited`, `…backpressured` | counter | Refused with 429 or 503 before anything was queued. A refusal by a per-address limit carries `limit`: `failed_auth` for an address with too many bad tokens, `address` for the per-address ceiling. The per-project limit sets none. A `503` because too many OTLP spans are held carries `limit`: `staging` |
 | `flakemetry.queue.depth` | gauge | Jobs waiting, as the api sees it; alerts use this one because it keeps reporting when every worker is down |
 | `flakemetry.worker.time_to_processed` | histogram, ms | From accepted to processed: the processing SLO |
 | `flakemetry.worker.processing_lag`, `…processing_duration` | histogram, ms | The two halves of it: waiting for a worker, and the work itself |
 | `flakemetry.worker.jobs_processed`, `…jobs_failed`, `…jobs_dead_lettered` | counter | Outcomes. `jobs_failed` carries `outcome`: `retry` or `dead` |
+| `flakemetry.worker.otlp_traces` | counter | OTLP traces settled from staging, by `outcome`: `assembled` into a run, `failed` to map, or `expired` without a `test.run` span |
 | `flakemetry.worker.rca_*`, `flakemetry.worker.plugin_*` | counter | Root-cause analysis and analyzer plugin activity |

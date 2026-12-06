@@ -1,5 +1,37 @@
 # @flakemetry/sdk
 
+## 0.5.0
+
+### Minor Changes
+
+- 47937b0: `emitRunSpans` sets `flakemetry.trace.span_count` on the `test.run` span to the number of spans it emits for the run, the run span included. The API stores a run as soon as it has that many of its spans, so a run the reporters send in one request is stored at once instead of after the 15 seconds the API waits for the rest of a run without the count.
+
+### Patch Changes
+
+- Updated dependencies [47937b0]
+  - @flakemetry/contracts@0.8.0
+  - @flakemetry/core@0.4.1
+
+## 0.4.2
+
+### Patch Changes
+
+- Updated dependencies [9b59216]
+- Updated dependencies [9b5fce1]
+  - @flakemetry/contracts@0.7.0
+  - @flakemetry/core@0.4.0
+
+## 0.4.1
+
+### Patch Changes
+
+- 13a3128: The SDK strips trailing slashes from an endpoint without a regular expression. The old one took time that grew with the square of the number of slashes inside the URL, which a long run of slashes could turn into seconds.
+- Updated dependencies [56bc190]
+- Updated dependencies [d6be269]
+- Updated dependencies [c904d7b]
+  - @flakemetry/contracts@0.6.0
+  - @flakemetry/core@0.3.1
+
 ## 0.4.0
 
 ### Minor Changes

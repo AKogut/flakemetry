@@ -1,9 +1,14 @@
 import { randomUUID } from 'node:crypto'
 
-import { createPrismaClient, type TestStatus } from '@flakemetry/db'
+import {
+  createPrismaClient,
+  deleteExecutions,
+  executionsWithIds,
+  type TestStatus,
+} from '@flakemetry/db'
 import { afterAll, describe, expect, it } from 'vitest'
 
-import { analysedExecutionIds, getExecutionRca, getRca } from '../rca'
+import { analysedExecutionIds, getExecutionRca, getRca, shownReportIds } from '../rca'
 import { getRun } from '../runs'
 import { getTest } from '../tests'
 import { getExecutionTrace } from '../trace'
@@ -38,13 +43,20 @@ const seedProject = async () => {
     return identity.id
   }
 
-  const signature = async (hash: string): Promise<string> => {
+  const signature = async (
+    hash: string,
+    tracked?: { knownIssueRef: string | null },
+  ): Promise<string> => {
+    const cluster = tracked
+      ? await prisma.errorCluster.create({ data: { ...tenant, label: hash, ...tracked } })
+      : null
     const created = await prisma.errorSignature.create({
       data: {
         ...tenant,
         normalizedHash: `${hash}-${slug}`,
         sampleMessage: hash,
         stackTemplate: '',
+        clusterId: cluster?.id ?? null,
       },
     })
     return created.id
@@ -92,10 +104,15 @@ const seedProject = async () => {
     createdAt: Date,
     over: { llmModel?: string; tokenCost?: number; summary?: string } = {},
   ): Promise<string> => {
+    const { startedAt } = await prisma.testExecution.findUniqueOrThrow({
+      where: { id: executionId },
+      select: { startedAt: true },
+    })
     const created = await prisma.rcaReport.create({
       data: {
         ...tenant,
         executionId,
+        executionStartedAt: startedAt,
         signatureId,
         summary: over.summary ?? 'The cart total is read before the price service answers',
         likelyCause: 'A race between the cart and the price service',
@@ -112,6 +129,9 @@ const seedProject = async () => {
 
   return { projectId: project.id, test, signature, execution, report }
 }
+
+const prune = (...executionIds: string[]): Promise<number> =>
+  deleteExecutions(prisma, executionsWithIds(executionIds))
 
 describe.skipIf(!hasDb)('root-cause analysis by error signature', () => {
   afterAll(async () => {
@@ -131,6 +151,7 @@ describe.skipIf(!hasDb)('root-cause analysis by error signature', () => {
     expect(shown?.report.id).toBe(reportId)
     expect(shown?.report.executionId).toBe(first.id)
     expect(shown?.writtenFor).toEqual({
+      retained: true,
       executionId: first.id,
       testIdentityId: test,
       testTitle: 'adds an item to the cart',
@@ -215,7 +236,7 @@ describe.skipIf(!hasDb)('root-cause analysis by error signature', () => {
     })
     expect(onLabelled?.writtenFor).toBeNull()
     expect(onRepeat?.report.id).toBe(knownIssue)
-    expect(onRepeat?.writtenFor?.executionId).toBe(labelled.id)
+    expect(onRepeat?.writtenFor).toMatchObject({ retained: true, executionId: labelled.id })
   })
 
   it('names the other test when the signature was first analysed there', async () => {
@@ -254,7 +275,7 @@ describe.skipIf(!hasDb)('root-cause analysis by error signature', () => {
         (point) => point.executionId === first.id && point.status === 'fail',
       )
 
-      expect(shown?.writtenFor?.reachable, `history of ${limit}`).toBe(selectable)
+      expect(shown?.writtenFor, `history of ${limit}`).toMatchObject({ reachable: selectable })
     }
     expect(
       (await getExecutionRca(prisma, project.projectId, latest.id, 2))?.writtenFor,
@@ -272,6 +293,82 @@ describe.skipIf(!hasDb)('root-cause analysis by error signature', () => {
     const shown = await getExecutionRca(prisma, project.projectId, failed.id, HISTORY)
 
     expect(shown?.writtenFor).toMatchObject({ executionId: flaky.id, reachable: false })
+  })
+
+  it('keeps showing a repeat failure the analysis after its first occurrence is pruned', async () => {
+    const project = await seedProject()
+    const test = await project.test('adds a coupon')
+    const timeout = await project.signature('coupon-timeout')
+    const first = await project.execution(test, timeout, 0)
+    const repeat = await project.execution(test, timeout, 24)
+    const reportId = await project.report(first.id, timeout, at(1))
+
+    expect(await prune(first.id)).toBe(1)
+
+    const shown = await getExecutionRca(prisma, project.projectId, repeat.id, HISTORY)
+    expect(shown?.report).toMatchObject({ id: reportId, executionId: null, signatureId: timeout })
+    expect(shown?.writtenFor).toEqual({ retained: false, startedAt: first.startedAt })
+    expect((await getRca(prisma, project.projectId, repeat.id))?.id).toBe(reportId)
+
+    const history = (await getTest(prisma, project.projectId, test, HISTORY))?.history ?? []
+    expect(history.map((point) => [point.executionId, point.hasRca])).toEqual([[repeat.id, true]])
+    expect((await getExecutionTrace(prisma, project.projectId, repeat.id))?.hasRca).toBe(true)
+    expect((await getRun(prisma, project.projectId, repeat.runId))?.executions[0]?.hasRca).toBe(
+      true,
+    )
+  })
+
+  it('ranks reports the same way once the failures they were written for are pruned', async () => {
+    const project = await seedProject()
+    const test = await project.test('reorders a basket')
+    const timeout = await project.signature('reorder-timeout')
+    const first = await project.execution(test, timeout, 0)
+    const labelled = await project.execution(test, timeout, 24)
+    const repeat = await project.execution(test, timeout, 48)
+    await project.report(first.id, timeout, at(1))
+    const knownIssue = await project.report(labelled.id, timeout, at(25), {
+      llmModel: 'known-issue',
+      tokenCost: 0,
+      summary: 'Known issue JIRA-42',
+    })
+
+    await prune(first.id)
+    const beforeLabelGoes = await getExecutionRca(prisma, project.projectId, repeat.id, HISTORY)
+    await prune(labelled.id)
+    const afterLabelGoes = await getExecutionRca(prisma, project.projectId, repeat.id, HISTORY)
+
+    expect(beforeLabelGoes?.report.id).toBe(knownIssue)
+    expect(beforeLabelGoes?.writtenFor).toMatchObject({
+      retained: true,
+      executionId: labelled.id,
+    })
+    expect(afterLabelGoes?.report.id).toBe(knownIssue)
+    expect(afterLabelGoes?.writtenFor).toEqual({ retained: false, startedAt: labelled.startedAt })
+  })
+
+  it('says a known-issue explanation comes from the cluster it is tracked under', async () => {
+    const project = await seedProject()
+    const test = await project.test('ships an order')
+    const tracked = await project.signature('ship-timeout', {
+      knownIssueRef: 'https://github.com/acme/web/issues/42',
+    })
+    const cleared = await project.signature('ship-refused', { knownIssueRef: null })
+    const analysed = await project.signature('ship-crash', { knownIssueRef: 'JIRA-9' })
+    const onTracked = await project.execution(test, tracked, 0)
+    const onCleared = await project.execution(test, cleared, 1)
+    const onAnalysed = await project.execution(test, analysed, 2)
+    await project.report(onTracked.id, tracked, at(0), { llmModel: 'known-issue', tokenCost: 0 })
+    await project.report(onCleared.id, cleared, at(1), { llmModel: 'known-issue', tokenCost: 0 })
+    await project.report(onAnalysed.id, analysed, at(2))
+
+    const knownIssueOf = async (executionId: string) =>
+      (await getExecutionRca(prisma, project.projectId, executionId, HISTORY))?.knownIssue
+
+    expect(await knownIssueOf(onTracked.id)).toEqual({
+      ref: 'https://github.com/acme/web/issues/42',
+    })
+    expect(await knownIssueOf(onCleared.id)).toEqual({ ref: null })
+    expect(await knownIssueOf(onAnalysed.id)).toBeNull()
   })
 
   it('counts an execution as analysed through its signature, inside its project only', async () => {
@@ -293,5 +390,44 @@ describe.skipIf(!hasDb)('root-cause analysis by error signature', () => {
 
     expect([...analysed].sort()).toEqual(['own', 'repeat'])
     expect([...fromElsewhere]).toEqual([])
+  })
+
+  it('picks for many failures at once the report the panel shows for each', async () => {
+    const project = await seedProject()
+    const test = await project.test('checks out with a coupon')
+    const timeout = await project.signature('coupon-timeout')
+    const fresh = await project.signature('coupon-declined')
+    const first = await project.execution(test, timeout, 0)
+    const repeat = await project.execution(test, timeout, 24)
+    const labelled = await project.execution(test, timeout, 48)
+    const unanalysed = await project.execution(test, fresh, 72)
+    const unsigned = await project.execution(test, null, 96)
+    const analysis = await project.report(first.id, timeout, at(0))
+    const knownIssue = await project.report(labelled.id, timeout, at(48), {
+      llmModel: 'known-issue',
+      tokenCost: 0,
+    })
+    const failures = [
+      { id: first.id, errorSignatureId: timeout },
+      { id: repeat.id, errorSignatureId: timeout },
+      { id: labelled.id, errorSignatureId: timeout },
+      { id: unanalysed.id, errorSignatureId: fresh },
+      { id: unsigned.id, errorSignatureId: null },
+    ]
+
+    const shown = await shownReportIds(prisma, project.projectId, failures)
+    const elsewhere = await seedProject()
+    const fromElsewhere = await shownReportIds(prisma, elsewhere.projectId, failures)
+
+    expect(Object.fromEntries(shown)).toEqual({
+      [first.id]: analysis,
+      [repeat.id]: knownIssue,
+      [labelled.id]: knownIssue,
+    })
+    for (const { id } of failures) {
+      const panel = await getExecutionRca(prisma, project.projectId, id, HISTORY)
+      expect(shown.get(id) ?? null).toBe(panel?.report.id ?? null)
+    }
+    expect(fromElsewhere.size).toBe(0)
   })
 })

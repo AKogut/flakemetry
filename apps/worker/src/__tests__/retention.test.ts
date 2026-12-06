@@ -1,7 +1,10 @@
+import type { LlmProvider } from '@flakemetry/ai'
 import { createPrismaClient, refreshRunCounts } from '@flakemetry/db'
+import { getExecutionRca, getTest } from '@flakemetry/queries'
 import { createMemoryObjectStore, projectArtifactPrefix } from '@flakemetry/storage'
-import { afterAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { type FailureRecord, processFailures } from '../rca'
 import {
   MEGABYTE,
   parseRetentionGlobals,
@@ -243,4 +246,117 @@ describe.skipIf(!hasDb)('runRetentionSweep', () => {
     ])
     expect(await store.list('org/elsewhere/')).toHaveLength(1)
   })
+
+  const ERROR = 'Timeout 30000ms exceeded waiting for the cart total'
+
+  const analysingProvider = (): LlmProvider => ({
+    name: 'fake',
+    model: 'fake-model',
+    complete: vi.fn(async () => ({
+      text: '{"summary":"the cart total is read too early","likelyCause":"a race with the price service","suggestedAction":"wait for the price response","confidence":0.6}',
+      inputTokens: 80,
+      outputTokens: 20,
+    })),
+  })
+
+  const seedRepeatedFailure = async (policy: {
+    executionRetentionDays?: number
+    storageMaxExecutions?: number
+  }) => {
+    const org = await prisma.org.create({ data: { name: 'Acme', slug: `acme-${Math.random()}` } })
+    const project = await prisma.project.create({
+      data: { orgId: org.id, name: 'Web', slug: `web-${Math.random()}` },
+    })
+    const tenant = { orgId: org.id, projectId: project.id }
+    await prisma.projectPolicy.create({ data: { ...tenant, ...policy } })
+    const identity = await prisma.testIdentity.create({
+      data: {
+        ...tenant,
+        fingerprint: `fp-${Math.random()}`,
+        filePath: 'e2e/cart.spec.ts',
+        suite: 'cart',
+        title: 'shows the cart total',
+      },
+    })
+    const provider = analysingProvider()
+    const ctx = { ...tenant, now: NOW, provider, aiEnabled: true, dailyTokenBudget: 10_000 }
+
+    const fail = async (startedAt: Date) => {
+      const run = await prisma.run.create({
+        data: {
+          ...tenant,
+          idempotencyKey: `run-${Math.random()}`,
+          commitSha: 'abc1234',
+          branch: 'main',
+          ciProvider: 'github_actions',
+          trigger: 'push',
+          status: 'failed',
+          startedAt,
+        },
+      })
+      const execution = await prisma.testExecution.create({
+        data: {
+          ...tenant,
+          runId: run.id,
+          testIdentityId: identity.id,
+          attempt: 1,
+          status: 'fail',
+          durationMs: 100,
+          errorMessage: ERROR,
+          startedAt,
+        },
+      })
+      const failure: FailureRecord = {
+        executionId: execution.id,
+        filePath: 'e2e/cart.spec.ts',
+        suite: 'cart',
+        title: 'shows the cart total',
+        errorType: 'TimeoutError',
+        errorMessage: ERROR,
+        errorStack: null,
+      }
+      await processFailures(prisma, ctx, [failure])
+      await refreshRunCounts(prisma, project.id)
+      return execution
+    }
+
+    const first = await fail(daysAgo(5))
+    const repeat = await fail(daysAgo(0))
+    return { projectId: project.id, testIdentityId: identity.id, provider, first, repeat }
+  }
+
+  it.each([
+    ['the age window', { executionRetentionDays: 1 }, {}],
+    ['the execution cap', { storageMaxExecutions: 1 }, {}],
+  ])(
+    'keeps the analysis a repeat failure relies on when %s prunes the first one',
+    async (_name, policy, env) => {
+      const seeded = await seedRepeatedFailure(policy)
+      expect(seeded.provider.complete).toHaveBeenCalledTimes(1)
+      const analysis = await prisma.rcaReport.findUniqueOrThrow({
+        where: { executionId: seeded.first.id },
+        select: { id: true },
+      })
+
+      const result = await runRetentionSweep(prisma, null, env, NOW)
+
+      expect(result.executionsPruned).toBe(1)
+      expect(await prisma.testExecution.count({ where: { id: seeded.first.id } })).toBe(0)
+      expect(
+        await prisma.rcaReport.findUnique({
+          where: { id: analysis.id },
+          select: { executionId: true, executionStartedAt: true },
+        }),
+      ).toEqual({ executionId: null, executionStartedAt: daysAgo(5) })
+
+      const shown = await getExecutionRca(prisma, seeded.projectId, seeded.repeat.id, 60)
+      expect(shown?.report.id).toBe(analysis.id)
+      expect(shown?.writtenFor).toEqual({ retained: false, startedAt: daysAgo(5) })
+      const history = (await getTest(prisma, seeded.projectId, seeded.testIdentityId, 60))?.history
+      expect(history?.map((point) => [point.executionId, point.hasRca])).toEqual([
+        [seeded.repeat.id, true],
+      ])
+      expect(seeded.provider.complete).toHaveBeenCalledTimes(1)
+    },
+  )
 })

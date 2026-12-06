@@ -18,6 +18,7 @@ const filesUnder = (directory: string): string[] =>
 
 const PUBLIC_PAGES = [
   'runs/page.tsx',
+  'runs/[runId]/page.tsx',
   'flaky/page.tsx',
   'suite-health/page.tsx',
   'health/page.tsx',
@@ -61,17 +62,19 @@ describe('what a visitor can reach', () => {
 
   it('shows the analysis block only where a report exists', () => {
     const page = source(join(PROJECT, 'tests/[testId]/page.tsx'))
-    expect(page).toMatch(/\{rcaReport \? \(\s*<div[^>]*>\s*<RcaPanel report=\{rcaReport\}/)
+    expect(page).toMatch(/\{rcaReport \? \(\s*<div[^>]*>\s*<RcaPanel\s+report=\{rcaReport\}/)
     expect(page).toMatch(/\{selected \? \(\s*<div[^>]*>\s*<FailurePanel failure=\{selected\} \/>/)
   })
 
   it('finds the analysis of the selected failure by its signature, against its own history', () => {
     const page = source(join(PROJECT, 'tests/[testId]/page.tsx'))
     expect(page).toMatch(
-      /getExecutionRca\(prisma, projectId, selected\.executionId, HISTORY_LIMIT\)/,
+      /getExecutionRca\(prisma, projectId, selected\.executionId, TEST_HISTORY_LIMIT\)/,
     )
-    expect(page).toMatch(/getTest\(prisma, projectId, testId, HISTORY_LIMIT\)/)
-    expect(page).toMatch(/<RcaPanel report=\{rcaReport\}[^>]*occurrence=\{rcaOccurrence\}/)
+    expect(page).toMatch(/getTest\(prisma, projectId, testId, TEST_HISTORY_LIMIT\)/)
+    expect(page).toMatch(
+      /<RcaPanel\s+report=\{rcaReport\}[^>]*occurrence=\{rcaOccurrence\}[^>]*knownIssue=\{rca\?\.knownIssue \?\? null\}/,
+    )
     expect(page).not.toMatch(/\bgetRca\(/)
   })
 

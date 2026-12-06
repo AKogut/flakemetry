@@ -7,6 +7,7 @@ on:
       - 'deploy/observability/**'
       - 'apps/api/src/telemetry.ts'
       - 'apps/api/src/app.ts'
+      - 'apps/api/src/routes/**'
       - 'apps/worker/src/telemetry.ts'
       - 'apps/worker/src/runner.ts'
       - 'docker-compose.yml'
@@ -16,6 +17,7 @@ on:
       - 'deploy/observability/**'
       - 'apps/api/src/telemetry.ts'
       - 'apps/api/src/app.ts'
+      - 'apps/api/src/routes/**'
       - 'apps/worker/src/telemetry.ts'
       - 'apps/worker/src/runner.ts'
       - 'docker-compose.yml'
@@ -81,7 +83,7 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version: 26
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile

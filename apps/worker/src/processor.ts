@@ -34,6 +34,7 @@ export interface ProcessContext {
   events?: EventBus
   plugins?: readonly FlakemetryPlugin[]
   pluginTimeoutMs?: number
+  rcaDeadline?: Date
 }
 
 export interface ProcessResult {
@@ -427,6 +428,7 @@ export const processJob = async (
       aiEnabled: ctx.aiEnabled,
       dailyTokenBudget: ctx.aiDailyTokenBudget,
       events: ctx.events,
+      deadline: ctx.rcaDeadline,
     },
     failures,
   )

@@ -9,7 +9,7 @@ description = "Report pytest runs to Flakemetry — OpenTelemetry-native test in
 readme = "README.md"
 license = { text = "MIT" }
 authors = [{ name = "Andrii Kohut" }]
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 dependencies = ["pytest>=7.0"]
 keywords = ["pytest", "flaky", "testing", "observability", "opentelemetry"]
 classifiers = [

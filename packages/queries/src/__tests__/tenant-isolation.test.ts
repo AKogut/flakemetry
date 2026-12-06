@@ -16,15 +16,16 @@ import { buildEvalSetFromFeedback } from '../feedback'
 import { flakyBoard } from '../flaky'
 import { getPrGate } from '../gate'
 import { getTeamHealthLeaderboard, getTestHealthMetrics } from '../health'
+import { inTestHistory } from '../history'
 import { findMergeCandidates, listIdentityChanges } from '../identity'
 import { getIngestionHealth } from '../ingestion'
 import { getParamBuckets } from '../params'
 import { listPluginSignals } from '../plugins'
 import { getEffectiveProjectPolicy, listPolicyChanges } from '../policy'
 import { setQuarantine } from '../quarantine'
-import { analysedExecutionIds, getExecutionRca, getRca } from '../rca'
+import { analysedExecutionIds, getExecutionRca, getRca, shownReportIds } from '../rca'
 import { planHistoricalRestitch } from '../restitch'
-import { loadRunFailures } from '../run-failures'
+import { loadPassedElsewhere, loadRunFailures } from '../run-failures'
 import { getRun, listRuns } from '../runs'
 import { computeIdentityScore } from '../scoring'
 import { getRunSummaryByCommit } from '../summary'
@@ -83,13 +84,37 @@ const seedTenant = async (label: string): Promise<Tenant> => {
   await prisma.ingestToken.create({
     data: { ...tenant, name: 'ci', tokenHash: `hash-${slug}` },
   })
-  await prisma.ingestionJob.create({
+  const deadJob = await prisma.ingestionJob.create({
     data: {
       ...tenant,
       idempotencyKey: `job-${slug}`,
       payload: {} as Prisma.InputJsonValue,
       status: 'dead',
       lastError: 'boom',
+    },
+  })
+  const expiredTrace = await prisma.otlpTrace.create({
+    data: {
+      ...tenant,
+      traceId: '5b8efff798038103d269b633813fc60c',
+      state: 'expired',
+      spanCount: 1488,
+      settledAt: new Date(),
+    },
+  })
+  await prisma.otlpTrace.create({
+    data: {
+      ...tenant,
+      traceId: '0af7651916cd43dd8448eb211c80319c',
+      spanCount: 1,
+      spans: {
+        create: {
+          orgId: org.id,
+          spanId: '00f067aa0ba902b7',
+          resource: 'r1',
+          span: { name: 'test.case' },
+        },
+      },
     },
   })
   await prisma.dataRequest.create({
@@ -264,6 +289,8 @@ const seedTenant = async (label: string): Promise<Tenant> => {
       signature.id,
       cluster.id,
       report.id,
+      deadJob.id,
+      expiredTrace.id,
     ],
   }
 }
@@ -357,6 +384,21 @@ describe.skipIf(!hasDb)('tenant isolation', { timeout: 180_000 }, () => {
           ])),
         ],
       ],
+      [
+        'shownReportIds',
+        async () => [
+          ...(await shownReportIds(prisma, a.projectId, [
+            { id: b.executionId, errorSignatureId: b.signatureId },
+          ])),
+        ],
+      ],
+      [
+        'inTestHistory',
+        async () => {
+          const theirs = [{ id: b.executionId, testIdentityId: b.identityId }]
+          return [...(await inTestHistory(prisma, a.projectId, theirs, 50))]
+        },
+      ],
       ['getExecutionCluster', () => getExecutionCluster(prisma, a.projectId, b.executionId)],
       ['getClusterImpact', () => getClusterImpact(prisma, a.projectId, b.executionId)],
       ['getParamBuckets', () => getParamBuckets(prisma, a.projectId, b.identityId)],
@@ -401,10 +443,71 @@ describe.skipIf(!hasDb)('tenant isolation', { timeout: 180_000 }, () => {
       )
     })
 
+    it('a tracker candidate takes no analysis from another project', async () => {
+      const d = await seedTenant('d')
+      const stray = await prisma.testExecution.create({
+        data: {
+          orgId: d.orgId,
+          projectId: d.projectId,
+          runId: d.runId,
+          testIdentityId: d.identityId,
+          errorSignatureId: b.signatureId,
+          ordinal: 1,
+          status: 'fail',
+          attempt: 1,
+          durationMs: 100,
+          startedAt: new Date(NOW.getTime() + 60_000),
+          errorMessage: 'Timeout 30000ms exceeded',
+        },
+      })
+
+      const [candidate] = await collectTrackerCandidates(prisma, d.projectId)
+
+      expect(candidate).toMatchObject({ latestFailureId: stray.id, rcaReportId: null })
+      expect(mentionsOther(candidate)).toEqual([])
+    })
+
     it('loadRunFailures finds nothing for a run from another project', async () => {
       const failures = await loadRunFailures(prisma, a.projectId, [b.runId])
 
       expect(failures.size).toBe(0)
+    })
+
+    it('loadPassedElsewhere finds no pass on the same commit in another project', async () => {
+      const e = await seedTenant('e')
+      const rerun = await prisma.run.create({
+        data: {
+          orgId: e.orgId,
+          projectId: e.projectId,
+          idempotencyKey: `rerun-${e.runId}`,
+          commitSha: COMMIT,
+          branch: 'main',
+          ciProvider: 'github_actions',
+          trigger: 'push',
+          status: 'passed',
+          startedAt: NOW,
+          durationMs: 1000,
+        },
+      })
+      await prisma.testExecution.create({
+        data: {
+          orgId: e.orgId,
+          projectId: e.projectId,
+          runId: rerun.id,
+          testIdentityId: e.identityId,
+          ordinal: 0,
+          status: 'pass',
+          attempt: 1,
+          durationMs: 100,
+          startedAt: NOW,
+        },
+      })
+      const failure = { runId: e.runId, testIdentityId: e.identityId, commitSha: COMMIT }
+
+      expect(await loadPassedElsewhere(prisma, a.projectId, [failure])).toEqual(new Set())
+      expect(await loadPassedElsewhere(prisma, e.projectId, [failure])).toEqual(
+        new Set([`${e.runId}:${e.identityId}`]),
+      )
     })
   })
 
@@ -474,11 +577,15 @@ describe.skipIf(!hasDb)('tenant isolation', { timeout: 180_000 }, () => {
     const run = await getRun(prisma, a.projectId, a.runId)
     const trace = await getExecutionTrace(prisma, a.projectId, a.executionId)
     const testCases = await getTestCaseMatrix(prisma, a.projectId)
+    const own = [{ id: a.executionId, testIdentityId: a.identityId }]
+    const listed = await inTestHistory(prisma, a.projectId, own, 50)
 
     expect(JSON.stringify(board)).toContain(a.identityId)
     expect(JSON.stringify(testCases)).toContain(a.identityId)
     expect(testCases.coverage).toEqual({ runs: 1, olderRunsLeftOut: false })
     expect(run).not.toBeNull()
+    expect(run?.executions.map((execution) => execution.id)).toEqual([a.executionId])
+    expect(listed).toEqual(new Set([a.executionId]))
     expect(trace).not.toBeNull()
   })
 })

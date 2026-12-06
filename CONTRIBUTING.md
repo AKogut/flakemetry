@@ -35,7 +35,7 @@ Trunk-based development. Branch from `main`, keep branches short-lived and scope
 <type>/<issue-number>-<short-kebab-summary>
 ```
 
-Types: `feat`, `fix`, `chore`, `refactor`, `docs`, `ci`, `spike`. Commits follow [Conventional Commits](https://www.conventionalcommits.org/). See the [Branching & Git Workflow](https://github.com/AKogut/flakemetry/wiki/Branching-and-Git-Workflow) wiki page for the full rules.
+Types: `feat`, `fix`, `perf`, `refactor`, `test`, `docs`, `ci`, `build`, `chore`, `spike`. Commits follow [Conventional Commits](https://www.conventionalcommits.org/). See the [Branching & Git Workflow](https://github.com/AKogut/flakemetry/wiki/Branching-and-Git-Workflow) wiki page for the full rules.
 
 ## Running the tests
 
@@ -82,7 +82,7 @@ before pushing.
 
 Every PR that touches a published package must include a changeset. The published ones are:
 
-`@flakemetry/contracts` · `core` · `sdk` · `cli` · `playwright-reporter` · `vitest-reporter` · `jest-reporter`
+`@flakemetry/contracts` · `core` · `sdk` · `cli` · `playwright-reporter` · `vitest-reporter` · `jest-reporter` · `wdio-reporter`
 
 A test in `apps/api` checks this list against the workspace, so it cannot drift from what is
 actually published.
@@ -106,6 +106,8 @@ Merging that pull request publishes every bumped package to npm with provenance,
 creates its GitHub release. The `release` workflow does this with the built-in `GITHUB_TOKEN`
 and never opens pull requests itself, so no personal token is stored in the repository or has
 to be rotated. Changesets merged after a version pull request was cut wait for the next one.
+A new package lands at `0.0.0` with a changeset and is held back from publishing until its first
+version pull request gives it a real version.
 
 ## Code style
 

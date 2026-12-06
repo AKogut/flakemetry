@@ -1,6 +1,6 @@
 {
   "name": "@flakemetry/worker",
-  "version": "0.0.6",
+  "version": "0.1.0",
   "private": true,
   "description": "Processing workers: identity, scoring, clustering, RCA",
   "type": "module",
@@ -15,7 +15,8 @@
     "start": "node dist/index.js",
     "test": "vitest run",
     "restitch": "tsx src/restitch.ts",
-    "eval": "tsx src/eval.ts"
+    "eval": "tsx src/eval.ts",
+    "rca-trial": "tsx src/rca-trial.ts"
   },
   "devDependencies": {
     "@flakemetry/api": "workspace:*",

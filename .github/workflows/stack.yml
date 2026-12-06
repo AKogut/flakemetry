@@ -50,6 +50,15 @@ jobs:
             done
           done
 
+      - name: The API takes OTLP over gRPC on the published port
+        run: |
+          printf '\0\0\0\0\0' > /tmp/empty-export
+          curl -si --http2-prior-knowledge -X POST \
+            http://localhost:4317/opentelemetry.proto.collector.trace.v1.TraceService/Export \
+            -H 'content-type: application/grpc' -H 'te: trailers' \
+            --data-binary @/tmp/empty-export | tr -d '\r' | tee /tmp/grpc-answer
+          grep -q '^grpc-status: 16$' /tmp/grpc-answer
+
       - name: The artifact bucket exists
         run: |
           docker compose run --rm -T --entrypoint /bin/sh createbuckets -c \

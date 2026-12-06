@@ -55,6 +55,7 @@ const otlpRequest = (idempotencyKey: string) => ({
               startTimeUnixNano: nano(0),
               endTimeUnixNano: nano(5000),
               status: { code: 1 },
+              attributes: [{ key: SPAN_ATTR.traceSpanCount, value: i(2) }],
             },
             {
               traceId: 'a'.repeat(32),
@@ -197,7 +198,7 @@ describe('security headers', () => {
 describe('gzip decompression ceiling', () => {
   const compressed = gzipSync(Buffer.from(JSON.stringify({ x: 'a'.repeat(5_000) })))
 
-  it('rejects a body that inflates past the ceiling before it reaches a handler', async () => {
+  it('rejects a body that inflates past the ceiling with 413 before it reaches a handler', async () => {
     const app = buildApp({ prisma, maxDecompressedBytes: 128 })
     const res = await app.inject({
       method: 'POST',
@@ -205,7 +206,7 @@ describe('gzip decompression ceiling', () => {
       headers: { 'content-encoding': 'gzip', 'content-type': 'application/json' },
       payload: compressed,
     })
-    expect(res.statusCode).toBe(400)
+    expect(res.statusCode).toBe(413)
     await app.close()
   })
 

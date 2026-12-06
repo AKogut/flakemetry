@@ -8,11 +8,21 @@ change to how they run, because this job reads what they already upload.
 | --- | --- | --- |
 | [playwright-ecommerce-framework](https://github.com/AKogut/playwright-ecommerce-framework) | Playwright on three browsers | The batches its reporter writes |
 | [restful-booker-api-testing](https://github.com/AKogut/restful-booker-api-testing) | Vitest, hosted and local targets | JUnit reports |
-| [mobile-task-manager-automation](https://github.com/AKogut/mobile-task-manager-automation) | Appium, XCUITest, Espresso | Allure results, `xcresulttool` summaries, JUnit reports |
+| [mobile-task-manager-automation](https://github.com/AKogut/mobile-task-manager-automation) | Appium, XCUITest, Espresso | For Appium, the batches its WebdriverIO reporter writes, or Allure results on a night without them; `xcresulttool` summaries; JUnit reports |
 | [flakemetry](https://github.com/AKogut/flakemetry) | Vitest, and Playwright for the dashboard | From the daily [`dogfood.yml`](../../.github/workflows/dogfood.yml): JUnit reports, and the batch its own reporter writes for the browser tests, steps included |
 
 The Flakemetry project's browser tests are the only ones in it with steps, so the overview lists the
 slowest of them, and each of those pages links to its traces.
+
+The Appium jobs write a batch per WebdriverIO worker with
+[`@flakemetry/wdio-reporter`](../../packages/wdio-reporter). `collect.mjs` joins the batches of a job
+into one run, as one Allure report was, and numbers the attempts of a spec file that WebdriverIO ran
+again in a later worker after those of its first worker. Those tests carry their WebdriverIO commands
+as a trace. A job without batches, which is every night before the reporter, is read from its Allure
+results, and a night already in the history is never read again. Both name a test by its spec file,
+suite and title, so a test keeps one history across the switch. A skipped test that never ran and a
+failed hook are the exceptions: Allure records the first without its suite and the second without its
+file or suite, and the reporter records both in full.
 
 ## How it is built
 

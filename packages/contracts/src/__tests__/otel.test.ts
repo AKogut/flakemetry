@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  assembleOtlpRun,
+  assembleOtlpTrace,
+  declaredSpanCount,
+  groupOtlpSpansByTrace,
   ingestRunBatchSchema,
   otlpToIngestBatch,
+  otlpTraceProblem,
   otlpTraceRequestSchema,
   RESOURCE_ATTR,
   SPAN_ATTR,
@@ -268,5 +273,158 @@ describe('otlpToIngestBatch child spans', () => {
   it('propagates the run trace id', () => {
     const batch = otlpToIngestBatch(otlpTraceRequestSchema.parse(withChildSpans()))
     expect(batch.run.traceId).toBe('a'.repeat(32))
+  })
+})
+
+const partsOf = (payload: ReturnType<typeof request>) => {
+  const parsed = otlpTraceRequestSchema.parse(payload)
+  const resources = { r1: parsed.resourceSpans[0]!.resource!.attributes }
+  const parts = parsed.resourceSpans[0]!.scopeSpans[0]!.spans.map((span) => ({
+    resource: 'r1',
+    span,
+  }))
+  return { resources, parts }
+}
+
+const permutations = <T>(items: T[]): T[][] =>
+  items.length <= 1
+    ? [items]
+    : items.flatMap((item, index) =>
+        permutations([...items.slice(0, index), ...items.slice(index + 1)]).map((rest) => [
+          item,
+          ...rest,
+        ]),
+      )
+
+describe('a run put back together from several exports', () => {
+  it('groups the spans of a request by trace and counts the ones it cannot place', () => {
+    const payload = withChildSpans()
+    const spans = payload.resourceSpans[0]!.scopeSpans[0]!.spans as unknown as Record<
+      string,
+      unknown
+    >[]
+    spans.push(
+      { ...spans[2]!, spanId: '1'.repeat(16), traceId: 'b'.repeat(32) },
+      { ...spans[2]!, spanId: undefined },
+      { ...spans[2]! },
+    )
+
+    const { traces, unaddressed } = groupOtlpSpansByTrace(otlpTraceRequestSchema.parse(payload))
+
+    expect(unaddressed).toBe(1)
+    expect(traces.map((trace) => [trace.traceId, trace.spans.length])).toEqual([
+      ['a'.repeat(32), 5],
+      ['b'.repeat(32), 1],
+    ])
+    expect(traces[0]!.runSpan?.spanId).toBe('b'.repeat(16))
+    expect(traces[1]!.runSpan).toBeUndefined()
+    expect(traces[0]!.resources).toHaveLength(1)
+  })
+
+  it('makes the same batch from the same spans in any order they arrive', () => {
+    const payload = withChildSpans()
+    const spans = payload.resourceSpans[0]!.scopeSpans[0]!.spans as unknown as Record<
+      string,
+      unknown
+    >[]
+    spans.push({
+      ...spans[1]!,
+      spanId: '9'.repeat(16),
+      attributes: [
+        { key: SPAN_ATTR.fingerprint, value: s('fp-cart') },
+        { key: SPAN_ATTR.title, value: s('adds an item') },
+        { key: SPAN_ATTR.filePath, value: s('e2e/cart.spec.ts') },
+        { key: SPAN_ATTR.status, value: s('pass') },
+      ],
+      events: [],
+    })
+    const { resources, parts } = partsOf(payload)
+    const expected = JSON.stringify(assembleOtlpRun(resources, parts))
+
+    const batches = permutations(parts).map((order) =>
+      JSON.stringify(assembleOtlpRun(resources, order)),
+    )
+
+    expect(batches).toHaveLength(720)
+    expect(new Set(batches)).toEqual(new Set([expected]))
+    const executions = JSON.parse(expected).executions as { title: string; retryOfIndex?: number }[]
+    expect(executions.map((execution) => execution.title)).toEqual([
+      'adds an item',
+      'logs in',
+      'logs in',
+    ])
+    expect(executions[2]!.retryOfIndex).toBe(1)
+  })
+
+  it('orders spans as a batch processor exports them, by end time, start time and span id', () => {
+    const { resources, parts } = partsOf(withChildSpans())
+    const assembled = assembleOtlpTrace(resources, [...parts].reverse())
+    const order = assembled.resourceSpans[0]!.scopeSpans[0]!.spans.map((span) => span.spanId)
+
+    expect(order).toEqual([
+      'f'.repeat(16),
+      'e'.repeat(16),
+      'c'.repeat(16),
+      'd'.repeat(16),
+      'b'.repeat(16),
+    ])
+  })
+
+  it('reads the span count a run span declares, and nothing else as one', () => {
+    const run = (value?: Record<string, unknown>) =>
+      otlpTraceRequestSchema.parse({
+        resourceSpans: [
+          {
+            scopeSpans: [
+              {
+                spans: [
+                  {
+                    name: SPAN_NAMES.run,
+                    startTimeUnixNano: '1',
+                    endTimeUnixNano: '2',
+                    attributes: value ? [{ key: SPAN_ATTR.traceSpanCount, value }] : [],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }).resourceSpans[0]!.scopeSpans[0]!.spans[0]!
+
+    expect(declaredSpanCount(run(i(1601)))).toBe(1601)
+    expect(declaredSpanCount(run())).toBeNull()
+    expect(declaredSpanCount(run(i(0)))).toBeNull()
+    expect(declaredSpanCount(run(s('many')))).toBeNull()
+  })
+
+  it('names the first span of a trace that cannot map, before anything is held', () => {
+    const problemOf = (payload: unknown) =>
+      otlpTraceProblem(groupOtlpSpansByTrace(otlpTraceRequestSchema.parse(payload)).traces[0]!)
+    const edit = (change: (spans: { attributes: { key: string; value: unknown }[] }[]) => void) => {
+      const payload = request()
+      change(
+        payload.resourceSpans[0]!.scopeSpans[0]!.spans as unknown as {
+          attributes: { key: string; value: unknown }[]
+        }[],
+      )
+      return payload
+    }
+
+    const untitled = edit((spans) => {
+      spans[1]!.attributes = spans[1]!.attributes.filter((attr) => attr.key !== SPAN_ATTR.title)
+    })
+    const badStatus = edit((spans) => {
+      spans[2]!.attributes.find((attr) => attr.key === SPAN_ATTR.status)!.value = s('banana')
+    })
+    const unbranched = request()
+    unbranched.resourceSpans[0]!.resource.attributes =
+      unbranched.resourceSpans[0]!.resource.attributes.filter(
+        (attr) => attr.key !== RESOURCE_ATTR.branch,
+      )
+
+    expect(problemOf(request())).toBeNull()
+    expect(problemOf(untitled)).toBe('test.case span missing required attributes')
+    expect(problemOf(badStatus)).toMatch(/^test\.case span d{16}: status: /)
+    expect(problemOf(unbranched)).toBe('missing required resource attributes')
   })
 })

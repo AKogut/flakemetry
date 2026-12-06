@@ -113,7 +113,7 @@ await page
   .evaluate((cell) => cell.scrollIntoView({ block: 'center' }))
 await beat('The platform under test went down. These runs say so, and no test is blamed for it.', 9)
 
-await open('playwright/flaky.html')
+await open('playwright/suite-health.html')
 await page.goto(await firstHref('a[href*="tests/"]'))
 const trace = await page
   .locator('a[href]')

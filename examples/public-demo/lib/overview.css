@@ -63,3 +63,11 @@
   min-width: 0;
   overflow-x: auto;
 }
+.snapshot-note {
+  font-size: 0.85rem;
+  margin: -0.75rem 0 1rem;
+}
+tr:target {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}

@@ -42,6 +42,7 @@ jobs:
     env:
       DATABASE_URL: postgresql://flakemetry:flakemetry@localhost:5432/flakemetry?schema=public
       FLAKEMETRY_ENDPOINT: http://localhost:4000
+      OTLP_GRPC_ENDPOINT: http://127.0.0.1:4317
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -50,7 +51,7 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version: 26
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
@@ -63,11 +64,11 @@ jobs:
 
       - name: Start the API and the worker
         run: |
-          pnpm --filter @flakemetry/api start > /tmp/api.log 2>&1 &
+          FLAKEMETRY_OTLP_GRPC_PORT=4317 pnpm --filter @flakemetry/api start > /tmp/api.log 2>&1 &
           pnpm --filter @flakemetry/worker start > /tmp/worker.log 2>&1 &
           for _ in $(seq 1 60); do
-            if curl -sf http://localhost:4000/health >/dev/null; then
-              echo "api healthy"
+            if curl -sf http://localhost:4000/health >/dev/null && grep -q 'taking OTLP over gRPC' /tmp/api.log; then
+              echo "api healthy, and taking OTLP over gRPC"
               exit 0
             fi
             sleep 2
@@ -85,9 +86,115 @@ jobs:
         env:
           FLAKEMETRY_TOKEN: ${{ env.VITEST5_TOKEN }}
         run: |
-          npm install --no-save --no-package-lock --no-audit --no-fund
+          npm ci --no-audit --no-fund
           node -e "const v = require('vitest/package.json').version; if (!v.startsWith('5.')) { console.error('expected Vitest 5, resolved ' + v); process.exit(1) }"
           npm run smoke || true
+
+      - name: WebdriverIO 9, a batch from each worker
+        working-directory: examples/reporter-smoke/wdio9
+        env:
+          FLAKEMETRY_TOKEN: ${{ env.WDIO9_TOKEN }}
+          FLAKEMETRY_OUTPUT_FILE: out/flakemetry-results.json
+        run: |
+          npm ci --no-audit --no-fund
+          node -e "const v = JSON.parse(require('fs').readFileSync('node_modules/@wdio/cli/package.json', 'utf8')).version; if (!v.startsWith('9.')) { console.error('expected WebdriverIO 9, resolved ' + v); process.exit(1) } console.log('WebdriverIO ' + v)"
+          npm run smoke || true
+
+      - name: WebdriverIO 10, a batch from each worker
+        working-directory: examples/reporter-smoke/wdio10
+        env:
+          FLAKEMETRY_TOKEN: ${{ env.WDIO10_TOKEN }}
+          FLAKEMETRY_OUTPUT_FILE: out/flakemetry-results.json
+        run: |
+          npm ci --no-audit --no-fund
+          node -e "const v = JSON.parse(require('fs').readFileSync('node_modules/@wdio/cli/package.json', 'utf8')).version; if (!v.startsWith('10.')) { console.error('expected WebdriverIO 10, resolved ' + v); process.exit(1) } console.log('WebdriverIO ' + v)"
+          npm run smoke || true
+
+      - name: The OpenTelemetry JavaScript SDK, as JSON and as protobuf
+        working-directory: examples/reporter-smoke
+        env:
+          OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${{ env.FLAKEMETRY_ENDPOINT }}/v1/traces
+        run: |
+          OTEL_EXPORTER_OTLP_TRACES_HEADERS="Authorization=Bearer%20$OTELJSON_TOKEN" \
+            node otel/send.mjs json
+          OTEL_EXPORTER_OTLP_TRACES_HEADERS="Authorization=Bearer%20$OTELPROTOBUF_TOKEN" \
+            node otel/send.mjs protobuf
+          OTEL_EXPORTER_OTLP_TRACES_COMPRESSION=gzip \
+          OTEL_EXPORTER_OTLP_TRACES_HEADERS="Authorization=Bearer%20$OTELPROTOBUFGZIP_TOKEN" \
+            node otel/send.mjs protobuf
+
+      - name: A run of 1,601 spans, in one export and as the default batch processor splits it
+        working-directory: examples/reporter-smoke
+        env:
+          OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${{ env.FLAKEMETRY_ENDPOINT }}/v1/traces
+        run: |
+          node otel/large-run.mjs "$RUNNER_TEMP/large-run.json"
+          OTEL_EXPORTER_OTLP_TRACES_HEADERS="Authorization=Bearer%20$OTELLARGEONE_TOKEN" \
+            node otel/send.mjs protobuf --run "$RUNNER_TEMP/large-run.json" --batch one
+          OTEL_EXPORTER_OTLP_TRACES_HEADERS="Authorization=Bearer%20$OTELLARGEJS_TOKEN" \
+            node otel/send.mjs protobuf --run "$RUNNER_TEMP/large-run.json" --batch default
+
+      - name: The OpenTelemetry JavaScript SDK over gRPC, alone and split by the default batch processor
+        working-directory: examples/reporter-smoke
+        env:
+          OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${{ env.OTLP_GRPC_ENDPOINT }}
+        run: |
+          OTEL_EXPORTER_OTLP_TRACES_HEADERS="authorization=Bearer%20$OTELGRPC_TOKEN" \
+            node otel/send.mjs grpc
+          OTEL_EXPORTER_OTLP_TRACES_COMPRESSION=gzip \
+          OTEL_EXPORTER_OTLP_TRACES_HEADERS="authorization=Bearer%20$OTELGRPCGZIP_TOKEN" \
+            node otel/send.mjs grpc
+          OTEL_EXPORTER_OTLP_TRACES_COMPRESSION=gzip \
+          OTEL_EXPORTER_OTLP_TRACES_HEADERS="authorization=Bearer%20$OTELLARGEGRPC_TOKEN" \
+            node otel/send.mjs grpc --run "$RUNNER_TEMP/large-run.json" --batch default
+
+      - name: An OpenTelemetry Collector's otlp exporter, gRPC with gzip by default
+        working-directory: examples/reporter-smoke
+        run: |
+          docker run -d --name collector --network host \
+            -e COLLECTOR_SMALL_ENDPOINT=127.0.0.1:4319 \
+            -e COLLECTOR_LARGE_ENDPOINT=127.0.0.1:4320 \
+            -e OTLP_GRPC_TARGET=127.0.0.1:4317 \
+            -e OTELCOLLECTOR_TOKEN -e OTELLARGECOLLECTOR_TOKEN \
+            -v "$PWD/otel/collector.yaml:/etc/otelcol/config.yaml:ro" \
+            otel/opentelemetry-collector-contrib:0.161.0 --config=/etc/otelcol/config.yaml
+          for _ in $(seq 1 30); do
+            if docker logs collector 2>&1 | grep -q 'Everything is ready'; then break; fi
+            sleep 1
+          done
+          OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://127.0.0.1:4319/v1/traces node otel/send.mjs json
+          OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://127.0.0.1:4320/v1/traces \
+            node otel/send.mjs json --run "$RUNNER_TEMP/large-run.json" --batch default
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: The OpenTelemetry Python SDK, as protobuf with gzip
+        working-directory: examples/reporter-smoke
+        env:
+          OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${{ env.FLAKEMETRY_ENDPOINT }}/v1/traces
+          OTEL_EXPORTER_OTLP_TRACES_PROTOCOL: http/protobuf
+          OTEL_EXPORTER_OTLP_TRACES_COMPRESSION: gzip
+        run: |
+          pip install --require-hashes -r otel/requirements.txt
+          OTEL_EXPORTER_OTLP_TRACES_HEADERS="Authorization=Bearer%20$OTELPYTHON_TOKEN" \
+            python otel/send.py
+          OTEL_EXPORTER_OTLP_TRACES_HEADERS="Authorization=Bearer%20$OTELLARGEPYTHON_TOKEN" \
+            python otel/send.py "$RUNNER_TEMP/large-run.json" --expect-split
+
+      - name: The OpenTelemetry Python SDK over gRPC, with gzip
+        working-directory: examples/reporter-smoke
+        env:
+          OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${{ env.OTLP_GRPC_ENDPOINT }}
+          OTEL_EXPORTER_OTLP_TRACES_PROTOCOL: grpc
+          OTEL_EXPORTER_OTLP_TRACES_INSECURE: 'true'
+          OTEL_EXPORTER_OTLP_TRACES_COMPRESSION: gzip
+        run: |
+          OTEL_EXPORTER_OTLP_TRACES_HEADERS="authorization=Bearer%20$OTELPYTHONGRPC_TOKEN" \
+            python otel/send.py
+          OTEL_EXPORTER_OTLP_TRACES_HEADERS="authorization=Bearer%20$OTELLARGEPYTHONGRPC_TOKEN" \
+            python otel/send.py "$RUNNER_TEMP/large-run.json" --expect-split
 
       - name: Run the rest on the oldest Node the reporters support
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -151,3 +258,4 @@ jobs:
         run: |
           echo '--- api ---'; cat /tmp/api.log || true
           echo '--- worker ---'; cat /tmp/worker.log || true
+          echo '--- collector ---'; docker logs collector || true

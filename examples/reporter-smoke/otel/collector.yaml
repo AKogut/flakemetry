@@ -1,0 +1,32 @@
+receivers:
+  otlp/small:
+    protocols:
+      http:
+        endpoint: ${env:COLLECTOR_SMALL_ENDPOINT}
+  otlp/large:
+    protocols:
+      http:
+        endpoint: ${env:COLLECTOR_LARGE_ENDPOINT}
+
+exporters:
+  otlp_grpc/small:
+    endpoint: ${env:OTLP_GRPC_TARGET}
+    tls:
+      insecure: true
+    headers:
+      authorization: Bearer ${env:OTELCOLLECTOR_TOKEN}
+  otlp_grpc/large:
+    endpoint: ${env:OTLP_GRPC_TARGET}
+    tls:
+      insecure: true
+    headers:
+      authorization: Bearer ${env:OTELLARGECOLLECTOR_TOKEN}
+
+service:
+  pipelines:
+    traces/small:
+      receivers: [otlp/small]
+      exporters: [otlp_grpc/small]
+    traces/large:
+      receivers: [otlp/large]
+      exporters: [otlp_grpc/large]

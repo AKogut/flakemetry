@@ -47,12 +47,101 @@ Then walk the story in the dashboard:
 3. **RCA panel** — the `orders` regression, explained with a likely cause and a suggested
    fix.
 
+## Point an OpenTelemetry exporter at it
+
+The [reporters](/guide/reporters) send their spans themselves. A suite instrumented with plain
+OpenTelemetry can send to `/v1/traces` directly, as long as its spans follow the
+[OTel test conventions](/concepts/otel-conventions): a `test.run` span, a `test.case` span for
+each execution, and the run attributes on the resource. Both OTLP/HTTP encodings are taken, so the
+`http/protobuf` default of the Java, Go, Python and .NET SDKs and of the collector's `otlphttp`
+exporter works as it is:
+
+```bash
+export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://localhost:4000/v1/traces
+export OTEL_EXPORTER_OTLP_TRACES_PROTOCOL=http/protobuf
+export OTEL_EXPORTER_OTLP_TRACES_COMPRESSION=gzip
+export OTEL_EXPORTER_OTLP_TRACES_HEADERS="Authorization=Bearer%20fmk_..."
+```
+
+The token is a project token with the `ingest` scope, and `%20` is the space between `Bearer` and
+the token, which the variable needs percent-encoded. `http/json` works the same way.
+
+The batch span processor can keep its defaults. It exports 512 spans at a time, so a run reaches
+the API as several requests, in whatever order they arrive. The API holds them by trace until the
+`test.run` span has come, waits 15 seconds for the exports still in flight, and stores the run as
+if it had arrived in one request. Flush the provider when the run is over, as any short-lived
+process has to, or the last spans never leave it. A span that arrives after its run was stored is
+answered with a partial success saying so, which the SDK logs as a warning, and a trace whose
+`test.run` span never arrives is listed on the runs page after 6 hours.
+[Runs in several exports](/concepts/otel-conventions#runs-in-several-exports) has the details,
+and the [encodings](/concepts/otel-conventions#encodings) section lists what the API answers to
+each request.
+
+### Over gRPC
+
+The quickstart also serves OTLP over gRPC on port `4317`, the port exporters default to, so the
+`grpc` protocol works too:
+
+```bash
+export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://localhost:4317
+export OTEL_EXPORTER_OTLP_TRACES_PROTOCOL=grpc
+export OTEL_EXPORTER_OTLP_TRACES_INSECURE=true
+export OTEL_EXPORTER_OTLP_TRACES_COMPRESSION=gzip
+export OTEL_EXPORTER_OTLP_TRACES_HEADERS="authorization=Bearer%20fmk_..."
+```
+
+The endpoint has no path, `http://` and `INSECURE=true` mean plaintext, which is what the
+quickstart serves on `localhost`, and the header is the same token. Elsewhere the API serves gRPC
+only when `FLAKEMETRY_OTLP_GRPC_PORT` is set, and is reached through TLS:
+[`deploy/compose`](https://github.com/AKogut/flakemetry/tree/main/deploy/compose) routes gRPC on
+the API's own hostname, port 443, and the Helm chart has `api.otlpGrpc` and `ingress.otlpGrpc`.
+
+A collector that already sends traces elsewhere needs one more exporter, its `otlp` exporter
+(`otlp_grpc` in recent releases), with its defaults:
+
+```yaml
+exporters:
+  otlp_grpc/flakemetry:
+    endpoint: api.flakemetry.example.com:443
+    headers:
+      authorization: Bearer ${env:FLAKEMETRY_TOKEN}
+```
+
+The run arrives the same over gRPC as over HTTP, split into as many exports as the batch processor
+or the collector makes. [Transports](/concepts/otel-conventions#transports) lists what the API
+answers over gRPC: the codes the OTLP specification gives, with the delay to retry after when a
+limit or backpressure refuses an export.
+
+Behind an OpenTelemetry Collector, which retries a failed export for up to five minutes, raise
+`FLAKEMETRY_OTLP_GRACE_MS` on the worker to the collector's retry time, so a retried export still
+counts toward its run.
+
 ## Configuration
 
 Every knob — artifact storage, retention, scoring policy, AI provider — is an environment
 variable. See the [Configuration reference](/reference/configuration) for the complete
 list, and the [Threat model](/reference/threat-model) for the transport and token
 hardening story.
+
+### Root-cause analysis on your own hardware
+
+To keep failure data on your machines, point the worker at an Ollama server:
+
+```bash
+FLAKEMETRY_AI_RCA=true
+FLAKEMETRY_AI_PROVIDER=ollama
+FLAKEMETRY_AI_ENDPOINT=http://ollama:11434
+FLAKEMETRY_AI_MODEL=qwen2.5:7b
+```
+
+Without `FLAKEMETRY_AI_ENDPOINT`, the worker reads `OLLAMA_HOST` as Ollama does, with or
+without a scheme. A GPU is not required. On four CPU cores a 7B model takes up to about a
+minute an analysis, and the Ollama provider allows two minutes by default
+(`FLAKEMETRY_AI_TIMEOUT_MS`). Analyses stop when four fifths of a job's lease has passed, four
+minutes by default, so a run with many new failures may leave some of them unanalysed. Raise
+`FLAKEMETRY_QUEUE_VISIBILITY_MS` to give each run more time. The temperature defaults to `0`
+and Ollama gets a fixed seed, so a failure gets the model's most likely explanation rather than
+a different one on each run.
 
 ## Production deployment
 
@@ -70,6 +159,19 @@ fallback to the development password. Its
 [README](https://github.com/AKogut/flakemetry/blob/main/deploy/compose/README.md) covers DNS,
 the OAuth app, backups, and why the object store needs a public hostname even for traffic
 that never leaves the machine.
+
+### Behind a proxy
+
+The ingestion API limits failed tokens and requests per client address, so it has to know
+the client's address. Clients that connect to it directly, as in the quickstart, need nothing.
+Behind a reverse proxy, a load balancer or an ingress controller, every connection comes from
+the proxy, and `FLAKEMETRY_TRUST_PROXY` tells the API which peers to believe when they name
+the client in `X-Forwarded-For`. `deploy/compose` sets it for Caddy, and the Helm chart sets it
+for an ingress controller through `api.trustProxy`. Left unset behind a proxy, all clients
+share the proxy's address and one bad token locks out everyone for a minute. Set where clients
+can reach the API directly, it lets a client claim any address and slip both limits. The
+[Configuration reference](/reference/configuration#rate-limits-and-the-client-address) has the
+values it takes and the limits themselves.
 
 ### Verify an image before you run it
 

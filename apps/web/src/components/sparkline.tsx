@@ -13,23 +13,25 @@ export interface SparklinePoint {
   startedAt: Date
 }
 
-export const Sparkline = ({ points }: { points: SparklinePoint[] }) => {
+export const Sparkline = ({ points, slots }: { points: SparklinePoint[]; slots: number }) => {
   if (points.length === 0) return <div className="muted">No history yet.</div>
 
   const barWidth = 9
   const gap = 3
   const height = 34
-  const width = points.length * (barWidth + gap) - gap
+  const width = Math.max(points.length, slots) * (barWidth + gap) - gap
 
   return (
     <svg
       className="sparkline"
       width="100%"
       height={height}
-      viewBox={`0 0 ${Math.max(width, 1)} ${height}`}
+      viewBox={`0 0 ${width} ${height}`}
       preserveAspectRatio="none"
       role="img"
-      aria-label={`Last ${points.length} executions, oldest first`}
+      aria-label={
+        points.length === 1 ? 'Last execution' : `Last ${points.length} executions, oldest first`
+      }
     >
       {points.map((point, index) => {
         const barHeight = point.status === 'skip' ? 8 : point.status === 'pass' ? 16 : height

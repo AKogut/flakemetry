@@ -182,6 +182,28 @@ describe('step spans', () => {
     expect(stepSpan.parentSpanContext?.spanId).toBe(caseSpan.spanContext().spanId)
     expect(httpSpan.parentSpanContext?.spanId).toBe(stepSpan.spanContext().spanId)
   })
+
+  it('declares on the run span every span it emits, nested steps and the run span included', () => {
+    const exporter = new InMemorySpanExporter()
+    const provider = new TracerProvider({
+      spanProcessors: [new SimpleSpanProcessor({ exporter })],
+    })
+    const recorder = recorderWithSteps()
+    recorder.record({
+      filePath: 'e2e/cart.spec.ts',
+      suite: 'cart',
+      title: 'adds an item',
+      status: 'pass',
+      startedAt: new Date('2026-07-16T10:00:03Z'),
+      durationMs: 300,
+    })
+    emitRunSpans(provider.getTracer('test'), recorder)
+
+    const spans = exporter.getFinishedSpans()
+    const runSpan = spans.find((s) => s.name === SPAN_NAMES.run)!
+    expect(spans).toHaveLength(5)
+    expect(runSpan.attributes[SPAN_ATTR.traceSpanCount]).toBe(spans.length)
+  })
 })
 
 describe('ingest client', () => {

@@ -3,7 +3,20 @@
 Once a few runs have landed, the dashboard turns them into answers. Here is the path from
 raw runs to a decision.
 
-## 1. The flaky board
+## 1. A run, test by test
+
+Each row of **Runs** opens the run. Its counts read as they do in the list, passed, failed,
+flaky and skipped, and each is an attempt, so a test retried twice counts three times. A
+green row with failures in it is a run whose failed attempts all passed on a retry: the
+page says so, lists those tests with every attempt, and puts the tests that failed for good
+first, each with the start of its error. A failure that scoring sets aside, because most of
+the suite failed in that run or many tests failed the same way while the test passed on that
+commit elsewhere, says so with its reason code. A run that failed before reporting any test
+says that too. Each test links to its page with that execution selected, and to its trace
+where it recorded one. Each list shows its first 100 tests in file order, and
+`GET /v1/runs/{id}` returns every execution of the run.
+
+## 2. The flaky board
 
 The flaky board ranks tests that have needed a retry or failed outside a run where most of
 the suite failed, by flaky score, worst first. The score is a Beta-Binomial estimate with
@@ -12,7 +25,7 @@ neither is not ranked, because its score only says how little history it has. A 
 run still does not brand a test as flaky: quarantine needs enough runs and a score above the
 bar.
 
-## 2. Reason codes
+## 3. Reason codes
 
 Open a test and the score breaks into **reason codes** — the human-readable evidence
 behind the number:
@@ -27,26 +40,26 @@ Because every score ships with its reasons, you can trust it — or argue with i
 of taking a black-box number on faith. See [Flaky scoring](/concepts/flaky-scoring) for
 the model.
 
-## 3. Test history that survives refactors
+## 4. Test history that survives refactors
 
 A test's history does not reset when you move or rename its file. The
 [test identity engine](/concepts/test-identity) stitches executions across refactors, so
 the flaky score reflects the test's real long-run behaviour rather than the age of its
 current file path.
 
-## 4. Root-cause on failures
+## 5. Root-cause on failures
 
 For genuinely new failure signatures, the [AI RCA](/concepts/ai-rca) panel offers a
 structured "likely cause + suggested action". Failures are normalized and clustered first,
 so only new signatures reach the model — root-cause without a per-failure LLM bill.
 
-## 5. Guard your pull requests
+## 6. Guard your pull requests
 
 Wire the [GitHub Action](/guide/github-action) in and every PR gets a sticky comment plus a
 quality gate that distinguishes _new_ failures this change introduced from tests that
 already flake on the base branch — blocking only what the change actually broke.
 
-## 6. Track the trend
+## 7. Track the trend
 
 The **Test health** page answers the executive question: is flakiness improving or
 degrading? It reports the **tests that passed on a retry** each week, the tests that **crossed

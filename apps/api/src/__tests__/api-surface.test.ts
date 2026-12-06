@@ -1,8 +1,8 @@
-import { readFileSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
+import { readdirSync, readFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { REST_ENDPOINTS, TRPC_PROCEDURES } from '@flakemetry/contracts'
+import { OTLP_CONTENT_TYPES, REST_ENDPOINTS, TRPC_PROCEDURES } from '@flakemetry/contracts'
 import type { PrismaClient } from '@flakemetry/db'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
@@ -24,10 +24,10 @@ afterAll(async () => {
 // split across lines. Read the declarations instead: that is where a new route is
 // actually added, and it cannot nest away from us.
 const declaredPaths = (): string[] => {
-  const source = readFileSync(
-    resolve(dirname(fileURLToPath(import.meta.url)), '..', 'app.ts'),
-    'utf8',
-  )
+  const src = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+  const source = ['app.ts', ...readdirSync(join(src, 'routes')).map((file) => join('routes', file))]
+    .map((file) => readFileSync(join(src, file), 'utf8'))
+    .join('\n')
   const inApp = [...source.matchAll(/\bapp\.(?:get|post|put|patch|delete)\(\s*'([^']+)'/g)].map(
     (match) => match[1]!,
   )
@@ -93,6 +93,50 @@ describe('the machine-readable description covers the whole surface', () => {
       const operation = document.paths[path]?.[endpoint.method.toLowerCase()]
       expect(operation?.requestBody, `${endpoint.path} has no requestBody`).toBeDefined()
     }
+  })
+
+  it('describes /v1/traces in both encodings it takes and answers in', () => {
+    const traces = document.paths['/v1/traces']?.post as {
+      requestBody: { content: Record<string, { schema?: { description?: string } }> }
+      responses: Record<string, { content?: Record<string, unknown> }>
+    }
+
+    expect(Object.keys(traces.requestBody.content)).toEqual([
+      OTLP_CONTENT_TYPES.json,
+      OTLP_CONTENT_TYPES.protobuf,
+    ])
+    expect(traces.requestBody.content[OTLP_CONTENT_TYPES.protobuf]?.schema?.description).toMatch(
+      /ExportTraceServiceRequest/,
+    )
+    expect(Object.keys(traces.responses['200']?.content ?? {})).toEqual([
+      OTLP_CONTENT_TYPES.json,
+      OTLP_CONTENT_TYPES.protobuf,
+    ])
+    expect(traces.responses['415']).toBeDefined()
+  })
+
+  it('takes exactly the content types the document lists for /v1/traces', async () => {
+    const listed = Object.keys(
+      (document.paths['/v1/traces']?.post as { requestBody: { content: object } }).requestBody
+        .content,
+    )
+    for (const type of listed) {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/v1/traces',
+        headers: { 'content-type': type },
+        payload: type === OTLP_CONTENT_TYPES.json ? '{}' : Buffer.alloc(0),
+      })
+      expect([type, response.statusCode]).toEqual([type, 401])
+    }
+    const other = await app.inject({
+      method: 'POST',
+      url: '/v1/traces',
+      headers: { 'content-type': 'text/plain' },
+      payload: '{}',
+    })
+    expect(other.statusCode).toBe(415)
+    expect(other.headers['accept-post']).toBe(listed.join(', '))
   })
 
   it('leaves the unauthenticated endpoints unauthenticated', () => {

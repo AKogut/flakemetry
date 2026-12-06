@@ -27,6 +27,6 @@ Test executions are modelled as OpenTelemetry spans from day one. Reporters emit
 
 ## Implementation status
 
-- **Live**: `POST /v1/traces` accepts OTLP/HTTP **JSON** (`ExportTraceServiceRequest`). The SDK exports real spans through `@opentelemetry/exporter-trace-otlp-http`; the reporter uses OTLP by default with a JSON fallback that buffers to disk.
+- **Live**: `POST /v1/traces` accepts OTLP/HTTP `ExportTraceServiceRequest` as **JSON** and, since #546, as binary **protobuf** (`application/x-protobuf`), both mapped to the same batch. The SDK exports real spans through `@opentelemetry/exporter-trace-otlp-http`; the reporter uses OTLP by default with a JSON fallback that buffers to disk.
 - The receiver normalizes OTLP spans (`test.run` + `test.case`) into the internal `ingestRunBatch` at the API edge (`otlpToIngestBatch`), then enqueues that normalized form. Keeping a single normalized queue payload means the worker, identity engine and scoring stay transport-agnostic. `POST /v1/ingest` remains as the direct normalized-JSON entry point (used internally and in tests).
-- **Deferred**: OTLP **protobuf** encoding (`application/x-protobuf`) and gRPC. The span/resource semantic model is identical across encodings, so this is an exporter/parser addition, not a model change.
+- **Live since #568**: OTLP/gRPC, `TraceService/Export` on a port of its own (`FLAKEMETRY_OTLP_GRPC_PORT`, `4317` by convention), off unless set. As this ADR expected, it was a receiver addition and not a model change: the message is decoded by the same protobuf decoder as an `application/x-protobuf` body and handed to the same code `/v1/traces` runs, so the same spans make the same batch over either transport.

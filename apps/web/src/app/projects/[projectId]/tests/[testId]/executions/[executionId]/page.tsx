@@ -4,7 +4,9 @@ import { projectArtifactPrefix, resolveObjectStore } from '@flakemetry/storage'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 
+import { SharedSetupNote, TraceDurations } from '@/components/trace-duration'
 import { TraceWaterfall } from '@/components/trace-waterfall'
+import { traceDuration } from '@/lib/trace-duration'
 import { requireProjectViewer } from '@/lib/viewer'
 
 const prisma = getPrismaClient()
@@ -31,6 +33,7 @@ export default async function ExecutionTracePage({
     keyPrefix: projectArtifactPrefix(trace.orgId, projectId),
   })
   const testBase = `/projects/${projectId}/tests/${testId}`
+  const duration = traceDuration(trace.durationMs, trace.spans)
 
   return (
     <>
@@ -53,7 +56,7 @@ export default async function ExecutionTracePage({
           <div style={{ color: statusTone[trace.status], fontWeight: 600, fontSize: '1.1rem' }}>
             {trace.status}
           </div>
-          <div className="muted">{trace.durationMs}ms</div>
+          <TraceDurations {...duration} />
           {trace.hasRca ? (
             <Link
               href={`${testBase}?execution=${trace.id}`}
@@ -75,6 +78,7 @@ export default async function ExecutionTracePage({
         <div className="rca-label" style={{ marginBottom: '0.6rem' }}>
           Span waterfall
         </div>
+        <SharedSetupNote {...duration} />
         <TraceWaterfall spans={trace.spans} rootSpanId={trace.rootSpanId} />
       </div>
 

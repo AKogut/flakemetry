@@ -20,7 +20,7 @@ Flakemetry records every test execution as an OpenTelemetry span, keeps its hist
 
 [![Flakemetry on the real history of public test suites](docs/demo.gif)](https://akogut.github.io/flakemetry/demo/)
 
-<div align="center"><sub>Recorded from the live demo on 4 November 2026 · <a href="https://akogut.github.io/flakemetry/demo/"><b>open it as it is today</b></a> · <a href="https://akogut.github.io/flakemetry/flakemetry-demo.mp4">one-minute walkthrough</a> · <a href="examples/public-demo/README.md">how the demo is built</a></sub></div>
+<div align="center"><sub>Recorded from the live demo on 29 November 2026 · <a href="https://akogut.github.io/flakemetry/demo/"><b>open it as it is today</b></a> · <a href="https://akogut.github.io/flakemetry/flakemetry-demo.mp4">one-minute walkthrough</a> · <a href="examples/public-demo/README.md">how the demo is built</a></sub></div>
 
 ## What it found on real suites
 
@@ -40,7 +40,7 @@ The [live demo](https://akogut.github.io/flakemetry/demo/) runs on the real CI h
 | **Which change, and what it costs** | The commit a test stopped being reliable at, and the CI minutes and engineer hours a flaky test spends. |
 | **Acts on what it finds** | Auto-quarantine, tracker issues filed and closed as tests recover, health badges, Slack, Discord, email and signed webhooks. |
 | **CI-native** | A GitHub Action, a sticky PR comment and a gate that blocks only new failures. Ingestion answers `202` and never blocks CI. |
-| **Any runner** | Reporters for Playwright, Vitest, Jest and pytest. Allure results, XCUITest summaries and JUnit XML through the CLI. |
+| **Any runner** | Reporters for Playwright, Vitest, Jest, WebdriverIO and pytest. Allure results, XCUITest summaries and JUnit XML through the CLI. |
 | **Open and yours** | Read-only REST API with OpenAPI, a CLI, plugins, full export and verified deletion. Self-hosted with `docker compose up` or Helm, MIT. |
 
 ## Engineering highlights
@@ -51,6 +51,7 @@ The [live demo](https://akogut.github.io/flakemetry/demo/) runs on the real CI h
 - **Tenant isolation is proved, not asserted.** Two structurally identical tenants run through 21 list queries, 9 lookups with a foreign id and 3 write paths, and a guard fails when a new project-scoped query is not covered. Row-level security is not enabled, and the threat model says so. [#277](https://github.com/AKogut/flakemetry/pull/277)
 - **Webhooks are signed and resist SSRF.** Every address a hostname resolves to must be public before the request, redirects are never followed, an 8-second timeout bounds a hung receiver, and the HMAC-SHA256 covers a timestamp against replay. DNS rebinding is documented as not fully closed. [#247](https://github.com/AKogut/flakemetry/pull/247)
 - **Green CI that tested nothing, found twice.** Turbo's strict env mode hid `DATABASE_URL`, so 31 database tests skipped in silence until `REQUIRE_DB=1` made a missing database fail the run, and CI went from 91 tests executing to 122 [#111](https://github.com/AKogut/flakemetry/pull/111). The Vitest reporter delivered nothing on Vitest 4 while its unit tests passed [#229](https://github.com/AKogut/flakemetry/pull/229), so every reporter now runs against a live stack in CI [#237](https://github.com/AKogut/flakemetry/pull/237).
+- **The dashboard's first browser tests found what unit tests could not.** A Playwright suite with axe on every page found a seed that had aged out of every window, five unlabelled selects, 3.2:1 button contrast, a "shown once" token that came back on every reload, and a Content-Security-Policy that made WebKit, Safari's engine, load nothing on localhost. It now runs in Chromium and WebKit on every dashboard change. [#514](https://github.com/AKogut/flakemetry/pull/514) · [#520](https://github.com/AKogut/flakemetry/pull/520) · [#524](https://github.com/AKogut/flakemetry/pull/524)
 - **The Helm chart never installed on a fresh cluster.** Its migration hook needed a ServiceAccount and a Secret that Helm had not created yet, and CI only linted and templated the chart. CI now installs and upgrades it on a kind cluster. [#352](https://github.com/AKogut/flakemetry/pull/352)
 
 The reasoning behind these decisions is on the [engineering page](https://akogut.github.io/flakemetry/engineering/).
@@ -64,7 +65,7 @@ config:
     wrappingWidth: 480
 ---
 flowchart TD
-  R["Reporter · OTLP · GitHub Action"] -- "OTLP-HTTP (JSON), idempotency key" --> API["Ingestion API (Fastify)<br/>validate + enqueue"]
+  R["Reporter · OTLP · GitHub Action"] -- "OTLP over HTTP or gRPC, idempotency key" --> API["Ingestion API (Fastify)<br/>validate + enqueue"]
   API -. "202, never blocks CI" .-> R
   API -- "durable queue (Postgres SKIP LOCKED)" --> W["Workers<br/>normalize → test identity → flaky scoring<br/>→ signature clustering → AI RCA"]
   W --> PG[("PostgreSQL<br/>relational + JSONB")] & OS[("Object store<br/>S3 / MinIO")]
@@ -91,6 +92,7 @@ The dashboard is on [localhost:3000](http://localhost:3000) and the ingestion AP
 - **Playwright**: [`@flakemetry/playwright-reporter`](https://akogut.github.io/flakemetry/guide/reporters#playwright)
 - **Vitest**: [`@flakemetry/vitest-reporter`](https://akogut.github.io/flakemetry/guide/reporters#vitest)
 - **Jest**: [`@flakemetry/jest-reporter`](https://akogut.github.io/flakemetry/guide/reporters#jest)
+- **WebdriverIO**: [`@flakemetry/wdio-reporter`](https://akogut.github.io/flakemetry/guide/reporters#webdriverio), for WebdriverIO 9 and 10
 - **pytest**: [`pytest-flakemetry`](https://akogut.github.io/flakemetry/guide/reporters#pytest), installed from this repository until it is on PyPI
 - **Anything else**: Allure, XCUITest and JUnit XML through [`@flakemetry/cli`](https://akogut.github.io/flakemetry/guide/junit)
 
@@ -135,7 +137,7 @@ packages/
   storage/            object storage for artifacts
   plugin-host/        loads plugins and runs their hooks under a deadline
   sdk/                OpenTelemetry instrumentation and ingest client
-  reporter/  vitest-reporter/  jest-reporter/   Playwright, Vitest and Jest reporters
+  reporter/  vitest-reporter/  jest-reporter/  wdio-reporter/   Playwright, Vitest, Jest and WebdriverIO reporters
   pytest-flakemetry/  pytest plugin (Python)
   cli/                @flakemetry/cli
   build-config/  eslint-config/  tsconfig/   shared tooling

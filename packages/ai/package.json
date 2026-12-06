@@ -1,6 +1,6 @@
 {
   "name": "@flakemetry/ai",
-  "version": "0.0.6",
+  "version": "0.0.9",
   "description": "LLM provider abstraction and root-cause analysis",
   "license": "MIT",
   "author": "Andrii Kohut",
@@ -41,7 +41,7 @@
     "vitest": "^5.1.1"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.13.0",
+    "@anthropic-ai/sdk": "^1.14.0",
     "@flakemetry/contracts": "workspace:*",
     "zod": "^4.6.7"
   },

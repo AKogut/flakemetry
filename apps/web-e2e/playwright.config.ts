@@ -1,4 +1,4 @@
-import { defineConfig, devices, type ReporterDescription } from '@playwright/test'
+import { defineConfig, devices, type Project, type ReporterDescription } from '@playwright/test'
 
 import { OWNER } from './support/seeded'
 
@@ -11,6 +11,30 @@ const reporters: ReporterDescription[] = [
   ['html', { open: 'never' }],
   ...(recordsForFlakemetry ? [['@flakemetry/playwright-reporter'] as ReporterDescription] : []),
 ]
+
+const BROWSERS: Record<string, Project> = {
+  chromium: { use: { ...devices['Desktop Chrome'] } },
+  webkit: {
+    use: { ...devices['Desktop Safari'] },
+    testMatch: [
+      'tests/signing-in.spec.ts',
+      'tests/flaky-board.spec.ts',
+      'tests/trace.spec.ts',
+      'tests/policy.spec.ts',
+      'tests/run.spec.ts',
+    ],
+  },
+}
+
+const projects = (process.env.E2E_BROWSERS?.split(',') ?? Object.keys(BROWSERS)).map((name) => {
+  const browser = BROWSERS[name.trim()]
+  if (!browser) {
+    throw new Error(
+      `E2E_BROWSERS names "${name}"; choose from ${Object.keys(BROWSERS).join(', ')}.`,
+    )
+  }
+  return { name: name.trim(), ...browser }
+})
 
 export default defineConfig({
   testDir: '.',
@@ -26,7 +50,7 @@ export default defineConfig({
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects,
   webServer: {
     command: 'pnpm --filter @flakemetry/web start',
     url: `${baseURL}/health`,

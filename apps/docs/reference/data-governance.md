@@ -43,6 +43,10 @@ only way to tell a truncated download from a small project — both are valid gz
 | `ingestion_job` | The ingestion queue. Its payloads are the runs and executions already in the archive. |
 | `data_request` | This audit log itself — a record about the tenant rather than part of it. |
 
+An OpenTelemetry run sent in several exports is held until it is whole, so the archive also
+carries `otlp_trace`, one row for each such trace and what became of it, and
+`otlp_staged_span`, the spans of a run that has not finished arriving.
+
 Artifacts are listed, not inlined: the archive carries the key, size and timestamp of every
 stored object so you can fetch the bytes from your own bucket. Base64 inside an NDJSON
 stream would inflate a multi-gigabyte export by a third for no gain.
@@ -76,6 +80,13 @@ If you set an artifact window shorter than the execution window, the execution w
 Daily rollups outlive the raw executions they were computed from. That is deliberate —
 they carry no error text, no artifact keys and no identifiers beyond the test itself, which
 is what makes long-range trends possible on a short retention window.
+
+Error signatures and their root-cause analyses outlive the executions too. An analysis is
+written once per signature, on the first failure that has it, and every later failure with the
+same error shows it; the model is not asked again about a signature it has already seen. So
+when retention prunes the failure an analysis was written for, the analysis stays and keeps
+that failure's start time, and the test page says the failure is no longer retained. Deleting
+the project removes them with everything else.
 
 ## Deletion
 

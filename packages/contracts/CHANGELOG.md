@@ -1,5 +1,29 @@
 # @flakemetry/contracts
 
+## 0.8.0
+
+### Minor Changes
+
+- 47937b0: `groupOtlpSpansByTrace` splits an OTLP request into its traces, `otlpTraceProblem` reports the first span of a trace that cannot map, and `assembleOtlpTrace` and `assembleOtlpRun` put the spans of one trace, from however many requests, back together in the order a batch span processor exports them and map them into a run batch. `SPAN_ATTR.traceSpanCount` names `flakemetry.trace.span_count`, the number of spans a `test.run` span says its trace holds, which `declaredSpanCount` reads.
+
+## 0.7.0
+
+### Minor Changes
+
+- 9b59216: `OTLP_CONTENT_TYPES` names the two OTLP/HTTP encodings `/v1/traces` takes, JSON and binary protobuf. A REST endpoint can list the other content types its body may come in under `request.alsoAccepts`, and the OpenAPI document and the API reference describe each of them. The `/v1/traces` entry now says it answers `200` with an `ExportTraceServiceResponse`, which it always did, rather than `202`.
+- 9b5fce1: A run has a page of its own in the dashboard, and `GET /v1/runs/{id}` returns what that page needs. A run carries `ciRunId`, `shardIndex` and `shardTotal`, and `ciRunUrl`, a link to its GitHub Actions run when the project has a GitHub repository. Each execution carries `startedAt`, `hasSpans`, and `setAside`, which is `mass` or `shared` when scoring leaves the failure out of its test's score. A run's `counts` are now the counts the run stored when it was ingested, the same numbers `GET /v1/runs` lists, so the two agree after retention has removed some of its executions. `@flakemetry/core` exports `SET_ASIDE_REASON`, the code and wording of each reason a failure is set aside.
+
+## 0.6.0
+
+### Minor Changes
+
+- d6be269: A root-cause analysis now outlives the failure it was written for. `executionId` on an RCA report is `null` when retention has pruned that failure, and a repeat failure that shares its error signature still gets the report back from `GET /v1/executions/:executionId/rca`. `KNOWN_ISSUE_MODEL` names the `llmModel` of an explanation taken from a known issue rather than from a language model.
+- c904d7b: `scoreBand(score, flakyThreshold)` says where a flaky score stands against a project's quarantine bar: `below` under half of the bar, `approaching` from half of it, and `reached` at or above it. The dashboard colours a score by its band, so a score below the bar no longer reads as healthy and the colour moves when a project changes its bar.
+
+### Patch Changes
+
+- 56bc190: The CLI now says when `flakemetry.yml` sets a key that takes no effect. Only `endpoint` and `notifications.channels` are used from the file. `project`, `flaky`, `quarantine`, `ai`, `ignore` and `retention` still validate but never reach the server, so anyone who can push cannot change scoring or quarantine for the whole project. Every command that reads the file names those keys once on stderr and says where each setting lives instead: the Policy page and its `FLAKEMETRY_*` variable. `ignore` has no equivalent. `flakemetry doctor` lists them as a warning without changing its exit code. `flakemetry config` prints only the values in force, and with `--json` it lists the rest under `withoutEffect`. The schema describes those keys as having no effect, and `configKeysWithoutEffect` returns the ones a file sets.
+
 ## 0.5.0
 
 ### Minor Changes

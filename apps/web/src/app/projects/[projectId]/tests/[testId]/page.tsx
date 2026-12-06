@@ -24,11 +24,10 @@ import { setTestQuarantine } from '@/lib/actions/quarantine'
 import { updateClusterKnownIssue } from '@/lib/actions/rca'
 import { formatExecutionDuration, formatPercent, formatWhen, testLocation } from '@/lib/format'
 import { describeRelatedFailures } from '@/lib/related-failures'
+import { TEST_HISTORY_LIMIT } from '@/lib/test-history'
 import { requireProjectViewer } from '@/lib/viewer'
 
 const prisma = getPrismaClient()
-
-const HISTORY_LIMIT = 60
 
 const statusTone: Record<string, string> = {
   pass: 'var(--pass)',
@@ -49,7 +48,7 @@ export default async function TestDetailPage({
   const { project: access, user, isMember } = await requireProjectViewer(projectId)
   const canSplit = isMember && (access.role === 'owner' || access.role === 'admin')
 
-  const test = await getTest(prisma, projectId, testId, HISTORY_LIMIT)
+  const test = await getTest(prisma, projectId, testId, TEST_HISTORY_LIMIT)
   const bisect = await getFlakeBisect(prisma, projectId, testId)
   const tracker = await prisma.trackerIssue.findUnique({
     where: { testIdentityId: testId },
@@ -76,8 +75,11 @@ export default async function TestDetailPage({
   const failures = timeline.filter((point) => point.status === 'fail')
   const selected =
     failures.find((point) => point.executionId === selectedExecutionId) ?? failures[0] ?? null
+  const highlightedId = timeline.some((point) => point.executionId === selectedExecutionId)
+    ? selectedExecutionId
+    : selected?.executionId
   const rca = selected
-    ? await getExecutionRca(prisma, projectId, selected.executionId, HISTORY_LIMIT)
+    ? await getExecutionRca(prisma, projectId, selected.executionId, TEST_HISTORY_LIMIT)
     : null
   const rcaReport = rca?.report ?? null
   const rcaOccurrence =
@@ -231,7 +233,7 @@ export default async function TestDetailPage({
         <div className="rca-label">
           {timeline.length === 1 ? 'Last execution' : `Last ${timeline.length} executions`}
         </div>
-        <Sparkline points={test.history} />
+        <Sparkline points={test.history} slots={TEST_HISTORY_LIMIT} />
         <div className="muted" style={{ fontSize: '0.78rem', marginTop: '0.4rem' }}>
           oldest → newest
         </div>
@@ -557,7 +559,12 @@ export default async function TestDetailPage({
 
       {rcaReport ? (
         <div style={{ marginBottom: '1.25rem' }}>
-          <RcaPanel report={rcaReport} feedback={rcaFeedback} occurrence={rcaOccurrence} />
+          <RcaPanel
+            report={rcaReport}
+            feedback={rcaFeedback}
+            occurrence={rcaOccurrence}
+            knownIssue={rca?.knownIssue ?? null}
+          />
         </div>
       ) : null}
 
@@ -645,8 +652,10 @@ export default async function TestDetailPage({
               {timeline.map((point) => (
                 <tr
                   key={point.executionId}
+                  id={`execution-${point.executionId}`}
+                  aria-current={highlightedId === point.executionId ? 'true' : undefined}
                   style={
-                    selected?.executionId === point.executionId
+                    highlightedId === point.executionId
                       ? { background: 'var(--surface-2)' }
                       : undefined
                   }
@@ -655,7 +664,11 @@ export default async function TestDetailPage({
                     {point.status}
                   </td>
                   <td className="muted">#{point.attempt}</td>
-                  <td className="mono">{point.commitSha.slice(0, 7)}</td>
+                  <td className="mono">
+                    <a href={`/projects/${projectId}/runs/${point.runId}`} className="run-link">
+                      {point.commitSha.slice(0, 7)}
+                    </a>
+                  </td>
                   <td className="mono muted">{point.branch}</td>
                   <td className="muted">{formatExecutionDuration(point)}</td>
                   <td className="muted">{formatWhen(point.startedAt)}</td>

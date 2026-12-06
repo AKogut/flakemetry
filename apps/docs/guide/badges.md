@@ -24,6 +24,25 @@ it yourself.
 An empty project reads **no data**, in grey. A green badge earned by having ingested nothing
 would be the most misleading thing this endpoint could produce.
 
+## How the worst test is coloured
+
+The `worst` badge colours its score against the project's flaky threshold, the score at which a
+test is flagged flaky, the same way the dashboard colours a score:
+
+| Worst score | Colour |
+| --- | --- |
+| Below half of the threshold | grey |
+| From half of the threshold, up to it | amber |
+| At or above the threshold | red |
+
+The threshold is the project's effective one: `FLAKEMETRY_FLAKY_THRESHOLD` in the API's
+environment when it is set, otherwise **Flaky threshold** on the Policy page, otherwise 0.8. At
+0.8 a worst score below 0.4 is grey, one from 0.4 is amber and one from 0.8 is red. Raising or
+lowering the threshold moves the colour with it.
+
+The badge is never green. The highest score in a project says how close its flakiest test is to
+the threshold, and a low one is no evidence that the project is healthy.
+
 ## About the token in the URL
 
 GitHub's image proxy fetches a README image with no headers, so whatever authorises a badge
@@ -51,7 +70,9 @@ the same grey **unknown** pill with a `200`.
 Responses carry `Cache-Control: public, max-age=300` and an `ETag`, and the metrics come from
 counts and a rollup aggregate rather than raw executions — so a README on a busy repository
 cannot put pressure on the queries the dashboard depends on. Requests are also rate-limited
-per badge token.
+per badge token. They are not limited per address, as the API's other routes are, because
+GitHub fetches every README's badges through its image proxy from a handful of addresses, and
+a limit per address would ration every reader of every README together.
 
 ## Public instances
 

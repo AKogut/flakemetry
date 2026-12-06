@@ -1,4 +1,9 @@
-import { createPrismaClient, type Prisma } from '@flakemetry/db'
+import {
+  createPrismaClient,
+  deleteExecutions,
+  executionsWithIds,
+  type Prisma,
+} from '@flakemetry/db'
 import { createMemoryObjectStore } from '@flakemetry/storage'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 
@@ -92,6 +97,7 @@ const seed = async (slug: string): Promise<Seed> => {
     data: {
       ...tenant,
       executionId: execution.id,
+      executionStartedAt: START,
       signatureId: signature.id,
       summary: 'timing',
       likelyCause: 'race',
@@ -169,6 +175,21 @@ const seed = async (slug: string): Promise<Seed> => {
       url: 'https://github.com/a/b/issues/1',
     },
   })
+  await prisma.otlpTrace.create({
+    data: {
+      ...tenant,
+      traceId: '4bf92f3577b34da6a3ce929d0e0e4736',
+      spanCount: 2,
+      spans: {
+        create: ['00f067aa0ba902b7', '00f067aa0ba902b8'].map((spanId) => ({
+          orgId: org.id,
+          spanId,
+          resource: 'r1',
+          span: { name: 'test.case', attributes: [] },
+        })),
+      },
+    },
+  })
 
   return { orgId: org.id, projectId: project.id, prefix: `org/${org.id}/proj/${project.id}/` }
 }
@@ -222,6 +243,56 @@ describe.skipIf(!hasDb)('erasure', () => {
     expect(outcome.verified).toBe(true)
     expect(await store.list(target.prefix)).toEqual([])
     expect(await prisma.project.count({ where: { id: target.projectId } })).toBe(0)
+  })
+
+  it('counts the spans of a run still being assembled as project data, and erases them', async () => {
+    const target = await seed('web')
+
+    expect(await countByColumn(prisma, 'project_id', target.projectId)).toMatchObject({
+      otlp_trace: 1,
+      otlp_staged_span: 2,
+    })
+    expect(await countByColumn(prisma, 'org_id', target.orgId)).toMatchObject({
+      otlp_trace: 1,
+      otlp_staged_span: 2,
+    })
+
+    const outcome = await eraseTarget(prisma, null, {
+      kind: 'project',
+      id: target.projectId,
+      orgId: target.orgId,
+      artifactPrefix: target.prefix,
+    })
+
+    expect(outcome.residue).toEqual({})
+    expect(await prisma.otlpStagedSpan.count({ where: { projectId: target.projectId } })).toBe(0)
+    expect(await prisma.otlpTrace.count({ where: { projectId: target.projectId } })).toBe(0)
+  })
+
+  it('erases an analysis that outlived the failure it was written for', async () => {
+    const target = await seed('web')
+    const executions = await prisma.testExecution.findMany({
+      where: { projectId: target.projectId },
+      select: { id: true },
+    })
+    await deleteExecutions(prisma, executionsWithIds(executions.map((execution) => execution.id)))
+    const kept = await prisma.rcaReport.findMany({
+      where: { projectId: target.projectId },
+      select: { executionId: true, executionStartedAt: true },
+    })
+    expect(kept).toEqual([{ executionId: null, executionStartedAt: START }])
+
+    const outcome = await eraseTarget(prisma, null, {
+      kind: 'project',
+      id: target.projectId,
+      orgId: target.orgId,
+      artifactPrefix: target.prefix,
+    })
+
+    expect(outcome.residue).toEqual({})
+    expect(outcome.verified).toBe(true)
+    expect(await prisma.rcaReport.count({ where: { projectId: target.projectId } })).toBe(0)
+    expect(await prisma.rcaFeedback.count({ where: { projectId: target.projectId } })).toBe(0)
   })
 
   it('counts rows that are still there, so a clean verdict means something', async () => {

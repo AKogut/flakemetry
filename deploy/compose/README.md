@@ -139,6 +139,44 @@ The counter lives in each API process's memory, so with more than one API replic
 ceiling is 600 × replicas and is not shared. On a single host the number is exact. It is not
 configurable from the environment.
 
+Two more limits are counted per client address. An address that gets 100 `401`s in a minute,
+from a missing or wrong token, is refused with `429` until that minute is over, before its
+token is even looked up, and that includes any valid token it sends. Every address also has a
+ceiling of 10,000 requests a minute. `/health`, the badges and `/openapi.json` are outside
+both.
+
+The client address only means something if the API can see it. Every request arrives from
+Caddy, so this stack sets `FLAKEMETRY_TRUST_PROXY=uniquelocal`: the API believes the
+`X-Forwarded-For` of a peer on a private network, which is where Docker puts Caddy, and
+Caddy replaces whatever `X-Forwarded-For` the client sent with the address it sees. Without
+it every client would share Caddy's address, and one CI job with a revoked token would lock
+out every other job for a minute. If you put a CDN in front of Caddy, set `trusted_proxies`
+in the Caddyfile and add the CDN's ranges to `FLAKEMETRY_TRUST_PROXY` in `.env`. The
+[configuration reference](../../docs/configuration.md#rate-limits-and-the-client-address)
+explains both settings and what goes wrong when they are wrong.
+
+## OpenTelemetry over gRPC
+
+The api also serves OTLP over gRPC on its own port, `4317`, and Caddy routes it on the API
+hostname: a request whose `Content-Type` is `application/grpc` goes to `h2c://api:4317`, and
+everything else to the HTTP port as before. Caddy terminates TLS and speaks HTTP/2 to clients,
+which gRPC needs, and plaintext HTTP/2 to the api. So an OpenTelemetry Collector's `otlp`
+exporter, or an SDK with `OTEL_EXPORTER_OTLP_PROTOCOL=grpc`, needs only the hostname and port
+443:
+
+```yaml
+exporters:
+  otlp_grpc/flakemetry:
+    endpoint: api.flakemetry.example.com:443
+    headers:
+      authorization: Bearer ${env:FLAKEMETRY_TOKEN}
+```
+
+The answers are not compressed, since gRPC compresses messages itself. Caddy sets
+`X-Forwarded-For` on the gRPC request as it does for HTTP, so `FLAKEMETRY_TRUST_PROXY` covers
+both, and the rate limits count each client by its own address. To turn gRPC off, remove
+`FLAKEMETRY_OTLP_GRPC_PORT` from the api's environment.
+
 ## Operations
 
 ```bash
@@ -176,6 +214,7 @@ This stack has been run end to end — not only `docker compose config`:
 | Only Caddy publishes | 80 and 443; Postgres and MinIO are reachable only inside the network |
 | Both apps answer `/health` | `{"service":"api"}` and `{"service":"web"}` on their own hostnames, which is why they are separate hostnames |
 | Artifacts round-trip | presign → `PUT` → presigned `GET` returns the same bytes |
+| OTLP over gRPC through Caddy | with this Caddyfile in `caddy:2-alpine` 2.11.9 and the api image, a collector's `otlp_grpc` exporter over TLS stored a run, and one split into four exports, identical to the same runs sent over HTTP; a client that failed 100 tokens while claiming the collector's address in `x-forwarded-for` was refused, and the collector was not |
 | The object store refuses unsigned requests | `403 AccessDenied` on a plain `GET` |
 
 That run built the images from source. Pulling the published images has not been run end to

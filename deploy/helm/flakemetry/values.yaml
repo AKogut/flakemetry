@@ -60,6 +60,8 @@ ai:
   apiKey: ''
   endpoint: ''
   dailyTokenBudget: ''
+  timeoutMs: ''
+  temperature: ''
 
 selfTelemetry:
   otlpEndpoint: ''
@@ -90,9 +92,23 @@ api:
   image:
     name: flakemetry-api
     tag: ''
+  # FLAKEMETRY_TRUST_PROXY: the peers whose X-Forwarded-For the api believes, which
+  # decides the client address the failed-token and per-address limits count by.
+  # uniquelocal trusts the private ranges, where most clusters put the ingress
+  # controller's pods; use the pod CIDR instead when it is outside them, such as
+  # 100.64.0.0/10 on EKS custom networking. Set 'false' when clients reach the
+  # Service directly (LoadBalancer or NodePort) rather than through an ingress, or
+  # they can choose their own address. Any pod that can reach the Service directly
+  # can too. A hop count is refused. See docs/configuration.md.
+  trustProxy: uniquelocal
   service:
     type: ClusterIP
     port: 80
+  otlpGrpc:
+    enabled: false
+    port: 4317
+    service:
+      port: 4317
   resources:
     requests:
       cpu: 250m
@@ -166,4 +182,12 @@ ingress:
     host: ingest.flakemetry.example.com
     path: /
     pathType: Prefix
+  otlpGrpc:
+    enabled: false
+    host: ''
+    path: /opentelemetry.proto.collector.trace.v1.TraceService
+    pathType: Prefix
+    annotations:
+      nginx.ingress.kubernetes.io/backend-protocol: GRPC
+    tls: []
   tls: []

@@ -7,7 +7,7 @@ import {
   junitIngestSchema,
   quarantineSetSchema,
 } from './ingestion'
-import { otlpTraceRequestSchema } from './otel'
+import { OTLP_CONTENT_TYPES, otlpTraceRequestSchema } from './otel'
 import { pluginIngestRequestSchema } from './plugin'
 import {
   flakyBoardInputSchema,
@@ -20,12 +20,17 @@ import {
 
 export type RestAuth = 'none' | 'ingest-token' | 'read-token' | 'quarantine-token' | 'any-token'
 
+export interface RestBodyEncoding {
+  contentType: string
+  description: string
+}
+
 export interface RestEndpoint {
   method: 'GET' | 'POST' | 'PUT'
   path: string
   summary: string
   auth: RestAuth
-  request?: { name: string; schema: ZodTypeAny }
+  request?: { name: string; schema: ZodTypeAny; alsoAccepts?: readonly RestBodyEncoding[] }
   response: string
 }
 
@@ -67,10 +72,22 @@ export const REST_ENDPOINTS: readonly RestEndpoint[] = [
   {
     method: 'POST',
     path: '/v1/traces',
-    summary: 'OTLP-HTTP trace ingestion for reporters that emit spans directly.',
+    summary:
+      'OTLP/HTTP trace ingestion for reporters and OpenTelemetry SDKs that emit spans directly, as JSON or binary protobuf, with or without gzip. Both are mapped to the same run batch. A run may arrive in several exports: its spans are held by trace id until the `test.run` span has arrived and the rest of the run has had time to follow, then assembled into one batch. Any other content type gets `415` naming these two. The same service is served over gRPC on a port of its own when the API is configured for it, below.',
     auth: 'ingest-token',
-    request: { name: 'OtlpTraceRequest', schema: otlpTraceRequestSchema },
-    response: '`202` with `{ receiptId, acceptedExecutions }`',
+    request: {
+      name: 'OtlpTraceRequest',
+      schema: otlpTraceRequestSchema,
+      alsoAccepts: [
+        {
+          contentType: OTLP_CONTENT_TYPES.protobuf,
+          description:
+            'the same `ExportTraceServiceRequest` in the binary protobuf encoding, as `http/protobuf` exporters send it (opentelemetry-proto 1.11.1).',
+        },
+      ],
+    },
+    response:
+      '`200` with an `ExportTraceServiceResponse` in the encoding of the request, whose `partialSuccess` counts the spans it could not keep and says why. A protobuf request that fails gets a `google.rpc.Status` with the reason',
   },
   {
     method: 'POST',
