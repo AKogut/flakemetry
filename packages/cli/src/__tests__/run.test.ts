@@ -363,11 +363,10 @@ describe('runDoctor', () => {
   })
 
   it('calls a token without the read scope a warning, not a failure', async () => {
-    const fetchImpl = vi.fn(async (url: string) =>
-      url.includes('/health')
-        ? new Response('{}', { status: 200 })
-        : new Response('{}', { status: 403 }),
-    ) as unknown as typeof fetch
+    const fetchImpl = vi.fn(async (url: string) => {
+      if (url.includes('/health')) return new Response('{}', { status: 200 })
+      return new Response('{}', { status: url.includes('/v1/token') ? 404 : 403 })
+    }) as unknown as typeof fetch
 
     const checks = await runDoctor({ endpoint: 'https://api.test', token: 'fmk_x', fetchImpl })
 
@@ -378,7 +377,7 @@ describe('runDoctor', () => {
   })
 
   it('is clean when everything works', async () => {
-    const fetchImpl = jsonResponse({ items: [] })
+    const fetchImpl = jsonResponse({ scopes: ['ingest', 'read', 'quarantine'] })
 
     const checks = await runDoctor({
       endpoint: 'https://api.test',
@@ -454,6 +453,50 @@ describe('runDoctor', () => {
 
       expect(warned(checks)).toEqual(['read scope'])
       expect(checks.at(-1)?.detail).toContain('cannot say whether uploads are allowed')
+    })
+
+    it.each([429, 500, 403])('does not guess when the server answers %i', async (status) => {
+      const fetchImpl = server(status, {}, 403)
+
+      const checks = await runDoctor({ ...params, fetchImpl })
+
+      expect(warned(checks)).toEqual(['token scopes'])
+      expect(checks.at(-1)?.detail).toBe(`could not be read: the server answered ${status}`)
+      expect(fetchImpl).not.toHaveBeenCalledWith(
+        expect.stringContaining('/v1/flaky'),
+        expect.anything(),
+      )
+    })
+
+    it('does not guess from an answer that lists no scopes', async () => {
+      const checks = await runDoctor({ ...params, fetchImpl: server(200, { items: [] }, 403) })
+
+      expect(warned(checks)).toEqual(['token scopes'])
+      expect(checks.at(-1)?.detail).toBe('could not be read: the answer does not list the scopes')
+    })
+
+    it('reports a network failure on the scopes as a warning', async () => {
+      const fetchImpl = vi.fn(async (url: string) => {
+        if (url.includes('/v1/token')) throw new Error('ECONNRESET')
+        return new Response('{}', { status: url.includes('/health') ? 200 : 403 })
+      }) as unknown as typeof fetch
+
+      const checks = await runDoctor({ ...params, fetchImpl })
+
+      expect(warned(checks)).toEqual(['token scopes'])
+      expect(checks.at(-1)?.detail).toBe('could not be read: ECONNRESET')
+      expect(worstStatus(checks)).toBe('warn')
+    })
+
+    it('gives the scopes request a timeout', async () => {
+      const fetchImpl = server(200, { scopes: ['read'] })
+
+      await runDoctor({ ...params, fetchImpl })
+
+      expect(fetchImpl).toHaveBeenCalledWith(
+        expect.stringContaining('/v1/token'),
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      )
     })
   })
 })
