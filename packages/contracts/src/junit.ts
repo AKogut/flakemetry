@@ -131,10 +131,10 @@ export const parseJunitXml = (xml: string): JunitRun => {
   const doc = parser.parse(xml) as XmlNode
   const suites = collectSuites(doc)
   const executions: JunitExecution[] = []
-  const stillFailing = new Map<string, RetriedTest>()
   let startedAt: string | null = null
 
   for (const suite of suites) {
+    const stillFailing = new Map<string, RetriedTest>()
     if (startedAt == null) {
       const timestamp = attr(suite, 'timestamp')
       if (timestamp) startedAt = timestamp

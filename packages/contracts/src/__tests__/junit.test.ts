@@ -205,6 +205,19 @@ describe('parseJunitXml with retries', () => {
     expect(fails.executions[1]?.retryOfIndex).toBeUndefined()
     expect(runHasFailure(fails.executions)).toBe(true)
   })
+
+  it('keeps the same testcase in another testsuite as a test of its own', () => {
+    const run = parseJunitXml(`<testsuites>
+      <testsuite name="s"><testcase classname="a.B" name="t" time="1">
+        <failure message="no" />
+      </testcase></testsuite>
+      <testsuite name="s"><testcase classname="a.B" name="t" time="2" /></testsuite>
+    </testsuites>`)
+
+    expect(run.executions.map((execution) => execution.status)).toEqual(['fail', 'pass'])
+    expect(run.executions[1]?.retryOfIndex).toBeUndefined()
+    expect(runHasFailure(run.executions)).toBe(true)
+  })
 })
 
 describe('junitToIngestBatch', () => {

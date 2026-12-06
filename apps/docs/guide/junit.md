@@ -56,10 +56,12 @@ those attempts become executions of their own:
 - **Gradle's test-retry plugin** with the default report, and **`gotestsum --rerun-fails`**: the
   `<testcase>` is written once per attempt.
 
-A `<testcase>` with the same file path, suite and name as an earlier one is its retry only while
-every earlier attempt failed. After a pass or a skip, the next one with that name is a test of its
-own, so parameterised cases that share a name stay apart. A pass after a failure is recorded as
-**flaky**, and the run is judged by each test's last attempt.
+A `<testcase>` with the same file path, suite and name as an earlier one in the same `<testsuite>`
+is its retry only while every earlier attempt failed. After a pass or a skip, the next one with that
+name is a test of its own, and so is one in another `<testsuite>`, such as the same test in a second
+browser project. Parameterised cases that share a name are told apart only that way: one that
+follows a failed one in the same `<testsuite>` reads as its retry. A pass after a failure is
+recorded as **flaky**, and the run is judged by each test's last attempt.
 
 An attempt that Surefire folds into its testcase has no time of its own in the report, so it counts
 as 0 ms. When a test has both failures and errors among its reruns, the failures are listed first.
