@@ -30,6 +30,7 @@ import { registerIngestRoutes } from './routes/ingest'
 import { registerNotificationRoute } from './routes/notifications'
 import { registerQuarantineRoute } from './routes/quarantine'
 import { registerRunRoutes } from './routes/runs'
+import { registerTokenRoute } from './routes/token'
 import { apiMetrics } from './telemetry'
 import { createContextFactory } from './trpc/context'
 import { appRouter } from './trpc/router'
@@ -315,6 +316,7 @@ export const buildApp = (options: AppOptions): FastifyInstance => {
   registerCodeownersRoute(app, deps)
   registerQuarantineRoute(app, deps)
   registerNotificationRoute(app, deps)
+  registerTokenRoute(app, deps)
 
   return app
 }

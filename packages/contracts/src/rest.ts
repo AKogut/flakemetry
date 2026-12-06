@@ -140,6 +140,14 @@ export const REST_ENDPOINTS: readonly RestEndpoint[] = [
   },
   {
     method: 'GET',
+    path: '/v1/token',
+    summary:
+      'The scopes the calling token carries, so a client can tell what it is allowed to do before it tries. Any valid token may ask.',
+    auth: 'any-token',
+    response: '`{ scopes }`, the scopes the token carries',
+  },
+  {
+    method: 'GET',
     path: '/openapi.json',
     summary: 'Machine-readable description of the read API, generated from the route table.',
     auth: 'none',

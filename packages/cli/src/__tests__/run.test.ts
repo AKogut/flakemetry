@@ -374,6 +374,7 @@ describe('runDoctor', () => {
     // Upload-only is a perfectly valid CI setup; exiting non-zero would break that pipeline.
     expect(worstStatus(checks)).toBe('warn')
     expect(checks.at(-1)?.detail).toContain('read scope')
+    expect(checks.at(-1)?.detail).not.toContain('uploads will work')
   })
 
   it('is clean when everything works', async () => {
@@ -387,6 +388,73 @@ describe('runDoctor', () => {
     })
 
     expect(worstStatus(checks)).toBe('ok')
+  })
+
+  describe('with a server that lists the token scopes', () => {
+    const params = { endpoint: 'https://api.test', token: 'fmk_x', configPath: '/repo/f.yml' }
+
+    const server = (tokenStatus: number, tokenBody: unknown, probeStatus = 200): typeof fetch => {
+      const fetchImpl = vi.fn(async (url: string) => {
+        if (url.includes('/v1/token')) {
+          return new Response(JSON.stringify(tokenBody), { status: tokenStatus })
+        }
+        return new Response('{}', { status: url.includes('/health') ? 200 : probeStatus })
+      })
+      return fetchImpl as unknown as typeof fetch
+    }
+
+    const warned = (checks: Awaited<ReturnType<typeof runDoctor>>): string[] =>
+      checks.filter((check) => check.status === 'warn').map((check) => check.name)
+
+    it('warns a read-only token that uploads will be refused, and exits clean', async () => {
+      const checks = await runDoctor({ ...params, fetchImpl: server(200, { scopes: ['read'] }) })
+
+      expect(warned(checks)).toEqual(['ingest scope'])
+      expect(worstStatus(checks)).toBe('warn')
+    })
+
+    it('does not promise uploads to a quarantine-only token', async () => {
+      const fetchImpl = server(200, { scopes: ['quarantine'] })
+
+      const checks = await runDoctor({ ...params, fetchImpl })
+
+      expect(warned(checks)).toEqual(['ingest scope', 'read scope'])
+      expect(JSON.stringify(checks)).not.toContain('uploads will work')
+    })
+
+    it('warns an ingest-only token about the read scope only', async () => {
+      const checks = await runDoctor({ ...params, fetchImpl: server(200, { scopes: ['ingest'] }) })
+
+      expect(warned(checks)).toEqual(['read scope'])
+      expect(checks.at(-1)).toMatchObject({ name: 'quarantine scope', status: 'ok' })
+    })
+
+    it('is clean for a token with every scope', async () => {
+      const fetchImpl = server(200, { scopes: ['ingest', 'read', 'quarantine'] })
+
+      const checks = await runDoctor({ ...params, fetchImpl })
+
+      expect(worstStatus(checks)).toBe('ok')
+      expect(checks.slice(-3).map((check) => check.detail)).toEqual([
+        'uploads are allowed',
+        'queries are allowed',
+        'quarantine is allowed',
+      ])
+    })
+
+    it('fails when the server rejects the token', async () => {
+      const checks = await runDoctor({ ...params, fetchImpl: server(401, {}) })
+
+      expect(worstStatus(checks)).toBe('fail')
+      expect(checks.at(-1)).toMatchObject({ name: 'token scopes', status: 'fail' })
+    })
+
+    it('falls back to the read probe when the server is older', async () => {
+      const checks = await runDoctor({ ...params, fetchImpl: server(404, {}, 403) })
+
+      expect(warned(checks)).toEqual(['read scope'])
+      expect(checks.at(-1)?.detail).toContain('cannot say whether uploads are allowed')
+    })
   })
 })
 
