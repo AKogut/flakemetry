@@ -1,6 +1,6 @@
 # @flakemetry/cli
 
-Command line interface for [Flakemetry](https://github.com/AKogut/flakemetry).
+Command line interface for [Flakemetry](https://github.com/AKogut/flakemetry). It sends test results from any CI provider or a local shell, lists and quarantines flaky tests, and checks the setup.
 
 ## Install
 
@@ -8,20 +8,49 @@ Command line interface for [Flakemetry](https://github.com/AKogut/flakemetry).
 pnpm add -D @flakemetry/cli
 ```
 
-## Usage
+Run it with `npx flakemetry <command>`. The commands read `FLAKEMETRY_ENDPOINT` and `FLAKEMETRY_TOKEN` from the environment, and those that take `--endpoint` and `--token` let you override them.
+
+## Sending results
+
+These need a token with the `ingest` scope.
 
 ```bash
-npx flakemetry config          # print the resolved configuration and where it came from
-npx flakemetry config --json   # machine-readable output
+npx flakemetry run -- pnpm test                 # run a test command, upload what the reporter wrote
+npx flakemetry upload flakemetry-results.json   # upload a results file a reporter wrote
+npx flakemetry junit junit.xml                  # upload a JUnit XML report, for any runner
+npx flakemetry allure allure-results            # upload a directory of Allure results, keeping retries
+npx flakemetry xcresult xcuitest-tests.json     # upload the JSON from xcrun xcresulttool
+npx flakemetry import ./ci-artifacts --dry-run  # seed history from an archive of JUnit XML reports
 ```
 
-`config` resolves `flakemetry.yml`, layers environment overrides on top, and shows the result together with the config file it used. The ingest token is redacted in the output — only its prefix is shown, never the secret.
+Two promises:
 
-Configuration resolution and the full list of environment variables are documented in [configuration.md](https://github.com/AKogut/flakemetry/blob/main/docs/configuration.md).
+- `flakemetry run` exits with the wrapped command's own code. A failing suite still fails the build, and an upload problem never changes that.
+- `flakemetry upload`, `flakemetry junit`, `flakemetry allure` and `flakemetry xcresult` never fail a build over a delivery problem unless you pass `--fail-on-error`.
 
-## Status
+## Reading and acting
 
-The command surface is intentionally small for now — more commands (quarantine management, run inspection) land as the platform grows.
+```bash
+npx flakemetry flaky --limit 10                              # list flaky tests, worst first
+npx flakemetry quarantine <testIdentityId> --reason "JIRA-1"  # stop a test failing the build
+npx flakemetry quarantine <testIdentityId> --release         # release it, or --auto to hand it back
+npx flakemetry gate --base main                              # exit 1 when a commit brings a new failure
+```
+
+`flakemetry flaky` needs a token with the `read` scope. `flakemetry quarantine` needs one with the `quarantine` scope, which is its own scope on purpose. `flakemetry gate` takes the `ingest` or the `read` scope.
+
+## Checking the setup
+
+```bash
+npx flakemetry doctor   # check the config file, the endpoint and what the token is allowed to do
+npx flakemetry config   # print the configuration in force and where it came from
+```
+
+Both redact the token, and both take `--json`.
+
+## More
+
+Every command, its options and its output are in the [CLI guide](https://akogut.github.io/flakemetry/guide/cli). `flakemetry.yml` and the environment variables are in the [configuration reference](https://akogut.github.io/flakemetry/reference/configuration).
 
 ## License
 

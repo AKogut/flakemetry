@@ -200,6 +200,9 @@ flakemetry upload flakemetry-results.json
 The upload is skipped (not failed) when no endpoint or token is set, so it is safe to leave
 in a pipeline that sometimes runs without credentials.
 
+Pass `--fail-on-error` to make the step exit non-zero on a delivery failure; by default it
+never breaks the build.
+
 ## `flakemetry junit [file]`
 
 Parses a JUnit XML report (default `junit.xml`) and uploads it — the path for any runner
@@ -222,6 +225,9 @@ is kept, and a test that failed and then passed is recorded as flaky.
 flakemetry allure allure-results/ios
 ```
 
+Pass `--fail-on-error` to make the step exit non-zero on a delivery failure; by default it
+never breaks the build.
+
 ## `flakemetry xcresult <file>`
 
 Uploads the JSON from `xcrun xcresulttool get test-results tests`, keeping every repetition from
@@ -231,6 +237,9 @@ Uploads the JSON from `xcrun xcresulttool get test-results tests`, keeping every
 xcrun xcresulttool get test-results tests --path Test.xcresult > xcuitest-tests.json
 flakemetry xcresult xcuitest-tests.json
 ```
+
+Pass `--fail-on-error` to make the step exit non-zero on a delivery failure; by default it
+never breaks the build.
 
 ## `flakemetry import <directory>`
 
