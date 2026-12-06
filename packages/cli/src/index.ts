@@ -4,6 +4,7 @@ import { allureCommand } from './commands/allure'
 import { configCommand } from './commands/config'
 import { doctorCommand } from './commands/doctor'
 import { flakyCommand } from './commands/flaky'
+import { gateCommand } from './commands/gate'
 import { importCommand } from './commands/import'
 import { junitCommand } from './commands/junit'
 import { quarantineCommand } from './commands/quarantine'
@@ -22,6 +23,7 @@ import { CommandRegistry } from './registry'
 
 export * from './commands/doctor'
 export * from './commands/flaky'
+export * from './commands/gate'
 export * from './commands/import'
 export * from './commands/junit'
 export * from './commands/quarantine'
@@ -46,6 +48,7 @@ export const createDefaultRegistry = (): CommandRegistry =>
     .add(importCommand)
     .add(flakyCommand)
     .add(quarantineCommand)
+    .add(gateCommand)
     .add(doctorCommand)
 
 export const buildProgram = (

@@ -63,7 +63,8 @@ survives file moves, renames and parameterisation, not to a report
   never changes the test command's exit code ([`flakemetry run`](/guide/cli#flakemetry-run-command)).
 - **CI.** Uploads work from any CI, and GitLab CI, CircleCI and Jenkins are detected without
   configuration ([Integrating a project](/guide/integrate#_7-wire-it-into-ci)). The sticky PR
-  comment and the quality gate ship as GitHub Actions.
+  comment ships as a GitHub Action. The quality gate ships as a GitHub Action and, for any other
+  CI, as [`flakemetry gate`](/guide/cli#flakemetry-gate).
 - **Beyond detection.** Root-cause analysis of new failure signatures by Claude, a local Ollama
   model or any OpenAI-compatible server, within a daily token budget
   ([AI root-cause](/concepts/ai-rca)). The commit a test stopped being reliable at
@@ -329,9 +330,11 @@ reporters keep every attempt, so these retries become the pass-on-rerun evidence
 - **You already pay for Datadog.** If the services are traced in Datadog, Test Optimization puts
   test spans next to those traces, and adds retries, early flake detection and test selection that
   Flakemetry does not have. Flakemetry would be a second system to run beside it.
-- **You need quarantine to change the build result on any CI.** Flakemetry's quarantine is read by
-  its PR gate, which ships as a GitHub Action, and the test command keeps its own exit code. Trunk's
-  CLI, Datadog, Currents and Buildkite's bktec apply quarantine to the job itself.
+- **You need quarantine to change the result of the test command itself.** Flakemetry's quarantine
+  is read by its PR gate, a separate step that ships as a GitHub Action and as
+  [`flakemetry gate`](/guide/cli#flakemetry-gate) for any other CI, and the test command keeps its
+  own exit code. Trunk's CLI, Datadog, Currents and Buildkite's bktec apply quarantine to the job
+  itself.
 - **You need test splitting, orchestration or test selection.** Currents and Buildkite Test Engine
   distribute tests across machines, and Datadog's Test Impact Analysis selects them. Flakemetry does
   none of these.
