@@ -56,6 +56,7 @@ export default defineConfigWithTheme<ThemeConfig>({
       { text: 'Concepts', link: '/concepts/test-identity' },
       { text: 'Reference', link: '/reference/configuration' },
       { text: 'Compare', link: '/guide/compare' },
+      { text: 'Blog', link: '/blog/tests-are-telemetry' },
       { text: 'Contributing', link: '/contributing/development' },
       { text: 'Engineering', link: '/engineering/' },
       { text: 'Roadmap', link: 'https://github.com/users/AKogut/projects/14' },
