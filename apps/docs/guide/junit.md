@@ -23,8 +23,8 @@ can pass `--endpoint` and `--token` explicitly.
 # pytest
 pytest --junitxml=junit.xml && npx flakemetry junit junit.xml
 
-# Go (with gotestsum)
-gotestsum --junitfile junit.xml && npx flakemetry junit junit.xml
+# Go (with gotestsum; --rerun-fails writes each rerun to the report)
+gotestsum --rerun-fails --packages ./... --junitfile junit.xml && npx flakemetry junit junit.xml
 
 # Ruby (RSpec + rspec_junit_formatter)
 rspec --format RspecJunitFormatter --out junit.xml && npx flakemetry junit junit.xml
@@ -45,13 +45,32 @@ Each `<testcase>` becomes a test execution:
 - **duration** is `time` (seconds) converted to milliseconds.
 - **error** carries the failure message, type, and text as the stack.
 
+### Retries
+
+Most JUnit writers record only the last result of a retried test. Three write every attempt, and
+those attempts become executions of their own:
+
+- **Maven Surefire and Failsafe** with `rerunFailingTestsCount`, and a Gradle report written with
+  `mergeReruns`: each `<flakyFailure>` or `<flakyError>` is a failed attempt before the pass, and
+  each `<rerunFailure>` or `<rerunError>` is a failed attempt after the first failure.
+- **Gradle's test-retry plugin** with the default report, and **`gotestsum --rerun-fails`**: the
+  `<testcase>` is written once per attempt.
+
+A `<testcase>` with the same file path, suite and name as an earlier one is its retry only while
+every earlier attempt failed. After a pass or a skip, the next one with that name is a test of its
+own, so parameterised cases that share a name stay apart. A pass after a failure is recorded as
+**flaky**, and the run is judged by each test's last attempt.
+
+An attempt that Surefire folds into its testcase has no time of its own in the report, so it counts
+as 0 ms. When a test has both failures and errors among its reruns, the failures are listed first.
+
 Pass `--fail-on-error` if you want the upload step itself to exit non-zero when delivery
 fails; by default it never breaks your build.
 
 ## Allure results
 
-Already writing Allure results? Upload the directory. Allure keeps every attempt of a retried test
-and JUnit does not, so this also gives you the retry evidence:
+Already writing Allure results? Upload the directory. Allure keeps every attempt of a retried test,
+whatever the runner, so this also gives you the retry evidence:
 
 ```bash
 npx flakemetry allure allure-results

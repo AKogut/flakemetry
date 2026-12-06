@@ -27,7 +27,8 @@ behind the number:
 
 - **same commit, different result** — flip-flopped outcomes with no code change.
 - **pass-on-rerun** — failed, then passed on a retry inside the same run. A failure one night and
-  a pass the next is not a rerun, so reports with no retry data, such as JUnit, never show this.
+  a pass the next is not a rerun, so a report with no retry data never shows this. A JUnit report
+  has it only from a runner that writes its reruns ([Retries](/guide/junit#retries)).
 - **intermittent across branches** — fails on some branches and not others for no code
   reason.
 

@@ -321,7 +321,8 @@ reporters keep every attempt, so these retries become the pass-on-rerun evidence
   July 2026, the packages are at 0.x, and there is no support contract or service-level agreement
   to buy.
 - **Your runners have no Flakemetry reporter.** Java, .NET, Go, Ruby and PHP suites come in through
-  JUnit XML, which carries no retries, so the pass-on-rerun signal is missing for them
+  JUnit XML, which carries retries only from the tools that write them: Surefire, Failsafe, Gradle
+  and gotestsum ([Retries](/guide/junit#retries)). For the rest the pass-on-rerun signal is missing
   ([Flaky scoring](/concepts/flaky-scoring#reason-codes)). Allure results keep retries
   ([Allure results](/guide/junit#allure-results)). Allure, ReportPortal, Datadog, Trunk and Buildkite
   document integrations for many more runners.
