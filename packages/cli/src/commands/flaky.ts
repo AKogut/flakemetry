@@ -28,6 +28,7 @@ export const fetchFlaky = async (query: FlakyQuery): Promise<FlakyOutcome> => {
   url.searchParams.set('limit', String(query.limit ?? 20))
   if (query.minScore !== undefined) url.searchParams.set('minScore', String(query.minScore))
   if (query.owner) url.searchParams.set('owner', query.owner)
+  if (query.quarantinedOnly) url.searchParams.set('quarantinedOnly', 'true')
 
   let response: Response
   try {
@@ -62,14 +63,15 @@ export const fetchFlaky = async (query: FlakyQuery): Promise<FlakyOutcome> => {
   }
 }
 
-export const renderFlakyTable = (rows: readonly FlakyRow[]): string => {
-  if (rows.length === 0) return 'No flaky tests.'
+export const renderFlakyTable = (rows: readonly FlakyRow[], quarantinedOnly = false): string => {
+  if (rows.length === 0) return quarantinedOnly ? 'No quarantined tests.' : 'No flaky tests.'
   const width = Math.min(60, Math.max(...rows.map((row) => row.title.length)))
   return rows
     .map((row) => {
       const score = row.score.toFixed(2)
       const mark = row.quarantined ? ' [quarantined]' : ''
-      return `${score}  ${row.title.slice(0, width).padEnd(width)}  ${row.filePath}${mark}`
+      const title = row.title.slice(0, width).padEnd(width)
+      return `${score}  ${title}  ${row.filePath}${mark}  ${row.testIdentityId}`
     })
     .join('\n')
 }
@@ -135,7 +137,7 @@ export const flakyCommand: CommandModule = {
           process.stdout.write(
             options.json
               ? `${JSON.stringify(outcome.rows, null, 2)}\n`
-              : `${renderFlakyTable(outcome.rows)}\n`,
+              : `${renderFlakyTable(outcome.rows, Boolean(options.quarantined))}\n`,
           )
         },
       )

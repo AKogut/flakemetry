@@ -250,6 +250,65 @@ describe.skipIf(!hasDb)('queries read paths', () => {
     expect(withoutQuarantined.items).toHaveLength(0)
   })
 
+  it('flakyBoard applies quarantinedOnly before the limit', async () => {
+    const s = await seed()
+    for (const [fingerprint, score] of [
+      ['fp-louder', 0.95],
+      ['fp-loudest', 0.99],
+    ] as const) {
+      const identity = await prisma.testIdentity.create({
+        data: {
+          orgId: s.orgId,
+          projectId: s.projectId,
+          fingerprint,
+          filePath: 'e2e/x.spec.ts',
+          suite: 'x',
+          title: fingerprint,
+          firstSeenAt: START,
+          lastSeenAt: START,
+        },
+      })
+      await prisma.flakyScore.create({
+        data: {
+          testIdentityId: identity.id,
+          orgId: s.orgId,
+          projectId: s.projectId,
+          score,
+          flipRate: 0,
+          passOnRerunRate: 0,
+          sameShaVariance: 0,
+          entropy: 0,
+          failIsolation: 0,
+          modelVersion: 'test',
+          reasonCodes: [] as Prisma.InputJsonValue,
+        },
+      })
+    }
+
+    const top = await flakyBoard(prisma, s.projectId, {
+      limit: 1,
+      minScore: 0,
+      includeQuarantined: true,
+    })
+    expect(top.items.map((item) => item.quarantined)).toEqual([false])
+
+    const only = await flakyBoard(prisma, s.projectId, {
+      limit: 1,
+      minScore: 0,
+      includeQuarantined: true,
+      quarantinedOnly: true,
+    })
+    expect(only.items.map((item) => item.testIdentityId)).toEqual([s.flakyIdentityId])
+
+    const overExcluded = await flakyBoard(prisma, s.projectId, {
+      limit: 1,
+      minScore: 0,
+      includeQuarantined: false,
+      quarantinedOnly: true,
+    })
+    expect(overExcluded.items.map((item) => item.testIdentityId)).toEqual([s.flakyIdentityId])
+  })
+
   it('getTest returns oldest-first history and reason codes', async () => {
     const s = await seed()
     const detail = await getTest(prisma, s.projectId, s.flakyIdentityId, 50)

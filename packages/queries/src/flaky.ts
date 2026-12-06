@@ -66,6 +66,12 @@ export interface FlakyBoardOptions {
   withSignalOnly?: boolean
 }
 
+const quarantineFilter = (input: FlakyBoardInput): Prisma.FlakyScoreWhereInput => {
+  if (input.quarantinedOnly) return { identity: { quarantined: true } }
+  if (!input.includeQuarantined) return { identity: { quarantined: false } }
+  return {}
+}
+
 export const countTestsWithoutSignal = (prisma: PrismaClient, projectId: string): Promise<number> =>
   prisma.flakyScore.count({ where: { projectId, lastFlakedAt: null } })
 
@@ -85,7 +91,7 @@ export const flakyBoard = async (
     projectId,
     score: { gte: input.minScore },
     ...(options.withSignalOnly ? { lastFlakedAt: { not: null } } : {}),
-    ...(input.includeQuarantined ? {} : { identity: { quarantined: false } }),
+    ...quarantineFilter(input),
   }
   const orderBy: Prisma.FlakyScoreOrderByWithRelationInput[] = options.withSignalOnly
     ? [{ score: 'desc' }, { lastFlakedAt: 'desc' }, { testIdentityId: 'asc' }]

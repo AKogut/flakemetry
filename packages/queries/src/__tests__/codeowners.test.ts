@@ -16,9 +16,10 @@ const seedScore = async (
   fingerprint: string,
   filePath: string,
   score: number,
+  quarantined = false,
 ): Promise<void> => {
   const identity = await prisma.testIdentity.create({
-    data: { ...tenant, fingerprint, filePath, suite: 's', title: fingerprint },
+    data: { ...tenant, fingerprint, filePath, suite: 's', title: fingerprint, quarantined },
   })
   await prisma.flakyScore.create({
     data: {
@@ -85,5 +86,26 @@ describe.skipIf(!hasDb)('flakyBoard ownership', () => {
 
     expect(board.items).toHaveLength(1)
     expect(board.items[0]?.filePath).toBe('e2e/login.spec.ts')
+  })
+
+  it('filters an owner to quarantined tests only', async () => {
+    const projectId = await seedProject()
+    const { orgId } = await prisma.project.findUniqueOrThrow({
+      where: { id: projectId },
+      select: { orgId: true },
+    })
+    const tenant = { orgId, projectId }
+    await seedScore(tenant, 'fp-d', 'e2e/cart.spec.ts', 0.6, true)
+    await seedScore(tenant, 'fp-e', 'src/held.ts', 0.5, true)
+
+    const board = await flakyBoard(prisma, projectId, {
+      limit: 20,
+      minScore: 0,
+      includeQuarantined: true,
+      quarantinedOnly: true,
+      owner: '@org/qa',
+    })
+
+    expect(board.items.map((item) => item.filePath)).toEqual(['e2e/cart.spec.ts'])
   })
 })

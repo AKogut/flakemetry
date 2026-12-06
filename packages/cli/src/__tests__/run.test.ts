@@ -236,7 +236,29 @@ describe('fetchFlaky', () => {
     if (!outcome.ok) expect(outcome.reason).toContain('rejected')
   })
 
-  it('filters to quarantined when asked', async () => {
+  it('asks the server for quarantined tests only when asked', async () => {
+    const fetchImpl = jsonResponse({ items: [] })
+
+    await fetchFlaky({ ...base, fetchImpl, quarantinedOnly: true })
+
+    expect(fetchImpl).toHaveBeenCalledWith(
+      expect.stringContaining('quarantinedOnly=true'),
+      expect.anything(),
+    )
+  })
+
+  it('leaves the parameter out when not asked', async () => {
+    const fetchImpl = jsonResponse({ items: [] })
+
+    await fetchFlaky({ ...base, fetchImpl })
+
+    expect(fetchImpl).toHaveBeenCalledWith(
+      expect.not.stringContaining('quarantinedOnly'),
+      expect.anything(),
+    )
+  })
+
+  it('still filters to quarantined when an older server ignores the parameter', async () => {
     const fetchImpl = jsonResponse({
       items: [
         {
@@ -279,6 +301,10 @@ describe('renderFlakyTable', () => {
     expect(renderFlakyTable([])).toBe('No flaky tests.')
   })
 
+  it('says there are no quarantined tests when only those were asked for', () => {
+    expect(renderFlakyTable([], true)).toBe('No quarantined tests.')
+  })
+
   it('marks quarantined tests', () => {
     const rendered = renderFlakyTable([
       {
@@ -293,6 +319,29 @@ describe('renderFlakyTable', () => {
 
     expect(rendered).toContain('0.90')
     expect(rendered).toContain('[quarantined]')
+  })
+
+  it('ends each row with the id the quarantine command takes', () => {
+    const rendered = renderFlakyTable([
+      {
+        testIdentityId: 'id-1',
+        title: 'a',
+        suite: 's',
+        filePath: 'f.ts',
+        score: 0.9,
+        quarantined: true,
+      },
+      {
+        testIdentityId: 'id-2',
+        title: 'b',
+        suite: 's',
+        filePath: 'g.ts',
+        score: 0.8,
+        quarantined: false,
+      },
+    ])
+
+    expect(rendered).toBe('0.90  a  f.ts [quarantined]  id-1\n0.80  b  g.ts  id-2')
   })
 })
 

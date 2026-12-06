@@ -52,6 +52,10 @@ flakemetry flaky --min-score 0.7 --owner @acme/web
 flakemetry flaky --json | jq '.[] | select(.score > 0.8) | .title'
 ```
 
+`--quarantined` is filtered on the server before `--limit`, so `--limit 10 --quarantined` lists
+up to ten quarantined tests. The last column of each row is the test's id, which is what
+`flakemetry quarantine` takes.
+
 `--json` prints the rows unchanged, for scripting.
 
 ## `flakemetry quarantine`
