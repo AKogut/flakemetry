@@ -1,5 +1,24 @@
 # @flakemetry/api
 
+## 0.3.0
+
+### Minor Changes
+
+- bffa17f: `flakemetry flaky --quarantined` asks the server for quarantined tests only, so `--limit` counts quarantined tests instead of cutting the board first and filtering what is left. `flakyBoardInputSchema` takes an optional `quarantinedOnly`, which `/v1/flaky` reads as a query parameter and which wins over `includeQuarantined=false`. Against a server older than this the CLI still filters the page it gets, as before. Each row of the table now ends with the test's id, the one `flakemetry quarantine` takes, and an empty `--quarantined` list says "No quarantined tests.". `--json` output is unchanged.
+- 8c32aa8: `GET /v1/token` tells a token which scopes it carries, as `{ scopes }` and nothing else. Any valid token may call it, so it answers `401` or `429` but never `403`, and a token with no stored scopes gets `["ingest"]`, the rule every other route already applies. `REST_ENDPOINTS` lists it as the first `any-token` endpoint, which now reads "any project token, whatever its scopes". `flakemetry doctor` asks it and prints one check per scope instead of guessing from one query: a missing `ingest` or `read` scope is a warning that uploads or queries will be refused, and a missing `quarantine` scope is not a warning, since only `flakemetry quarantine` needs it. A read-only or quarantine-only token is no longer told that uploads will work. Against a server without the endpoint `doctor` falls back to the query it made before, whose warning now says the server cannot tell whether uploads are allowed. A rejected token still exits `1`, and a missing scope still exits `0`.
+- 08de3ca: The API serves OTLP over gRPC, `opentelemetry.proto.collector.trace.v1.TraceService/Export`, on its own port when `FLAKEMETRY_OTLP_GRPC_PORT` is set, `4317` by convention, so an OpenTelemetry Collector's `otlp` exporter and an SDK set to `OTEL_EXPORTER_OTLP_PROTOCOL=grpc` can send without an `otlphttp` exporter in between. It is off unless set. An export is decoded by the same protobuf decoder as `application/x-protobuf` on `/v1/traces` and handed to the same code, so a run, whole or split across exports, is stored the same whichever transport carried it. The token comes from `authorization` metadata. The answers are the codes the OTLP specification gives: `UNAUTHENTICATED`, `PERMISSION_DENIED`, `INVALID_ARGUMENT`, `RESOURCE_EXHAUSTED` with `RetryInfo` for the rate limits, `UNAVAILABLE` with `RetryInfo` for backpressure, and a partial success as over HTTP. The per-address limits, read by the same `FLAKEMETRY_TRUST_PROXY` rule from `x-forwarded-for` metadata, and the per-project limit share their counters with HTTP. A message is bounded by the body limit as received and while it inflates. The process shuts both listeners down on `SIGTERM`, letting exports in flight finish.
+
+### Patch Changes
+
+- Updated dependencies [bffa17f]
+- Updated dependencies [8c32aa8]
+- Updated dependencies [851ae3e]
+- Updated dependencies [08de3ca]
+  - @flakemetry/contracts@0.9.0
+  - @flakemetry/plugin-host@0.0.7
+  - @flakemetry/queries@0.0.10
+  - @flakemetry/storage@0.0.10
+
 ## 0.2.0
 
 ### Minor Changes

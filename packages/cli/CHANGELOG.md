@@ -1,5 +1,25 @@
 # @flakemetry/cli
 
+## 0.5.0
+
+### Minor Changes
+
+- bffa17f: `flakemetry flaky --quarantined` asks the server for quarantined tests only, so `--limit` counts quarantined tests instead of cutting the board first and filtering what is left. `flakyBoardInputSchema` takes an optional `quarantinedOnly`, which `/v1/flaky` reads as a query parameter and which wins over `includeQuarantined=false`. Against a server older than this the CLI still filters the page it gets, as before. Each row of the table now ends with the test's id, the one `flakemetry quarantine` takes, and an empty `--quarantined` list says "No quarantined tests.". `--json` output is unchanged.
+- e04df4d: `flakemetry gate` asks `GET /v1/runs/gate` for the verdict of a commit against a base branch, the one the gate action reads, so a pipeline outside GitHub Actions can fail a build on a new failure. It exits `1` when the gate blocks and `0` when it passes. `--commit` falls back to `FLAKEMETRY_COMMIT_SHA` and then to the commit the detected CI provider names, `--base` to `FLAKEMETRY_BASE_BRANCH`, and `--strictness` (`off`, `new` or `any`, default `new`) is checked before any request. While the run is not processed it asks again, up to `--retries` times (default 10), 3 seconds apart. `--markdown` prints the comment the server rendered and `--json` the gate object. Without a verdict (no endpoint or token, no commit or base branch, a run not processed in time, a refused token or a server error) it prints one line on stderr and exits `0`, or `1` with `--fail-on-error`.
+- 8c32aa8: `GET /v1/token` tells a token which scopes it carries, as `{ scopes }` and nothing else. Any valid token may call it, so it answers `401` or `429` but never `403`, and a token with no stored scopes gets `["ingest"]`, the rule every other route already applies. `REST_ENDPOINTS` lists it as the first `any-token` endpoint, which now reads "any project token, whatever its scopes". `flakemetry doctor` asks it and prints one check per scope instead of guessing from one query: a missing `ingest` or `read` scope is a warning that uploads or queries will be refused, and a missing `quarantine` scope is not a warning, since only `flakemetry quarantine` needs it. A read-only or quarantine-only token is no longer told that uploads will work. Against a server without the endpoint `doctor` falls back to the query it made before, whose warning now says the server cannot tell whether uploads are allowed. A rejected token still exits `1`, and a missing scope still exits `0`.
+- 851ae3e: A JUnit report now keeps the attempts of a retried test. Surefire's and Failsafe's `<flakyFailure>`, `<flakyError>`, `<rerunFailure>` and `<rerunError>` become failed attempts, and a `<testcase>` repeated after a failure (Gradle's test-retry plugin, `gotestsum --rerun-fails`) becomes the next attempt, each with its `attempt` number and a `retryOfIndex` that points at the first. A pass after a failure is recorded as `flaky`. Three things change for reports that carry retries: one whose rerun passed uploads as a passed run, where the repeated testcase used to make it failed; a Surefire flaky test, which uploaded as a plain pass, shows its failed attempts; and a retried test adds one execution per attempt to the run. A report with no retries reads as before.
+
+### Patch Changes
+
+- cedb52b: The README npm shows now describes the CLI that ships: every command with one example, in three groups (sending results, reading and acting, checking the setup), the token scope each needs, and the two promises about exit codes. It listed only `flakemetry config` and called the command surface "intentionally small". A test now fails when a registered command is named in neither the README nor the CLI guide.
+- 8840ad8: `flakemetry doctor` falls back to its old query only when the server has no `GET /v1/token`, which is a `404`. Any other answer it cannot use (a `429`, a `5xx`, another status, a body that lists no scopes) or a network error is now one `token scopes` warning that says the scopes could not be read and why, where it used to run the old query and could print that the server cannot say whether uploads are allowed. The three requests `doctor` makes each give up after 10 seconds, so a server that never answers no longer hangs it; a timeout is reported like any other network error.
+- Updated dependencies [bffa17f]
+- Updated dependencies [8c32aa8]
+- Updated dependencies [851ae3e]
+- Updated dependencies [08de3ca]
+  - @flakemetry/contracts@0.9.0
+  - @flakemetry/sdk@0.5.1
+
 ## 0.4.3
 
 ### Patch Changes

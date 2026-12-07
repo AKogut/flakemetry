@@ -1,6 +1,6 @@
 {
   "name": "@flakemetry/api",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "Ingestion and query API service",
   "type": "module",

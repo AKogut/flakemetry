@@ -1,6 +1,6 @@
 {
   "name": "@flakemetry/wdio-reporter",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "WebdriverIO reporter emitting OpenTelemetry test spans to Flakemetry",
   "license": "MIT",
   "engines": {
