@@ -104,10 +104,14 @@ gh pr create --title "chore: version packages" --fill
 
 Merging that pull request publishes every bumped package to npm with provenance, tags it, and
 creates its GitHub release. The `release` workflow does this with the built-in `GITHUB_TOKEN`
-and never opens pull requests itself, so no personal token is stored in the repository or has
-to be rotated. Changesets merged after a version pull request was cut wait for the next one.
+and never opens pull requests itself. npm accepts its publish through trusted publishing: each
+package names `AKogut/flakemetry`, `release.yml` and the `release` environment as its trusted
+publisher. So no personal token is stored in the repository or has to be rotated. Changesets
+merged after a version pull request was cut wait for the next one.
 A new package lands at `0.0.0` with a changeset and is held back from publishing until its first
-version pull request gives it a real version.
+version pull request gives it a real version. npm trusts a workflow only for a package that
+already exists, so a maintainer publishes that first version once by hand from the version
+branch and adds the package's trusted publisher before the pull request merges.
 
 ## Code style
 

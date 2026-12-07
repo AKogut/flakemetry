@@ -29,7 +29,7 @@ if (held.length > 0) {
       '',
       ...held.map((name) => `- \`${name}\``),
       '',
-      `A package at ${NEVER_VERSIONED} has never been through a version pull request, so it is held back from this publish rather than published as ${NEVER_VERSIONED}. Its first version pull request publishes it.`,
+      `A package at ${NEVER_VERSIONED} has never been through a version pull request, so it is held back from this publish rather than published as ${NEVER_VERSIONED}. npm trusts this workflow only for a package that already exists, so a maintainer publishes its first version once by hand and adds its trusted publisher before that version pull request merges.`,
       '',
     ].join('\n'),
   )

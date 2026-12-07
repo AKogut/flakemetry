@@ -17,8 +17,8 @@ jobs:
     permissions:
       contents: write
       id-token: write
-    # Only main may deploy to this environment, so the release secrets kept in it
-    # never reach a workflow on any other branch, whoever pushed it.
+    # Only main may deploy to this environment, and each package's trusted publisher
+    # on npm names it, so no workflow on any other branch can publish, whoever pushed it.
     environment: release
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -64,7 +64,6 @@ jobs:
         with:
           publish-script: pnpm changeset publish
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           NPM_CONFIG_PROVENANCE: 'true'
 
       - name: The published commit gets a product release
