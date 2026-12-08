@@ -1,10 +1,11 @@
 import { relative } from 'node:path'
 
-import type { ArtifactRef } from '@flakemetry/contracts'
+import type { ArtifactRef, TestStatus } from '@flakemetry/contracts'
 import {
   buildIdempotencyKey,
   deliverRun,
   type FlakemetryDeliveryOptions,
+  type RecordedTest,
   resolveRunContext,
   type RunContext,
   TestRunRecorder,
@@ -38,6 +39,20 @@ const collectAncestors = (test: TestCase): SuiteNode[] => {
   return ancestors
 }
 
+const UNEXPECTED_PASS = 'Expected to fail, but passed.'
+
+const errorOf = (result: TestResult, status: TestStatus): RecordedTest['error'] => {
+  if (status === 'pass' || status === 'flaky') return null
+  if (result.error) {
+    return {
+      type: result.error.value ?? undefined,
+      message: result.error.message ?? 'unknown error',
+      stack: result.error.stack ?? undefined,
+    }
+  }
+  return result.status === 'passed' ? { message: UNEXPECTED_PASS } : null
+}
+
 export default class FlakemetryReporter implements Reporter {
   private readonly options: FlakemetryReporterOptions
   private readonly env: Record<string, string | undefined>
@@ -65,25 +80,23 @@ export default class FlakemetryReporter implements Reporter {
     const index = this.recorder.recorded.length
     const attempt = result.retry + 1
     const retryOfIndex = attempt > 1 ? (this.firstAttemptIndex.get(test.id) ?? null) : null
-    const error = result.error
-      ? {
-          type: result.error.value ?? undefined,
-          message: result.error.message ?? 'unknown error',
-          stack: result.error.stack ?? undefined,
-        }
-      : null
+    const status = statusFromResult(
+      result.status as PlaywrightStatus,
+      result.retry,
+      test.expectedStatus as PlaywrightStatus,
+    )
 
     this.recorder.record({
       filePath: relative(this.rootDir, test.location.file),
       suite: deriveSuite(collectAncestors(test)),
       title: test.title,
       variant: this.hasSeveralProjects ? test.parent.project()?.name : undefined,
-      status: statusFromResult(result.status as PlaywrightStatus, result.retry),
+      status,
       attempt,
       retryOfIndex,
       startedAt: result.startTime,
       durationMs: Math.round(result.duration),
-      error,
+      error: errorOf(result, status),
       artifacts: this.collectArtifacts(result),
       steps: mapSteps(result.steps ?? []),
     })

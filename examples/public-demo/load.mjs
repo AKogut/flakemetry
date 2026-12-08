@@ -3,6 +3,7 @@ import { writeFileSync } from 'node:fs'
 
 import { generateToken, getPrismaClient, hashToken } from '@flakemetry/db'
 
+import { expectedFailuresAsPasses } from './lib/batches.mjs'
 import { readBatches } from './lib/history.mjs'
 import { PROJECTS } from './projects.mjs'
 
@@ -51,7 +52,9 @@ for (const project of PROJECTS) {
     data: { orgId: org.id, projectId: row.id, name: 'demo', tokenHash: hashToken(token) },
   })
 
-  const batches = readBatches(history, project.slug)
+  const batches = readBatches(history, project.slug).map((batch) =>
+    project.slug === 'playwright' ? expectedFailuresAsPasses(batch) : batch,
+  )
   for (const batch of batches) await send(token, batch)
   process.stdout.write(`${project.slug}: sent ${batches.length} run(s)\n`)
   provisioned.push({ ...project, projectId: row.id, badgeToken: row.badgeToken })

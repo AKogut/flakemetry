@@ -35,6 +35,14 @@ Every night [`demo.yml`](../../.github/workflows/demo.yml) does this on a clean 
 
 Rebuilding from nothing every night means a scoring change reaches all of the history at once.
 
+The Playwright reporter used to record a failure that `test.fail()` expected as a failure, and the
+e-commerce suite marks its known `problem_user` defects that way. `load.mjs` reads those runs as
+Playwright did and leaves the record as it was written: in a run Playwright passed, every test
+ended as it expected, so a test whose last attempt is a failure was expected to fail. That attempt
+becomes a pass, or flaky after a retry, without its error, and any attempt before it, which
+Playwright retried because it did not end as expected, becomes a failure. A failed run is left as
+it is, because a failure in it may be real.
+
 ## Where older runs come from
 
 Runs from before those suites kept their results were reconstructed once with `backfill.mjs`, from the CI logs of the time.

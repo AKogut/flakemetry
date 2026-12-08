@@ -30,6 +30,7 @@ That is the whole setup. The reporter derives commit, branch, PR number and CI r
 ## What it captures
 
 - Every attempt as its own execution, with retries linked to their first attempt
+- A test marked `test.fail()` as Playwright counts it: a failure it expected is a pass, and a pass it did not expect is a failure
 - Failure messages and stack traces as span exception events
 - Artifact references (screenshot / video / trace) as workspace-relative paths
 - A stable identity per test that survives file moves and renames

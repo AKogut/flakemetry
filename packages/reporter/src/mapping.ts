@@ -4,9 +4,13 @@ import type { TestStep } from '@playwright/test/reporter'
 
 export type PlaywrightStatus = 'passed' | 'failed' | 'timedOut' | 'skipped' | 'interrupted'
 
-export const statusFromResult = (status: PlaywrightStatus, retry: number): TestStatus => {
+export const statusFromResult = (
+  status: PlaywrightStatus,
+  retry: number,
+  expectedStatus: PlaywrightStatus = 'passed',
+): TestStatus => {
   if (status === 'skipped') return 'skip'
-  if (status === 'passed') return retry > 0 ? 'flaky' : 'pass'
+  if (status === expectedStatus) return retry > 0 ? 'flaky' : 'pass'
   return 'fail'
 }
 

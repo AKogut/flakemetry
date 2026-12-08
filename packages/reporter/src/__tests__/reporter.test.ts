@@ -102,6 +102,51 @@ describe('FlakemetryReporter projects', () => {
   })
 })
 
+const expectingFailure = (id: string, title: string): TestCase =>
+  ({ ...makeTest(id, title, 'known defects'), expectedStatus: 'failed' }) as unknown as TestCase
+
+const recordExpectedFailures = async (outputFile: string) => {
+  const reporter = new FlakemetryReporter({ outputFile })
+  reporter.onBegin({ rootDir } as FullConfig, {} as Suite)
+
+  const known = expectingFailure('t1', 'sorts the products')
+  reporter.onTestEnd(
+    known,
+    makeResult('failed', 0, { message: 'wrong order', stack: 'at sort:4' } as TestResult['error']),
+  )
+
+  const fixed = expectingFailure('t2', 'keeps the last name')
+  reporter.onTestEnd(fixed, makeResult('passed', 0))
+  reporter.onTestEnd(
+    fixed,
+    makeResult('failed', 1, { message: 'name lost', stack: 'at form:8' } as TestResult['error']),
+  )
+
+  await reporter.onEnd({ status: 'passed' } as FullResult)
+  return ingestRunBatchSchema.parse(JSON.parse(readFileSync(outputFile, 'utf8')))
+}
+
+describe('FlakemetryReporter expected failures', () => {
+  const output = () => join(tmpdir(), `flakemetry-expected-${process.hrtime.bigint()}.json`)
+
+  it('records a failure that test.fail expected as a pass, without its error', async () => {
+    const [known] = (await recordExpectedFailures(output())).executions
+
+    expect(known?.status).toBe('pass')
+    expect(known?.error).toBeUndefined()
+  })
+
+  it('records a pass that test.fail did not expect as a failure, and its retry as flaky', async () => {
+    const [, unexpected, retry] = (await recordExpectedFailures(output())).executions
+
+    expect(unexpected?.status).toBe('fail')
+    expect(unexpected?.error?.message).toBe('Expected to fail, but passed.')
+    expect(retry?.status).toBe('flaky')
+    expect(retry?.retryOfIndex).toBe(1)
+    expect(retry?.error).toBeUndefined()
+  })
+})
+
 describe('FlakemetryReporter lifecycle', () => {
   beforeEach(() => {
     for (const key of [
