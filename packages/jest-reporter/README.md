@@ -1,0 +1,68 @@
+# @flakemetry/jest-reporter
+
+Jest reporter for [Flakemetry](https://github.com/AKogut/flakemetry). It records every test of a run, so a test that passes only on a retry reads as flaky, and sends the run to Flakemetry over OpenTelemetry when Jest finishes.
+
+It takes Jest 28 or later as a peer (`jest` `>=28`) and runs on Node 22.15 or later.
+
+## Install
+
+```bash
+npm i -D @flakemetry/jest-reporter
+```
+
+`jest` is a peer dependency, so the reporter runs in the Jest your project already has.
+
+## Usage
+
+```js
+// jest.config.js
+export default {
+  reporters: ['default', '@flakemetry/jest-reporter'],
+}
+```
+
+Set the endpoint and token in CI:
+
+```bash
+FLAKEMETRY_ENDPOINT=https://ingest.example.com
+FLAKEMETRY_TOKEN=fmk_...
+```
+
+The reporter derives commit, branch, PR number and CI run id from the environment (GitHub Actions, GitLab CI, CircleCI and Jenkins) and sends the run when Jest calls `onRunComplete`. With an endpoint and a token, each run also syncs the repository's CODEOWNERS and the notification channels in `flakemetry.yml`, looked up from Jest's `rootDir` upwards.
+
+Upload is fail-open: if the endpoint is unreachable, your test run still succeeds.
+
+## What it records
+
+- **One execution per test.** A test that passes after `jest.retryTimes()` retried it is recorded as flaky: Jest lists the errors of the failed tries in `retryReasons`, and a pass with any is flaky. The failed tries are not executions of their own, unlike the Playwright and WebdriverIO reporters, which send every attempt. A test that fails on every try is one failure.
+- **Statuses.** Jest's `passed` and `focused` are a pass, or flaky after a retry. `failed` is a failure. Every other status, such as `skipped`, `pending`, `todo` and `disabled`, is skipped.
+- **The whole failure.** Jest renders a failure as one string whose first line, such as `expect(received).toBe(expected)`, is the same for every `toBe` in a project. The reporter keeps everything before the first stack frame as the message, without colour codes, on one line and up to 1,000 characters, so failures with different expected and received values do not share one error signature. The whole text, without colour codes, is the stack. Only a test's first failure message is kept.
+- **Identity.** The file path relative to Jest's `rootDir`, the titles of the enclosing `describe` blocks as the suite, such as `checkout > totals`, and the test's title.
+- **Timing.** Each test's duration as Jest measured it. Every test is recorded as starting when the run started, and the run is failed when any test failed.
+- **A variant per project.** When Jest runs more than one project, each test gets its project's `displayName` as the variant, so a test that fails only in `jsdom` is not scored against its `node` runs. A project without a `displayName` gets no variant, and neither does a config with one project, so its identities stay as they are. `FLAKEMETRY_VARIANT` goes in front, `nightly/jsdom`, as it does for every reporter.
+- **Shards.** A run started with `--shard=2/4` records its shard, and in CI its idempotency key names it, so the shards of one CI run arrive as runs of their own and none replaces another.
+
+## Configuration
+
+| Variable | Option | Default | Effect |
+|---|---|---|---|
+| `FLAKEMETRY_ENDPOINT` | `endpoint` | none | Ingestion endpoint (required to upload) |
+| `FLAKEMETRY_TOKEN` | `token` | none | Project ingest token (required to upload) |
+| `FLAKEMETRY_TRANSPORT` | `transport` | `otlp` | `otlp` or `json`. An OTLP export that fails is sent again as JSON |
+| `FLAKEMETRY_COMPRESSION` | none | off | `gzip` to compress the OTLP export |
+| `FLAKEMETRY_BUFFER_DIR` | `bufferDir` | off | Buffer runs here when delivery fails; replayed on the next run |
+| `FLAKEMETRY_SAMPLE_RATE` | `sampleRate` | `1` | Fraction (0–1) of *passing* runs to upload; runs with a failure or flake always upload |
+| `FLAKEMETRY_OUTPUT_FILE` | `outputFile` | none | Also write the batch to this file, whether or not it is uploaded |
+| `FLAKEMETRY_VARIANT` | none | none | A variant for the whole run, in front of the project's |
+
+An option in the config wins over its variable. Options go in the reporter entry:
+
+```js
+reporters: ['default', ['@flakemetry/jest-reporter', { outputFile: 'flakemetry-results.json' }]]
+```
+
+When the CI variables do not name the commit and branch, `FLAKEMETRY_COMMIT_SHA` and `FLAKEMETRY_BRANCH` do, or the run lands on commit `0000000` and branch `local`. `FLAKEMETRY_SHARD_INDEX` and `FLAKEMETRY_SHARD_TOTAL` (1-based) place a run in a suite split some other way than `--shard`. The [configuration reference](https://akogut.github.io/flakemetry/reference/configuration#reporter-transport-playwright-vitest-jest-webdriverio) lists these and the other variables every reporter reads, and the [reporters guide](https://akogut.github.io/flakemetry/guide/reporters#jest) covers variants and sharded suites across reporters.
+
+## License
+
+MIT © Andrii Kohut
