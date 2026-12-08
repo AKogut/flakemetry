@@ -28,8 +28,9 @@ pnpm stack:up
 pnpm demo
 ```
 
-The dashboard signs in through GitHub only. The [self-hosting guide](/guide/self-hosting)
-explains the OAuth app it needs.
+The dashboard signs in through GitHub, and through an OpenID Connect provider when one is set
+up ([Single sign-on](/guide/team#single-sign-on)). The [self-hosting guide](/guide/self-hosting)
+explains the OAuth app GitHub sign-in needs.
 
 ## Where things live
 
@@ -51,8 +52,8 @@ else ships inside the Docker images.
 | `packages/vitest-reporter` | `@flakemetry/vitest-reporter` | yes |
 | `packages/jest-reporter` | `@flakemetry/jest-reporter` | yes |
 | `packages/wdio-reporter` | `@flakemetry/wdio-reporter` | yes |
-| `packages/cli` | `flakemetry` command: upload, run, junit, import, flaky, quarantine, gate, doctor | yes |
-| `packages/pytest-flakemetry` | pytest plugin (Python, released separately to PyPI) | no |
+| `packages/cli` | `flakemetry` command: upload, run, junit, allure, xcresult, import, flaky, quarantine, gate, doctor, config | yes |
+| `packages/pytest-flakemetry` | pytest plugin (Python, installed from this repository until it is on PyPI) | no |
 | `packages/db` | Prisma schema, migrations, seed, client | no |
 | `packages/queries` | Tenant-scoped reads and writes shared by the API and the dashboard | no |
 | `packages/ai` | LLM providers, scrubbing, root-cause prompts | no |

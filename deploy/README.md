@@ -23,25 +23,32 @@ On AWS, [`terraform/aws`](terraform/aws) creates both. It writes the chart value
 connect them: the database URL with its CA bundle, the bucket, and an IAM role for the
 service account or an access key.
 
-### 2. Publish the images
+### 2. Choose the images
 
 The chart references four images (`flakemetry-api`, `flakemetry-worker`, `flakemetry-web`,
-`flakemetry-migrate`), built from the repository [`Dockerfile`](../Dockerfile) targets. Build
-and push them to your registry, then set `image.registry` / `image.repository` / `image.tag`.
+`flakemetry-migrate`), built from the repository [`Dockerfile`](../Dockerfile) targets. Every
+push to `main` publishes them to `ghcr.io/akogut` for `linux/amd64` and `linux/arm64`, tagged
+`latest` and with the full commit sha, each with a signed build provenance attestation
+([verify an image](https://akogut.github.io/flakemetry/guide/self-hosting#verify-an-image-before-you-run-it)).
+The chart pulls `latest` by default. Set `image.tag` to the commit sha you deploy to pin it.
+
+To run your own build instead, push the targets to your registry, then set `image.registry` /
+`image.repository` / `image.tag`:
 
 ```bash
 for target in api worker web migrate; do
-  docker build --target "$target" -t ghcr.io/akogut/flakemetry-$target:v0.1.0 .
-  docker push ghcr.io/akogut/flakemetry-$target:v0.1.0
+  docker build --target "$target" -t "registry.example.com/team/flakemetry-$target:$TAG" .
+  docker push "registry.example.com/team/flakemetry-$target:$TAG"
 done
 ```
 
 ### 3. Configure values
 
 Copy [`helm/example-values.yaml`](helm/example-values.yaml) and fill in the database URL,
-object-store credentials, `auth.secret` (`openssl rand -base64 32`), GitHub OAuth app, and
-your hostnames. Inject secrets from your secret manager, or point `existingSecret` at a
-pre-created Kubernetes Secret with the expected keys and set nothing sensitive in values.
+object-store credentials, `auth.secret` (`openssl rand -base64 32`), GitHub OAuth app, the
+image tag, and your hostnames. Inject secrets from your secret manager, or point
+`existingSecret` at a pre-created Kubernetes Secret with the expected keys and set nothing
+sensitive in values.
 
 Check `api.trustProxy` against how clients reach the api. The api counts failed tokens and
 requests per client address, and behind an ingress controller every connection comes from

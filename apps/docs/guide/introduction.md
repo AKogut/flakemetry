@@ -36,7 +36,7 @@ Flakemetry closes all three by modelling every test execution as an OpenTelemetr
 
 ```
  reporter / OTLP / GitHub Action
-              │  OTLP-HTTP (JSON), idempotency-key
+              │  OTLP over HTTP or gRPC, idempotency-key
               ▼
    Ingestion API (Fastify) ── validate + enqueue ─▶ 202 (never blocks CI)
               │

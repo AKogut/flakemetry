@@ -8,7 +8,7 @@ Report privately via [GitHub Security Advisories](https://github.com/AKogut/flak
 
 ## Scope
 
-The self-hosted platform (api, worker, web), the published `@flakemetry/*` packages, and the GitHub Action. A dedicated threat model and hardening pass is tracked for the SaaS milestone.
+The self-hosted platform (api, worker, web), the published `@flakemetry/*` packages, and the GitHub Action. The [threat model](docs/threat-model.md) sets out the assets, trust boundaries and mitigations of a self-hosted instance.
 
 ## Supported versions
 
@@ -23,8 +23,9 @@ request for an advisory that sits behind a transitive pin — those are cleared
 with a resolution override in the root `package.json`, and only a periodic audit
 surfaces them.
 
-The advisories left in the full dependency tree all come from the documentation
-site's toolchain. VitePress 1.6.4, the latest stable release, is built on Vite 5,
-which carries advisories against its development server and brings esbuild 0.21
-(**GHSA-67mh-4wv8-2f99**). None of it ships in a package or an image, and it clears
-when VitePress 2 leaves pre-release.
+The documentation site is built with VitePress 1.6.4, the latest stable release, which
+depends on Vite 5. That Vite and the esbuild 0.21 it brings carry advisories against
+their development servers (**GHSA-67mh-4wv8-2f99**), so an override in the root
+`package.json` runs VitePress on Vite 6 instead
+([#355](https://github.com/AKogut/flakemetry/pull/355)). The scheduled audit of the
+full dependency tree found no known advisories on 7 December 2026.

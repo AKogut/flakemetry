@@ -7,7 +7,7 @@ Flakemetry is a layered, event-driven platform with one governing constraint: **
 ```
 ┌──────────────────────────────────────────────────────────────────────┐
 │  INGESTION EDGE                                                        │
-│  @flakemetry/playwright-reporter · OTLP endpoint · GitHub Action       │
+│  reporters · CLI · OTLP endpoint · GitHub Action                       │
 └────────────┬───────────────────────────────────────────────────────────┘
              │  OTLP over HTTP or gRPC (ADR-0002), idempotency key per run
              ▼

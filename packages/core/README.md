@@ -10,7 +10,7 @@ pnpm add @flakemetry/core
 
 ## Test identity
 
-A test keeps its history when the file it lives in moves. `computeFingerprint` is the exact (L1) match; `resolveIdentity` falls back to a suite+title+params match (L2) and records an alias so history stitches together.
+A test keeps its history when the file it lives in moves or its title changes. `computeFingerprint` is the exact (L1) match; `resolveIdentity` falls back to a suite+title+params match (L2), then to a renamed test with the same file, suite and params and a similar title (L3: a token-Jaccard of at least `RENAME_CONFIDENCE_THRESHOLD`, with no other candidate within `RENAME_AMBIGUITY_MARGIN`), and records an alias so history stitches together.
 
 ```ts
 import { computeFingerprint, resolveIdentity } from '@flakemetry/core'

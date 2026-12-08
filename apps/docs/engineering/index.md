@@ -271,7 +271,12 @@ request that gives it a real version. The rule was checked against a fixture tre
 versioned and a private package, and against the repository's own packages, where it holds
 nothing back.
 
-[#545](https://github.com/AKogut/flakemetry/pull/545)
+Since the release moved to npm trusted publishing, npm accepts the workflow only for a package
+that already exists. A new package's first version is now published once by hand from the version
+branch, and its trusted publisher added, before that pull request merges.
+
+[#545](https://github.com/AKogut/flakemetry/pull/545) ·
+[#585](https://github.com/AKogut/flakemetry/pull/585)
 
 ## The method these share
 

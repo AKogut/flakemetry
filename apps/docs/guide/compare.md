@@ -44,7 +44,7 @@ CI job and a `test.case` span for each execution, with retries as separate cases
 survives file moves, renames and parameterisation, not to a report
 ([Test identity](/concepts/test-identity)).
 
-- **Ways in.** Native reporters cover Playwright, Vitest, Jest and pytest, and the
+- **Ways in.** Native reporters cover Playwright, Vitest, Jest, WebdriverIO and pytest, and the
   [reporters page](/guide/reporters) has the current list. Any runner that writes JUnit XML can
   upload it, and Allure results and the XCUITest JSON summary have uploads of their own
   ([Any runner via JUnit XML](/guide/junit)). Anything that sends OTLP/HTTP, with JSON or protobuf
