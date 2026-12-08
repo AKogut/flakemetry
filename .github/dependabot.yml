@@ -9,8 +9,9 @@ updates:
     groups:
       # One pull request per class of change keeps the queue readable; security
       # fixes still arrive on their own as soon as an advisory lands.
-      # OpenTelemetry comes first: its packages move together, majors included,
-      # and an update lands in the first group that matches it.
+      # OpenTelemetry and vitest each move together, majors included. Listing
+      # their groups first was not enough to keep them whole, so the broad
+      # groups below exclude what the dedicated ones take.
       opentelemetry:
         patterns: ['@opentelemetry/*']
       vitest:
@@ -18,9 +19,11 @@ updates:
       production:
         dependency-type: production
         update-types: [minor, patch]
+        exclude-patterns: ['@opentelemetry/*', 'vitest', '@vitest/*']
       development:
         dependency-type: development
         update-types: [minor, patch]
+        exclude-patterns: ['@opentelemetry/*', 'vitest', '@vitest/*']
     ignore:
       - dependency-name: '@types/node'
         update-types: [version-update:semver-major]
