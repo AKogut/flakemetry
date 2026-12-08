@@ -125,6 +125,7 @@ In GitHub Actions, the reporter writes a results file and the upload runs whatev
 apps/
   api/                Fastify ingestion, tRPC query and public REST API
   web/                Next.js dashboard
+  web-e2e/            browser tests of the dashboard, Playwright and axe
   worker/             identity, scoring, clustering, RCA, retention, erasure
   docs/               VitePress documentation site
 packages/

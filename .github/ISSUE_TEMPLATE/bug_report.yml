@@ -7,7 +7,7 @@ body:
     attributes:
       label: Where
       options:
-        - Reporter (Playwright, Vitest, Jest or pytest)
+        - Reporter (Playwright, Vitest, Jest, WebdriverIO or pytest)
         - CLI or GitHub Action
         - Dashboard
         - API or worker

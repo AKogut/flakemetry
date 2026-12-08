@@ -25,7 +25,7 @@ FLAKEMETRY_ENDPOINT=https://ingest.example.com
 FLAKEMETRY_TOKEN=fmk_...
 ```
 
-That is the whole setup. The reporter derives commit, branch, PR number and CI run id from the environment (GitHub Actions out of the box) and exports the run over OTLP when the suite finishes.
+That is the whole setup. The reporter derives commit, branch, PR number and CI run id from the environment (GitHub Actions, GitLab CI, CircleCI and Jenkins) and exports the run over OTLP when the suite finishes.
 
 ## What it captures
 
@@ -33,6 +33,7 @@ That is the whole setup. The reporter derives commit, branch, PR number and CI r
 - Failure messages and stack traces as span exception events
 - Artifact references (screenshot / video / trace) as workspace-relative paths
 - A stable identity per test that survives file moves and renames
+- Each project as its own variant when the config has more than one, so a test that fails only in WebKit is not scored against its Chromium runs
 
 ## Configuration
 
@@ -45,8 +46,9 @@ That is the whole setup. The reporter derives commit, branch, PR number and CI r
 | `FLAKEMETRY_BUFFER_DIR` | Buffer runs here when delivery fails; replayed on the next run |
 | `FLAKEMETRY_SAMPLE_RATE` | Fraction (0–1) of *passing* runs to upload; runs with a failure or flake always upload |
 | `FLAKEMETRY_OUTPUT_FILE` | Also write the batch to a file (useful for debugging) |
+| `FLAKEMETRY_VARIANT` | A variant for the whole run, in front of the project's |
 
-All of these can be passed as reporter options instead:
+All but the compression and the variant can be passed as reporter options instead:
 
 ```ts
 reporter: [['@flakemetry/playwright-reporter', { sampleRate: 0.25 }]]

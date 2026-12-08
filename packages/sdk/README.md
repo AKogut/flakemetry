@@ -2,7 +2,7 @@
 
 OpenTelemetry test instrumentation for [Flakemetry](https://github.com/AKogut/flakemetry). Records a test run, computes stable test identities, and exports the run as real OTLP spans.
 
-Most users do not depend on this directly — the [`@flakemetry/playwright-reporter`](https://www.npmjs.com/package/@flakemetry/playwright-reporter) builds on it. Use this package to write a reporter for another test runner.
+Most users do not depend on this directly — the Playwright, Vitest, Jest and WebdriverIO reporters and [`@flakemetry/cli`](https://www.npmjs.com/package/@flakemetry/cli) build on it. Use this package to write a reporter for another test runner.
 
 ## Install
 

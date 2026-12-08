@@ -85,7 +85,7 @@ done
 | `FLAKEMETRY_OUTPUT_FILE` | Also write each worker's batch to a file, with the worker id in its name |
 | `FLAKEMETRY_VARIANT` | A variant for the whole run, in front of the capability's |
 
-All but the variant can be passed as reporter options instead:
+All but the compression and the variant can be passed as reporter options instead:
 
 ```ts
 reporters: [['@flakemetry/wdio-reporter', { outputFile: 'flakemetry-results.json' }]]
