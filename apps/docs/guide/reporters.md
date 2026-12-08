@@ -25,6 +25,10 @@ export default defineConfig({
 })
 ```
 
+A test marked `test.fail()` is recorded as Playwright counts it: a failure it expected is a pass,
+and a pass it did not expect is a failure, with Playwright's message `Expected to fail, but passed.`
+So a known defect covered by such a test does not read as flaky.
+
 ## Vitest
 
 ```ts

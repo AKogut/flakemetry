@@ -167,6 +167,30 @@ export const reporterBatch = (batch, meta, variant, source) => {
   }
 }
 
+export const expectedFailuresAsPasses = (batch) => {
+  if (batch.run.status !== 'passed') return batch
+  const lastAttemptOf = new Map()
+  batch.executions.forEach((execution, index) => {
+    lastAttemptOf.set(execution.retryOfIndex ?? index, index)
+  })
+  const expectedToFail = new Set(
+    [...lastAttemptOf]
+      .filter(([, last]) => batch.executions[last].status === 'fail')
+      .map(([first]) => first),
+  )
+  if (expectedToFail.size === 0) return batch
+  return {
+    ...batch,
+    executions: batch.executions.map((execution, index) => {
+      const first = execution.retryOfIndex ?? index
+      if (!expectedToFail.has(first)) return execution
+      if (lastAttemptOf.get(first) !== index) return { ...execution, status: 'fail' }
+      const { error: _error, ...rest } = execution
+      return { ...rest, status: execution.attempt > 1 ? 'flaky' : 'pass' }
+    }),
+  }
+}
+
 export const isIndependentOfTarget = (execution) =>
   execution.filePath.startsWith('tests/unit/') || execution.filePath.startsWith('tests/pact/')
 

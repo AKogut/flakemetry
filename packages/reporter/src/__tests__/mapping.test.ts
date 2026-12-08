@@ -60,6 +60,22 @@ describe('statusFromResult', () => {
   it('maps skipped to skip', () => {
     expect(statusFromResult('skipped', 0)).toBe('skip')
   })
+
+  it('maps a failure that test.fail expected to pass, and to flaky on a retry', () => {
+    expect(statusFromResult('failed', 0, 'failed')).toBe('pass')
+    expect(statusFromResult('failed', 1, 'failed')).toBe('flaky')
+  })
+
+  it('maps a pass that test.fail did not expect, and any other result, to fail', () => {
+    expect(statusFromResult('passed', 0, 'failed')).toBe('fail')
+    expect(statusFromResult('timedOut', 0, 'failed')).toBe('fail')
+    expect(statusFromResult('interrupted', 0, 'failed')).toBe('fail')
+  })
+
+  it('maps a skip to skip whatever was expected', () => {
+    expect(statusFromResult('skipped', 0, 'failed')).toBe('skip')
+    expect(statusFromResult('skipped', 0, 'skipped')).toBe('skip')
+  })
 })
 
 describe('deriveSuite', () => {

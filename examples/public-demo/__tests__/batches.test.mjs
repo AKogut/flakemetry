@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   allureBatch,
+  expectedFailuresAsPasses,
   noTestsBatch,
   ownTestsBatch,
   restfulReporterBatch,
@@ -97,6 +98,55 @@ describe('withJobConclusion', () => {
 
   it('keeps the bytes of a batch whose status is already right', () => {
     expect(JSON.stringify(withJobConclusion(passed, 'success'))).toBe(JSON.stringify(passed))
+  })
+})
+
+describe('expectedFailuresAsPasses', () => {
+  const playwrightRun = (status, executions) => ({
+    contractVersion: '0.1.0',
+    run: { status, startedAt: '2026-12-07T17:52:30Z' },
+    executions,
+  })
+  const statuses = (batch) => batch.executions.map((attempt) => attempt.status)
+  const defect = { message: 'Expected: 6, Received: 1' }
+
+  it('reads a failure that ends a passed run as one the test expected, without its error', () => {
+    const batch = expectedFailuresAsPasses(
+      playwrightRun('passed', [
+        execution({ status: 'pass' }),
+        execution({ title: 'sorts the products', status: 'fail', error: defect }),
+      ]),
+    )
+
+    expect(statuses(batch)).toEqual(['pass', 'pass'])
+    expect(batch.executions[1].error).toBeUndefined()
+  })
+
+  it('reads a pass before an expected failure as the failure it was, and the retry as flaky', () => {
+    const batch = expectedFailuresAsPasses(
+      playwrightRun('passed', [
+        execution({ status: 'pass' }),
+        execution({ status: 'fail', attempt: 2, retryOfIndex: 0, error: defect }),
+      ]),
+    )
+
+    expect(statuses(batch)).toEqual(['fail', 'flaky'])
+    expect(batch.executions[1].error).toBeUndefined()
+  })
+
+  it('leaves a failure that a retry passed alone', () => {
+    const batch = playwrightRun('passed', [
+      execution({ status: 'fail', error: defect }),
+      execution({ status: 'flaky', attempt: 2, retryOfIndex: 0 }),
+    ])
+
+    expect(expectedFailuresAsPasses(batch)).toBe(batch)
+  })
+
+  it('leaves a failed run alone, because a failure in it may be real', () => {
+    const batch = playwrightRun('failed', [execution({ status: 'fail', error: defect })])
+
+    expect(expectedFailuresAsPasses(batch)).toBe(batch)
   })
 })
 
