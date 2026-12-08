@@ -48,8 +48,8 @@
     "@flakemetry/build-config": "workspace:*",
     "@flakemetry/eslint-config": "workspace:*",
     "@flakemetry/tsconfig": "workspace:*",
-    "@playwright/test": "^1.65.1",
-    "@types/node": "^22.20.5",
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^22.20.7",
     "@vitest/coverage-v8": "^5.1.1",
     "vitest": "^5.1.1"
   },
