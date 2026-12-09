@@ -17,8 +17,8 @@
     "@flakemetry/eslint-config": "workspace:*",
     "@flakemetry/playwright-reporter": "workspace:*",
     "@flakemetry/tsconfig": "workspace:*",
-    "@playwright/test": "^1.65.1",
-    "@types/node": "^22.20.5",
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^22.20.7",
     "typescript": "^6.0.3"
   }
 }
