@@ -180,16 +180,25 @@ describe.skipIf(!hasDb)('IngestionQueue', () => {
 
   it('renews the lease of a job it still holds, so a job held past its first lease is not handed out again', async () => {
     const { orgId, projectId } = await seedProject()
-    const queue = new IngestionQueue(prisma, { visibilityTimeoutMs: 300 })
+    const queue = new IngestionQueue(prisma, { visibilityTimeoutMs: 60_000 })
     await queue.enqueue({ orgId, projectId, idempotencyKey: 'held', payload: payload('held') })
 
     const [job] = await queue.dequeue(1)
-    await new Promise((resolve) => setTimeout(resolve, 200))
+    // Moves the lease back instead of waiting, so a slow machine cannot let it run out.
+    const holdFor = (ms: number) => {
+      const held = `${ms} milliseconds`
+      return prisma.$executeRaw`
+        UPDATE ingestion_job
+        SET visible_at = visible_at - ${held}::interval
+        WHERE id = ${job!.id}::uuid
+      `
+    }
+    expect(await holdFor(40_000)).toBe(1)
     expect(await queue.renew(job!)).toBe(true)
-    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(await holdFor(40_000)).toBe(1)
 
     expect(await queue.dequeue(1)).toHaveLength(0)
-    expect(queue.visibilityTimeoutMs).toBe(300)
+    expect(queue.visibilityTimeoutMs).toBe(60_000)
   })
 
   it('refuses to renew a job another worker has taken since', async () => {
