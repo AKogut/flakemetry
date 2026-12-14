@@ -22,7 +22,7 @@
   "devDependencies": {
     "@flakemetry/build-config": "workspace:*",
     "@vitest/coverage-v8": "^5.1.1",
-    "playwright-core": "^1.65.1",
+    "playwright-core": "^1.65.2",
     "vitest": "^5.1.1"
   }
 }
