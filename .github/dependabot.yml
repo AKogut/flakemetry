@@ -84,6 +84,11 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 3
+    groups:
+      # CodeQL refuses a job whose init and analyze steps are on different
+      # releases, so a pull request that moves only one of them never passes.
+      codeql:
+        patterns: ['github/codeql-action/*']
 
   - package-ecosystem: docker
     directory: /
