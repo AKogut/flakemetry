@@ -50,6 +50,13 @@ comment, sets a `flakemetry/gate` commit status, and fails the step only on new 
 (`strictness: new`) — flip to `any` to block known flakes too, or `off` for report-only. It
 needs `permissions: pull-requests: write` and `statuses: write`.
 
+## Which run a pull request gets
+
+On `pull_request`, GitHub tests a merge of the branch into its base, and `GITHUB_SHA` is that merge
+commit. The reporters record it, so the comment and the gate look for the run there first, then at
+the head commit of the branch. The commit status always goes on the head commit, where the pull
+request shows it. Pass `commit-sha` to either action to name another commit.
+
 ## Inline annotations
 
 The gate also emits per-test workflow annotations that show inline in the PR: an error on

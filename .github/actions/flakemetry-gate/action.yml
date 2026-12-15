@@ -27,7 +27,7 @@ inputs:
     required: false
     default: ${{ github.token }}
   commit-sha:
-    description: Commit SHA to gate. Defaults to the PR head or the pushed commit.
+    description: Commit SHA to gate. Defaults to the commit the workflow tested, then the PR head.
     required: false
     default: ''
   retries:
