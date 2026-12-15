@@ -42,18 +42,24 @@ const readEvent = () => {
 if (!endpoint || !token) skip('endpoint and token are required')
 
 const event = readEvent()
-const commitSha =
-  process.env.FLAKEMETRY_COMMIT_SHA || event.pull_request?.head?.sha || process.env.GITHUB_SHA || ''
+const headSha = event.pull_request?.head?.sha || ''
+const workflowSha = process.env.GITHUB_SHA || ''
+const candidates = process.env.FLAKEMETRY_COMMIT_SHA
+  ? [process.env.FLAKEMETRY_COMMIT_SHA]
+  : process.env.GITHUB_EVENT_NAME === 'pull_request'
+    ? [workflowSha, headSha]
+    : [headSha || workflowSha]
+const [commitSha, fallbackSha] = [...new Set(candidates.filter(Boolean))]
 if (!commitSha) skip('no commit sha to gate')
 
 const baseBranch = process.env.FLAKEMETRY_BASE_BRANCH || event.pull_request?.base?.ref || ''
 if (!baseBranch) skip('no base branch to compare against')
 
-const fetchGate = async () => {
-  const url = `${endpoint}/v1/runs/gate?commitSha=${encodeURIComponent(commitSha)}&baseBranch=${encodeURIComponent(
+const fetchGate = async (sha, attempts) => {
+  const url = `${endpoint}/v1/runs/gate?commitSha=${encodeURIComponent(sha)}&baseBranch=${encodeURIComponent(
     baseBranch,
   )}&strictness=${encodeURIComponent(strictness)}`
-  for (let attempt = 1; attempt <= retries; attempt += 1) {
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
     try {
       const response = await fetch(url, { headers: { authorization: `Bearer ${token}` } })
       if (response.ok) {
@@ -61,7 +67,7 @@ const fetchGate = async () => {
         if (body.found) return body
       }
     } catch {}
-    if (attempt < retries) await sleep(3000)
+    if (attempt < attempts) await sleep(3000)
   }
   return null
 }
@@ -106,14 +112,15 @@ const postComment = async (markdown, prNumber) => {
 const postStatus = async (state, description) => {
   if (!githubToken || !repo) return
   try {
-    await gh(`/repos/${repo}/statuses/${commitSha}`, {
+    await gh(`/repos/${repo}/statuses/${headSha || commitSha}`, {
       method: 'POST',
       body: JSON.stringify({ state, context: STATUS_CONTEXT, description }),
     })
   } catch {}
 }
 
-const result = await fetchGate()
+const result =
+  (await fetchGate(commitSha, retries)) ?? (fallbackSha ? await fetchGate(fallbackSha, 1) : null)
 if (!result) skip(`no processed run found for ${commitSha.slice(0, 7)} yet`)
 
 const gate = result.gate

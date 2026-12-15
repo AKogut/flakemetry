@@ -33,15 +33,21 @@ const event = readEvent()
 const prNumber = event.pull_request?.number ?? event.number
 if (!prNumber) done('skipped — not a pull request, nothing to comment on')
 
-const commitSha =
-  process.env.FLAKEMETRY_COMMIT_SHA || event.pull_request?.head?.sha || process.env.GITHUB_SHA || ''
+const headSha = event.pull_request?.head?.sha || ''
+const workflowSha = process.env.GITHUB_SHA || ''
+const candidates = process.env.FLAKEMETRY_COMMIT_SHA
+  ? [process.env.FLAKEMETRY_COMMIT_SHA]
+  : process.env.GITHUB_EVENT_NAME === 'pull_request'
+    ? [workflowSha, headSha]
+    : [headSha || workflowSha]
+const [commitSha, fallbackSha] = [...new Set(candidates.filter(Boolean))]
 if (!commitSha) done('skipped — no commit sha to summarize')
 
-const fetchSummary = async () => {
-  for (let attempt = 1; attempt <= retries; attempt += 1) {
+const fetchSummary = async (sha, attempts) => {
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
     try {
       const response = await fetch(
-        `${endpoint}/v1/runs/summary?commitSha=${encodeURIComponent(commitSha)}`,
+        `${endpoint}/v1/runs/summary?commitSha=${encodeURIComponent(sha)}`,
         {
           headers: { authorization: `Bearer ${token}` },
         },
@@ -53,12 +59,14 @@ const fetchSummary = async () => {
     } catch {
       // transient — retry
     }
-    if (attempt < retries) await sleep(3000)
+    if (attempt < attempts) await sleep(3000)
   }
   return null
 }
 
-const markdown = await fetchSummary()
+const markdown =
+  (await fetchSummary(commitSha, retries)) ??
+  (fallbackSha ? await fetchSummary(fallbackSha, 1) : null)
 if (!markdown) done(`skipped — no processed run found for ${commitSha.slice(0, 7)} yet`)
 
 const gh = (path, init = {}) =>
