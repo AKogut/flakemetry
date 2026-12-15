@@ -134,8 +134,8 @@ flaky because it passes on Chromium, so each variant keeps its own identity, sco
 ```bash
 FLAKEMETRY_VARIANT=ios npx wdio run wdio.ios.conf.ts
 FLAKEMETRY_VARIANT=live npx vitest run
-FLAKEMETRY_VARIANT=api-35 npx flakemetry junit results.xml
-npx flakemetry import ./archive --variant api-35
+FLAKEMETRY_VARIANT=api-35 npx @flakemetry/cli junit results.xml
+npx @flakemetry/cli import ./archive --variant api-35
 ```
 
 The variant is a parameter called `variant`, so it appears in the variants table on the test page,

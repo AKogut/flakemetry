@@ -1,7 +1,8 @@
 # CLI
 
 `@flakemetry/cli` sends results and inspects configuration from any CI provider or a local
-shell. Run it with `npx flakemetry <command>` or install it as a dev dependency.
+shell. Run it with `npx @flakemetry/cli <command>`, or install it as a dev dependency, which adds
+the `flakemetry` command to the scripts in your `package.json`.
 
 All commands read `FLAKEMETRY_ENDPOINT` and `FLAKEMETRY_TOKEN` from the environment;
 `--endpoint` and `--token` override them.
@@ -130,8 +131,8 @@ e2e:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
   script:
     # The gate decides the job: a known flake no longer fails it, a new failure does.
-    - npx flakemetry run -- npx playwright test || true
-    - npx flakemetry gate --base "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
+    - npx @flakemetry/cli run -- npx playwright test || true
+    - npx @flakemetry/cli gate --base "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
 ```
 
 ## `flakemetry doctor`

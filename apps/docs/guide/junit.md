@@ -11,7 +11,7 @@ Write the results file with your runner, then upload it:
 
 ```bash
 pytest --junitxml=junit.xml
-npx flakemetry junit junit.xml
+npx @flakemetry/cli junit junit.xml
 ```
 
 The upload reads `FLAKEMETRY_ENDPOINT` and `FLAKEMETRY_TOKEN` from the environment, or you
@@ -21,16 +21,16 @@ can pass `--endpoint` and `--token` explicitly.
 
 ```bash
 # pytest
-pytest --junitxml=junit.xml && npx flakemetry junit junit.xml
+pytest --junitxml=junit.xml && npx @flakemetry/cli junit junit.xml
 
 # Go (with gotestsum; --rerun-fails writes each rerun to the report)
-gotestsum --rerun-fails --packages ./... --junitfile junit.xml && npx flakemetry junit junit.xml
+gotestsum --rerun-fails --packages ./... --junitfile junit.xml && npx @flakemetry/cli junit junit.xml
 
 # Ruby (RSpec + rspec_junit_formatter)
-rspec --format RspecJunitFormatter --out junit.xml && npx flakemetry junit junit.xml
+rspec --format RspecJunitFormatter --out junit.xml && npx @flakemetry/cli junit junit.xml
 
 # PHPUnit
-phpunit --log-junit junit.xml && npx flakemetry junit junit.xml
+phpunit --log-junit junit.xml && npx @flakemetry/cli junit junit.xml
 ```
 
 ## How cases are mapped
@@ -75,7 +75,7 @@ Already writing Allure results? Upload the directory. Allure keeps every attempt
 whatever the runner, so this also gives you the retry evidence:
 
 ```bash
-npx flakemetry allure allure-results
+npx @flakemetry/cli allure allure-results
 ```
 
 A test that failed and then passed on retry is recorded as flaky, and failed and broken results
@@ -89,7 +89,7 @@ repetition from `-retry-tests-on-failure`:
 
 ```bash
 xcrun xcresulttool get test-results tests --path Test.xcresult > xcuitest-tests.json
-npx flakemetry xcresult xcuitest-tests.json
+npx @flakemetry/cli xcresult xcuitest-tests.json
 ```
 
 The summary holds no start times, so the run is dated when it is uploaded. Upload it from the job
