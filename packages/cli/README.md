@@ -8,19 +8,19 @@ Command line interface for [Flakemetry](https://github.com/AKogut/flakemetry). I
 pnpm add -D @flakemetry/cli
 ```
 
-Run it with `npx flakemetry <command>`. The commands read `FLAKEMETRY_ENDPOINT` and `FLAKEMETRY_TOKEN` from the environment, and those that take `--endpoint` and `--token` let you override them.
+Run it with `npx @flakemetry/cli <command>`. The commands read `FLAKEMETRY_ENDPOINT` and `FLAKEMETRY_TOKEN` from the environment, and those that take `--endpoint` and `--token` let you override them.
 
 ## Sending results
 
 These need a token with the `ingest` scope.
 
 ```bash
-npx flakemetry run -- pnpm test                 # run a test command, upload what the reporter wrote
-npx flakemetry upload flakemetry-results.json   # upload a results file a reporter wrote
-npx flakemetry junit junit.xml                  # upload a JUnit XML report, for any runner
-npx flakemetry allure allure-results            # upload a directory of Allure results, keeping retries
-npx flakemetry xcresult xcuitest-tests.json     # upload the JSON from xcrun xcresulttool
-npx flakemetry import ./ci-artifacts --dry-run  # seed history from an archive of JUnit XML reports
+npx @flakemetry/cli run -- pnpm test                 # run a test command, upload what the reporter wrote
+npx @flakemetry/cli upload flakemetry-results.json   # upload a results file a reporter wrote
+npx @flakemetry/cli junit junit.xml                  # upload a JUnit XML report, for any runner
+npx @flakemetry/cli allure allure-results            # upload a directory of Allure results, keeping retries
+npx @flakemetry/cli xcresult xcuitest-tests.json     # upload the JSON from xcrun xcresulttool
+npx @flakemetry/cli import ./ci-artifacts --dry-run  # seed history from an archive of JUnit XML reports
 ```
 
 Two promises:
@@ -31,10 +31,10 @@ Two promises:
 ## Reading and acting
 
 ```bash
-npx flakemetry flaky --limit 10                              # list flaky tests, worst first
-npx flakemetry quarantine <testIdentityId> --reason "JIRA-1"  # stop a test failing the build
-npx flakemetry quarantine <testIdentityId> --release         # release it, or --auto to hand it back
-npx flakemetry gate --base main                              # exit 1 when a commit brings a new failure
+npx @flakemetry/cli flaky --limit 10                              # list flaky tests, worst first
+npx @flakemetry/cli quarantine <testIdentityId> --reason "JIRA-1"  # stop a test failing the build
+npx @flakemetry/cli quarantine <testIdentityId> --release         # release it, or --auto to hand it back
+npx @flakemetry/cli gate --base main                              # exit 1 when a commit brings a new failure
 ```
 
 `flakemetry flaky` needs a token with the `read` scope. `flakemetry quarantine` needs one with the `quarantine` scope, which is its own scope on purpose. `flakemetry gate` takes the `ingest` or the `read` scope.
@@ -42,8 +42,8 @@ npx flakemetry gate --base main                              # exit 1 when a com
 ## Checking the setup
 
 ```bash
-npx flakemetry doctor   # check the config file, the endpoint and what the token is allowed to do
-npx flakemetry config   # print the configuration in force and where it came from
+npx @flakemetry/cli doctor   # check the config file, the endpoint and what the token is allowed to do
+npx @flakemetry/cli config   # print the configuration in force and where it came from
 ```
 
 Both redact the token, and both take `--json`.

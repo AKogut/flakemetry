@@ -137,7 +137,7 @@ produced:
 
 ```bash
 FLAKEMETRY_ENDPOINT=http://localhost:4000 FLAKEMETRY_TOKEN=fmk_... \
-  npx flakemetry import ./ci-artifacts
+  npx @flakemetry/cli import ./ci-artifacts
 ```
 
 Every report becomes a run, dated from the report rather than from the moment of
