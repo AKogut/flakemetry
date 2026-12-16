@@ -77,6 +77,12 @@ jobs:
         env:
           TURBO_SCM_BASE: origin/main
 
+      - name: The documentation builds as a release snapshot too
+        if: matrix.node == 24
+        run: pnpm turbo run build --filter @flakemetry/docs
+        env:
+          DOCS_VERSION: '2026-01-01'
+
       - run: pnpm turbo run test --only ${{ github.event_name == 'pull_request' && '--affected' || '' }}
         if: matrix.node != 24
         env:
