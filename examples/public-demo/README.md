@@ -30,8 +30,9 @@ Every night [`demo.yml`](../../.github/workflows/demo.yml) does this on a clean 
 
 1. `collect.mjs` adds any new artifacts to the `demo-history` branch, one gzipped batch per run. Artifacts expire and history must not, so that branch is the record.
 2. `load.mjs` starts from an empty database and replays all of it through a real API and worker.
-3. `snapshot.mjs` crawls the public read-only pages and writes a static site, then fails if a page has a broken link, a script, a form or anything shaped like a token.
-4. The docs site publishes the result under `/demo/`.
+3. [`demo-rca.ts`](../../apps/worker/src/demo-rca.ts) puts back the analyses of earlier nights and asks a model about at most ten failures that have none. See [Root-cause analysis](#root-cause-analysis).
+4. `snapshot.mjs` crawls the public read-only pages and writes a static site, then fails if a page has a broken link, a script, a form or anything shaped like a token.
+5. The docs site publishes the result under `/demo/`.
 
 Rebuilding from nothing every night means a scoring change reaches all of the history at once.
 
@@ -42,6 +43,21 @@ ended as it expected, so a test whose last attempt is a failure was expected to 
 becomes a pass, or flaky after a retry, without its error, and any attempt before it, which
 Playwright retried because it did not end as expected, becomes a failure. A failed run is left as
 it is, because a failure in it may be real.
+
+## Root-cause analysis
+
+The worker's own code writes these analyses, so the prompt, the scrubbing of secrets and addresses,
+and the use of earlier analyses are the ones an instance has. Three things differ, because the
+database is new every night and the key is paid for:
+
+- An analysis is saved in `analyses.json` on the `demo-history` branch, under its project and the hash of the failure's signature, and put back the next night. A failure is paid for once.
+- Only failures a visitor can see are analysed: the newest failure of each test, which is the one its page opens on. Those shared by the most tests go first, and the projects take turns.
+- A failure whose log named no error is skipped, because there is nothing to analyse.
+
+The key is the repository secret `DEMO_AI_API_KEY`. Without it the build still works: saved analyses
+stay, and nothing new is written. `demo.yml` sets the model and the number of analyses a night, and
+the run's summary prints each new one with its tokens. To have a failure analysed again, delete its
+entry from `analyses.json`.
 
 ## Where older runs come from
 
@@ -64,5 +80,8 @@ pnpm --filter @flakemetry/db exec prisma migrate deploy
 git worktree add /tmp/demo-history origin/demo-history
 pnpm --filter flakemetry-public-demo collect /tmp/demo-history
 pnpm --filter flakemetry-public-demo load /tmp/demo-history /tmp/provisioned.json
+pnpm --filter @flakemetry/worker demo-rca --history /tmp/demo-history --limit 0
 pnpm --filter flakemetry-public-demo snapshot /tmp/provisioned.json /tmp/site
 ```
+
+With `--limit 0` the saved analyses are shown and no model is called.
