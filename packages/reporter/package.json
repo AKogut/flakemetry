@@ -50,8 +50,8 @@
     "@flakemetry/tsconfig": "workspace:*",
     "@playwright/test": "^1.65.2",
     "@types/node": "^22.20.7",
-    "@vitest/coverage-v8": "^5.1.1",
-    "vitest": "^5.1.1"
+    "@vitest/coverage-v8": "^5.1.2",
+    "vitest": "^5.1.2"
   },
   "dependencies": {
     "@flakemetry/contracts": "workspace:*",
