@@ -50,6 +50,43 @@ describe.skipIf(!hasDb)('IngestionQueue', () => {
     expect(await prisma.ingestionJob.count()).toBe(1)
   })
 
+  it('stores no credential from an error, its stack or a span', async () => {
+    const { orgId, projectId } = await seedProject()
+    const error = {
+      type: 'Error',
+      message: 'login as a@example.com with password=hunter2longsecret',
+      stack: 'at call (postgres://user:p4ss@db:5432/app)',
+    }
+    const batch = {
+      idempotencyKey: 'run-secret',
+      executions: [
+        { title: 'logs in', error, spans: [{ name: 'POST /login', error }] },
+        { title: 'passes', error: null },
+      ],
+    }
+
+    await new IngestionQueue(prisma).enqueue({
+      orgId,
+      projectId,
+      idempotencyKey: 'run-secret',
+      payload: batch,
+    })
+
+    const scrubbed = {
+      type: 'Error',
+      message: 'login as a@example.com with password=[REDACTED]',
+      stack: 'at call (postgres://[REDACTED]@db:5432/app)',
+    }
+    const job = await prisma.ingestionJob.findFirstOrThrow()
+    expect(job.payload).toEqual({
+      idempotencyKey: 'run-secret',
+      executions: [
+        { title: 'logs in', error: scrubbed, spans: [{ name: 'POST /login', error: scrubbed }] },
+        { title: 'passes', error: null },
+      ],
+    })
+  })
+
   describe('a repeated key with different results', () => {
     const job = (key: string, title: string, durationMs = 100) => ({
       idempotencyKey: key,

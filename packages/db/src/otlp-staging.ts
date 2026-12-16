@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import type { Prisma, PrismaClient } from '@prisma/client'
 
 import { IngestionQueue } from './queue'
+import { scrubStagedSpan } from './scrub'
 
 export const MAX_STAGED_SPANS_PER_TRACE = 100_000
 
@@ -142,7 +143,7 @@ export class OtlpStaging {
       const rows = accepted.map((span) => ({
         span_id: span.spanId,
         resource: span.resource,
-        span: span.span,
+        span: scrubStagedSpan(span.span),
       }))
       const [inserted] = await tx.$queryRaw<{ count: number }[]>`
         WITH incoming AS (

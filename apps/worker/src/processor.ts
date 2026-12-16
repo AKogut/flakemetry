@@ -9,7 +9,13 @@ import {
   hashParams,
   resolveIdentity,
 } from '@flakemetry/core'
-import { countStatuses, type Prisma, type PrismaClient, runCountFields } from '@flakemetry/db'
+import {
+  countStatuses,
+  type Prisma,
+  type PrismaClient,
+  runCountFields,
+  scrubBatch,
+} from '@flakemetry/db'
 import { DEFAULT_PLUGIN_TIMEOUT_MS } from '@flakemetry/plugin-host'
 import { computeIdentityScores } from '@flakemetry/queries'
 
@@ -59,9 +65,11 @@ const TRANSACTION_LIMITS = { timeout: 120_000, maxWait: 15_000 }
 
 export const processJob = async (
   prisma: PrismaClient,
-  batch: IngestRunBatch,
+  received: IngestRunBatch,
   ctx: ProcessContext,
 ): Promise<ProcessResult> => {
+  // The queue scrubs what it stores. A job queued before it did still holds the raw text.
+  const batch = scrubBatch(received)
   const tenant = { orgId: ctx.orgId, projectId: ctx.projectId }
   const startedAt = batch.run.startedAt
   const finishedAt = batch.run.finishedAt ?? null

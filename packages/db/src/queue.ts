@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto'
 
 import type { Prisma, PrismaClient } from '@prisma/client'
 
+import { scrubBatch } from './scrub'
+
 export interface EnqueueInput {
   orgId: string
   projectId: string
@@ -105,8 +107,9 @@ export class IngestionQueue {
   }
 
   async enqueue(input: EnqueueInput): Promise<EnqueueResult> {
-    const contentDigest = batchContentDigest(input.payload)
-    const created = await this.createJob(input, input.idempotencyKey, input.payload, contentDigest)
+    const payload = scrubBatch(input.payload)
+    const contentDigest = batchContentDigest(payload)
+    const created = await this.createJob(input, input.idempotencyKey, payload, contentDigest)
     if (created) return { jobId: created, deduplicated: false }
 
     const existing = await this.findJob(input.projectId, input.idempotencyKey)
@@ -118,7 +121,7 @@ export class IngestionQueue {
     const sibling = await this.createJob(
       input,
       key,
-      { ...(input.payload as Prisma.InputJsonObject), idempotencyKey: key },
+      { ...(payload as Prisma.InputJsonObject), idempotencyKey: key },
       contentDigest,
     )
     if (sibling) return { jobId: sibling, deduplicated: false }

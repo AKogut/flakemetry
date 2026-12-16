@@ -99,6 +99,41 @@ describe.skipIf(!hasDb)('OtlpStaging', () => {
     expect(await staging.stagedSpans()).toBe(512)
   })
 
+  it('stages no credential from an exception event', async () => {
+    const tenant = await seedProject()
+    const part = span(1)
+    const attribute = (key: string, stringValue: string) => ({ key, value: { stringValue } })
+    const exception = (message: string, stacktrace: string) => ({
+      name: 'exception',
+      attributes: [
+        attribute('exception.type', 'Error'),
+        attribute('exception.message', message),
+        attribute('exception.stacktrace', stacktrace),
+      ],
+    })
+    const other = { name: 'log', attributes: [attribute('note', 'kept as it is')] }
+
+    await new OtlpStaging(prisma).receive(
+      input(tenant, [
+        {
+          ...part,
+          span: {
+            spanId: part.spanId,
+            name: 'test.case',
+            events: [exception('token=abcdef123456', 'at Bearer abcdef1234567890'), other],
+          },
+        },
+      ]),
+    )
+
+    const staged = await prisma.otlpStagedSpan.findFirstOrThrow()
+    expect(staged.span).toEqual({
+      spanId: part.spanId,
+      name: 'test.case',
+      events: [exception('token=[REDACTED]', 'at Bearer [REDACTED_TOKEN]'), other],
+    })
+  })
+
   it('assembles every staged span once the grace period after the run span has passed', async () => {
     const tenant = await seedProject()
     const staging = new OtlpStaging(prisma)

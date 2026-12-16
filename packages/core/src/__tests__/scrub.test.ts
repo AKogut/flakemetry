@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { scrubError, scrubText } from '../scrub'
+import { scrubError, scrubSecrets, scrubText } from '../scrub'
 
 describe('scrubText', () => {
   it('redacts flakemetry and provider tokens', () => {
@@ -45,6 +45,41 @@ describe('scrubText', () => {
   it('leaves ordinary error text and version numbers alone', () => {
     const text = 'Timeout 30000ms exceeded in v1.2.3 at login.spec.ts'
     expect(scrubText(text)).toBe(text)
+  })
+})
+
+describe('scrubSecrets', () => {
+  const credentials = [
+    'token fmk_0123456789abcdef0123456789abcdef',
+    'key sk-ant-api03-abcdef0123456789ABCDEF',
+    'AKIAIOSFODNN7EXAMPLE failed',
+    'jwt eyJhbGciOi.eyJzdWIiOi.SflKxwRJSM',
+    'Authorization: Bearer abcdef1234567890',
+    'auth_token: Bearer abcdef1234567890',
+    'password="hunter2longsecret"',
+    'api_key=sk-ant-api03-abcdef0123456789ABCDEF',
+    'postgres://user:p4ss@db:5432/app',
+  ]
+
+  it('removes every credential scrubText removes', () => {
+    for (const text of credentials) {
+      expect(scrubSecrets(text)).toContain('[REDACTED')
+      expect(scrubSecrets(text)).toBe(scrubText(text))
+    }
+  })
+
+  it('keeps what says why the test failed', () => {
+    const text =
+      'expected andrii@example.com, connect ECONNREFUSED 127.0.0.1:5432 at /Users/andrii/a.ts:10'
+    expect(scrubSecrets(text)).toBe(text)
+  })
+
+  it('changes nothing the second time, so a signature is the same from stored text', () => {
+    for (const text of credentials) {
+      const stored = scrubSecrets(text)
+      expect(scrubSecrets(stored)).toBe(stored)
+      expect(scrubText(stored)).toBe(scrubText(text))
+    }
   })
 })
 

@@ -46,7 +46,7 @@ else ships inside the Docker images.
 | `apps/web-e2e` | Browser tests for the dashboard: Playwright and axe, against a production build | no |
 | `apps/docs` | This documentation site (VitePress) | no |
 | `packages/contracts` | zod schemas shared by everything: ingestion payloads, config, policy, REST surface | yes |
-| `packages/core` | Pure domain logic: test identity, fingerprints, flaky scoring. No I/O | yes |
+| `packages/core` | Pure domain logic: test identity, fingerprints, flaky scoring, scrubbing. No I/O | yes |
 | `packages/sdk` | Recording, OTLP export, delivery, CI detection | yes |
 | `packages/reporter` | `@flakemetry/playwright-reporter` | yes |
 | `packages/vitest-reporter` | `@flakemetry/vitest-reporter` | yes |
@@ -56,7 +56,7 @@ else ships inside the Docker images.
 | `packages/pytest-flakemetry` | pytest plugin (Python, installed from this repository until it is on PyPI) | no |
 | `packages/db` | Prisma schema, migrations, seed, client | no |
 | `packages/queries` | Tenant-scoped reads and writes shared by the API and the dashboard | no |
-| `packages/ai` | LLM providers, scrubbing, root-cause prompts | no |
+| `packages/ai` | LLM providers, root-cause prompts | no |
 | `packages/notify` | Slack, Discord, email and signed webhook delivery, tracker issues | no |
 | `packages/plugin-host` | Loads plugins from `FLAKEMETRY_PLUGINS` and runs their hooks under a deadline | no |
 | `packages/storage` | Object store for artifacts (S3, MinIO, in-memory) | no |
