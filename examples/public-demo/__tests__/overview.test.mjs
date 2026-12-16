@@ -209,6 +209,8 @@ describe('renderOverview', () => {
     const entry = {
       project: PROJECTS[2],
       test: { id: 'login', title: 'logs <in>', fingerprint: 'sha256:0123456789abcdefff' },
+      runId: 'night-1',
+      error: 'Not hittable.',
       tests: 3,
       likelyCause: `A dialog <b>covered</b> the form. ${'It stayed there for long. '.repeat(8)}The end.`,
       confidence: 0.62,
@@ -224,6 +226,11 @@ describe('renderOverview', () => {
     expect(text(html)).toContain('and 2 more')
     expect(text(html)).toContain('62%')
     expect(html).not.toContain('needs a model key')
+
+    const again = { ...entry, test: { ...entry.test, title: 'logs out' } }
+    const merged = await renderOverview(fakePrisma(), PROJECTS, [entry, again])
+    expect(merged).not.toContain('logs out')
+    expect(text(merged)).toContain('2 different failures on these pages carry')
   })
 
   it('says a key is missing when nothing was analysed', async () => {
