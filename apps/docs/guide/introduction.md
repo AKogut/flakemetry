@@ -17,7 +17,7 @@ Flakemetry closes all three by modelling every test execution as an OpenTelemetr
 | Capability                | What it means                                                                     |
 | ------------------------- | --------------------------------------------------------------------------------- |
 | **Test observability**    | Every run ingested as OTLP; full history per test, not per report                 |
-| **Stable test identity**  | Fingerprints that survive file moves, renames, and parameterization               |
+| **Stable test identity**  | Fingerprints that survive file moves and renames                                  |
 | **Explainable scoring**   | A transparent Bayesian flaky score with human-readable reason codes               |
 | **AI root-cause**         | Structured "likely cause + suggested action", budget-gated, provider-agnostic     |
 | **CI-native**             | GitHub Action + sticky PR comment; never blocks your build                        |
@@ -29,8 +29,8 @@ Flakemetry closes all three by modelling every test execution as an OpenTelemetr
    locally, seeded with demo runs.
 2. [**Send a run**](/guide/reporters) — drop in a reporter, or upload
    [JUnit XML from any runner](/guide/junit).
-3. [**Read your first insight**](/guide/first-insight) — the flaky board ranks every test
-   by a transparent score, worst first, with the reason codes behind it.
+3. [**Read your first insight**](/guide/first-insight) — the flaky board ranks the tests that
+   have flaked or failed by a transparent score, worst first, with the reason codes behind it.
 
 ## How it fits together
 
@@ -47,7 +47,7 @@ Flakemetry closes all three by modelling every test execution as an OpenTelemetr
    PostgreSQL (relational + JSONB) · Object store (S3/MinIO)
               │
               ▼
-   Query API (tRPC/REST) ─▶ Next.js dashboard  (runs · test history · flaky board · RCA)
+   Next.js dashboard  (runs · test history · flaky board · RCA) · REST API, CLI
 ```
 
 The write path returns `202` instantly and does the heavy work asynchronously —

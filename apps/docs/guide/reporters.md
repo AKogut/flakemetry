@@ -13,7 +13,9 @@ hiccups:
 
 You can also point a reporter at a file with `FLAKEMETRY_OUTPUT_FILE` and upload later —
 handy for splitting the test step from the upload step in CI (see the
-[GitHub Action](/guide/github-action)).
+[GitHub Action](/guide/github-action)). The file holds the results. Screenshots, videos and traces
+are sent only by the reporter itself, so a test step without the endpoint and the token
+[leaves them behind](#what-a-reporter-sends).
 
 ## Playwright
 
@@ -113,8 +115,19 @@ test that passes on rerun is reported as flaky:
 pytest --reruns 2
 ```
 
-Parameterized cases keep their values as structured params, so the server buckets the variants
-under one base test instead of treating each id as a separate test.
+Parameterized cases keep their values as structured params. Each set of values has its own history
+and score, and the test's page lists the sets of one test side by side.
+
+The plugin does less than the JavaScript reporters:
+
+- It detects GitHub Actions only. On any other CI set `FLAKEMETRY_COMMIT_SHA` and
+  `FLAKEMETRY_BRANCH`, or every run lands on the commit `0000000` and the branch `local`, and the
+  score takes them all for one commit.
+- It does not record which shard a run is. Give each parallel job its own `FLAKEMETRY_SHARD_INDEX`,
+  which keeps their keys apart.
+- It folds the attempts of a retried test into one execution, `flaky` when the last one passed.
+- It sends results only: no screenshots or other artifacts, and no CODEOWNERS or notification
+  routing.
 
 ## Variants
 
@@ -171,7 +184,7 @@ Delivering the same results twice stores them once. The server compares content 
 key, so a batch with different results is kept even when its key repeats, which also protects
 reporters published before this behaviour.
 
-The reporters work out the shard on their own:
+The reporters work out the shard on their own, except the one for [pytest](#pytest):
 
 | Runner | Where the shard comes from |
 | --- | --- |
@@ -194,6 +207,9 @@ from `filePath + suite + title + params`, so the same test keeps one identity no
 which framework produced it. See [OTel test conventions](/concepts/otel-conventions) for
 the span and attribute model.
 
-Beyond the run itself, a reporter also syncs project context best-effort on each upload:
-CODEOWNERS for [code ownership](/concepts/architecture), notification routing from
-`flakemetry.yml`, and test artifacts (screenshots, video, traces).
+Beyond the run itself, the JavaScript reporters also sync project context best-effort: test
+artifacts (screenshots, video, traces), CODEOWNERS for [code ownership](/concepts/architecture),
+and notification routing from `flakemetry.yml`. They send these themselves, from the process that
+runs the tests, so that step needs `FLAKEMETRY_ENDPOINT` and `FLAKEMETRY_TOKEN`. Uploading a results
+file later, with the GitHub Action or `flakemetry upload`, sends the results without them. Doing
+both is safe: the server recognises the second copy of a run and stores it once.

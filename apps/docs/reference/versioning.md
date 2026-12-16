@@ -66,8 +66,8 @@ batch or over OTLP, the server ignores fields and attributes it does not know, s
 reporter that sends more than an older server knows is still accepted. A request that needs an
 endpoint the server does not have yet gets a `404`. When you update both, update the server first.
 
-The [tRPC procedures](/reference/api#trpc) exist for the dashboard, which ships together with the
-API. They can change in any release.
+The [tRPC procedures](/reference/api#trpc) are typed for TypeScript code in this repository. They
+can change in any release, so build on the REST API.
 
 ## OTLP conventions
 

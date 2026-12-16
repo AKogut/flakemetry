@@ -10,7 +10,7 @@
 image:
   registry: ghcr.io
   repository: akogut
-  tag: v2026.12.15
+  tag: v2026.12.16.2
 
 database:
   url: postgresql://flakemetry:CHANGE_ME@db.internal:5432/flakemetry?schema=public
@@ -33,7 +33,7 @@ auth:
 ai:
   enabled: true
   provider: claude
-  model: claude-sonnet-4-5
+  model: claude-sonnet-5
   apiKey: CHANGE_ME
   dailyTokenBudget: '2000000'
 

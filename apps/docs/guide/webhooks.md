@@ -1,8 +1,44 @@
 # Webhooks
 
-A signed HTTP POST to your own endpoint whenever a test flakes, a quarantine changes, or a
-root-cause analysis is ready. Add one under **Settings → Notifications** with kind **Signed
-webhook**.
+A signed HTTP POST to your own endpoint for each of the six
+[events](/guide/notifications#which-events): a test turned flaky, a quarantine changed, a
+root-cause analysis is ready, a suite regressed or slowed down, the AI budget ran out. Add one under
+**Settings → Notifications** with kind **Signed webhook**. With no events ticked it gets all of
+them.
+
+## The request
+
+The body is JSON:
+
+```json
+{
+  "event": "flaky_detected",
+  "type": "flaky_detected",
+  "projectId": "0b0c3f6e-5a5e-4b0e-9a53-0d1f0d7c1c11",
+  "heading": "New flaky test detected",
+  "summary": "`auth › logs in` is now flaky (score 0.82)",
+  "url": "https://flakemetry.example.com/projects/0b0c…/tests/5d2e…",
+  "fields": [
+    { "label": "Suite", "value": "auth" },
+    { "label": "File", "value": "e2e/login.spec.ts" },
+    { "label": "Score", "value": "0.82" }
+  ],
+  "dedupeKey": "flaky_detected:5d2e…"
+}
+```
+
+| Field | Contents |
+| --- | --- |
+| `event`, `type` | The event's name, twice: both hold the same value |
+| `projectId` | The project it happened in |
+| `heading`, `summary` | The text a chat channel would show. `summary` is Markdown |
+| `url` | The page to open, or `null` when `FLAKEMETRY_DASHBOARD_URL` is not set. `ai_budget_spent` has none |
+| `fields` | Details as label and value pairs. Some events have none |
+| `dedupeKey` | What the event is about. The same event about the same test or signature has the same key. For a suite and for the budget the key also holds the day |
+| `dedupeWindowMs` | Only in `ai_budget_spent`: how long the same key is not sent again, in milliseconds |
+
+`heading`, `summary` and `fields` are written for people, so their wording can change. Build on
+`event`, `projectId` and `url`.
 
 ## Verifying a delivery
 
@@ -10,8 +46,8 @@ Every request carries three headers:
 
 | Header | Contents |
 | --- | --- |
-| `X-Flakemetry-Event` | `flaky_detected`, `quarantine_changed` or `rca_ready` |
-| `X-Flakemetry-Delivery` | Stable id for this delivery |
+| `X-Flakemetry-Event` | The event's name, as in the body |
+| `X-Flakemetry-Delivery` | The channel and the `dedupeKey` |
 | `X-Flakemetry-Signature` | `t=<unix seconds>,v1=<hex hmac>` |
 
 The signature is HMAC-SHA256 over `` `${timestamp}.${rawBody}` `` using the secret shown
@@ -46,6 +82,10 @@ Two things that are easy to get wrong:
 
 The timestamp is inside what the signature covers, so checking its age gives replay
 protection. Without that check, a captured request stays valid forever.
+
+`X-Flakemetry-Delivery` does not tell one delivery from another for good. When a test turns flaky
+again a month later, the header has the same value. A receiver that remembers ids should forget them
+after the [six-hour window](/guide/notifications#which-events).
 
 ## What we do before sending
 

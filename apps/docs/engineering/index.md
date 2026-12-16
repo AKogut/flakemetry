@@ -106,9 +106,11 @@ Outbound webhooks therefore:
 - give up after eight seconds, and keep at most 200 characters of a response, unparsed.
 
 DNS rebinding, where the answer changes between the check and the connection, is not fully
-closed. [Webhooks](/guide/webhooks) says so and tells operators to egress-filter the worker. The
-delivery path has 18 tests, and disabling the resolution check or the redirect rule fails its
-own.
+closed. [Webhooks](/guide/webhooks) says so and tells operators to egress-filter the worker.
+Disabling the resolution check or the redirect rule fails a test of its own.
+
+Slack and Discord messages took a shorter path at first and skipped the resolution check. They go
+through the same one now ([#653](https://github.com/AKogut/flakemetry/pull/653)).
 
 [#247](https://github.com/AKogut/flakemetry/pull/247)
 
@@ -145,8 +147,8 @@ had a leak test.
 
 The suite seeds two tenants that are structurally identical: same commit sha, same file path,
 same suite and title. Between two tenants that look the same, only the id tells them apart, and
-the id is what every assertion looks for. 21 list queries must not mention the other tenant's
-ids anywhere in their output. 9 queries that take a second id are called with a foreign one and
+the id is what every assertion looks for. 27 list queries must not mention the other tenant's
+ids anywhere in their output. 14 queries that take a second id are called with a foreign one and
 must find nothing without throwing. 3 write paths must refuse, and the other tenant's row must be
 untouched afterwards. A further test checks that each tenant still sees its own data, because a
 suite whose queries all return nothing passes perfectly.
@@ -311,3 +313,4 @@ Superseded decisions are marked, never deleted.
 | [0008](https://github.com/AKogut/flakemetry/blob/main/docs/adr/0008-read-only-badge-tokens.md) | Badges use their own read-only token, stored in the clear and rotatable |
 | [0009](https://github.com/AKogut/flakemetry/blob/main/docs/adr/0009-throughput-gated-on-round-trips.md) | The throughput gate counts round trips, not milliseconds |
 | [0010](https://github.com/AKogut/flakemetry/blob/main/docs/adr/0010-sign-in-through-an-identity-provider.md) | Dashboard sign-in goes through an identity provider, never a password |
+| [0011](https://github.com/AKogut/flakemetry/blob/main/docs/adr/0011-assemble-otlp-runs-from-many-exports.md) | A run sent in several OTLP exports is held by trace and assembled once |

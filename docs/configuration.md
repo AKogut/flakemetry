@@ -94,7 +94,7 @@ applies. It does not become a number the policy never allows.
 | `FLAKEMETRY_SHARD_INDEX` / `FLAKEMETRY_SHARD_TOTAL` | Shard position (1-based) when a suite is split in a way the reporter cannot see. Playwright, Vitest, Jest and WebdriverIO `--shard` are read automatically and take precedence. Both variables are needed; a total of 1 is treated as unsharded |
 | `FLAKEMETRY_CODEOWNERS_FILE` | Explicit path to a CODEOWNERS file to sync; otherwise the reporter looks for `CODEOWNERS`, `.github/CODEOWNERS`, or `docs/CODEOWNERS` walking up from the test root |
 | `FLAKEMETRY_VARIANT` | The browser, platform or target this run covers, such as `ios` or `live`. Each variant keeps its own identity and history. Combined with the project (Playwright, Vitest, Jest) or the capability (WebdriverIO) when the reporter records one |
-| `FLAKEMETRY_IDEMPOTENCY_KEY` | Explicit idempotency key for the run; makes re-delivery safe. It is used as given, while a different batch under the same key is still stored as its own run. Defaults to the run span trace id. Sharded runs get a per-shard `-shard<index>` suffix automatically |
+| `FLAKEMETRY_IDEMPOTENCY_KEY` | Explicit idempotency key for the run; makes re-delivery safe. It is used as given, while a different batch under the same key is still stored as its own run. By default it is built from the CI provider, the run id and the attempt, with the shard, the variant and a digest of the results where they are needed to tell jobs apart. Outside CI each run gets a random one |
 
 The reporter also syncs the repo's CODEOWNERS to the project on each run, so the flaky board and per-owner filters attribute each test to its owning team or user.
 
@@ -153,7 +153,7 @@ Rate-limit and backpressure state are held per API process (in-memory). Running 
 | `FLAKEMETRY_OTLP_GRACE_MS` | How long after a run's `test.run` span arrives the worker waits for the rest of an OpenTelemetry run sent in several exports before assembling it (default `15000`). The default covers an SDK's own retries, which stop after 10 seconds. Raise it behind an OpenTelemetry Collector to the collector's retry time, five minutes by default; spans that arrive after their run was assembled are refused |
 | `FLAKEMETRY_OTLP_EXPIRY_MS` | How long a trace whose `test.run` span has not arrived is held after its last span before it is expired and listed on the runs page (default `21600000`, six hours, the longest a job runs on GitHub's hosted runners). Raise it for CI whose jobs run longer |
 
-The worker emits domain events (`run.processed`, `identity.created`, `identity.moved`, `score.updated`, `flaky.detected`, `quarantine.changed`, `suite.regressed`, `suite.slowed`, `rca.created`) after each job commits — the seam downstream stages such as signature clustering, AI RCA, and notifications subscribe to.
+The worker emits domain events (`run.processed`, `identity.created`, `identity.moved`, `score.updated`, `flaky.detected`, `quarantine.changed`, `suite.regressed`, `suite.slowed`, `rca.created`, `ai.budget.spent`) after each job commits — the seam downstream stages such as signature clustering, AI RCA, and notifications subscribe to.
 
 ### AI root-cause analysis
 
@@ -198,7 +198,7 @@ response's `usage`; a server that reports
 none counts as spending nothing against the daily budget.
 
 Spend is bounded by `ai.dailyTokenBudget` per project, and only genuinely new error
-signatures reach the model at all; the rest are answered from the cluster's cached analysis.
+signatures reach the model at all; a failure whose signature already has an analysis shows that one.
 
 When the budget runs out, the worker emits `ai_budget_spent` — subscribe to it on any
 notification channel, including email, and the day analysis stops is a day someone hears
@@ -208,7 +208,7 @@ send it once more.
 
 ### Notifications
 
-The worker pushes intelligence to Slack, Discord and email. Webhook delivery is best-effort and de-duplicated per channel so a flapping test can't spam a channel. Channels come from two places, applied together: **global env channels** (below) and **per-project channels** configured in **Settings → Notifications** (add a Slack/Discord webhook or an email address with an event filter). Events: `flaky_detected`, `quarantine_changed`, `rca_ready`, `suite_regressed` (a suite's fail-rate crossing its trailing baseline), `suite_slowed` (a suite's average duration rising well above its trailing baseline), and `ai_budget_spent` (the project's daily AI budget is used up and root-cause analysis has paused). Every event can also be listed under `events` in `flakemetry.yml`.
+The worker pushes intelligence to Slack, Discord, email and [signed webhooks](https://akogut.github.io/flakemetry/guide/webhooks) of your own. Delivery is best-effort and de-duplicated per channel so a flapping test can't spam a channel. Channels come from two places, applied together: **global env channels** (below) and **per-project channels** configured in **Settings → Notifications** (add a Slack or Discord webhook, a signed webhook or an email address with an event filter). Events: `flaky_detected`, `quarantine_changed`, `rca_ready`, `suite_regressed` (a suite's fail-rate crossing its trailing baseline), `suite_slowed` (a suite's average duration rising well above its trailing baseline), and `ai_budget_spent` (the project's daily AI budget is used up and root-cause analysis has paused). Every event can also be listed under `events` in `flakemetry.yml`.
 
 | Variable | Effect |
 |---|---|

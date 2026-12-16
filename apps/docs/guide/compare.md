@@ -41,7 +41,7 @@ Each row is sourced in its section below.
 Flakemetry records every test execution as an OpenTelemetry span: a `test.run` root span for each
 CI job and a `test.case` span for each execution, with retries as separate cases
 ([OTel test conventions](/concepts/otel-conventions)). History belongs to a test identity that
-survives file moves, renames and parameterisation, not to a report
+survives file moves and renames, not to a report
 ([Test identity](/concepts/test-identity)).
 
 - **Ways in.** Native reporters cover Playwright, Vitest, Jest, WebdriverIO and pytest, and the
@@ -62,7 +62,8 @@ survives file moves, renames and parameterisation, not to a report
   it ([GitHub Action](/guide/github-action#the-quality-gate)). The test still runs, and Flakemetry
   never changes the test command's exit code ([`flakemetry run`](/guide/cli#flakemetry-run-command)).
 - **CI.** Uploads work from any CI, and GitLab CI, CircleCI and Jenkins are detected without
-  configuration ([Integrating a project](/guide/integrate#_7-wire-it-into-ci)). The sticky PR
+  configuration ([Integrating a project](/guide/integrate#_7-wire-it-into-ci)), except by the pytest plugin,
+  which detects GitHub Actions only ([pytest](/guide/reporters#pytest)). The sticky PR
   comment ships as a GitHub Action. The quality gate ships as a GitHub Action and, for any other
   CI, as [`flakemetry gate`](/guide/cli#flakemetry-gate).
 - **Beyond detection.** Root-cause analysis of new failure signatures by Claude, a local Ollama
@@ -309,8 +310,9 @@ Test Engine also splits tests across parallel jobs
   [`pytest-rerunfailures`](https://pypi.org/project/pytest-rerunfailures/) plugin does the same.
 
 The runner features judge one run at a time. GitLab and CircleCI look back 14 days. Flakemetry's
-reporters keep every attempt, so these retries become the pass-on-rerun evidence in its score
-([Flaky scoring](/concepts/flaky-scoring#reason-codes)).
+reporters record a test that passed on a retry as flaky, so these retries become the pass-on-rerun
+evidence in its score ([Flaky scoring](/concepts/flaky-scoring#reason-codes)). The Playwright and
+WebdriverIO reporters also keep every attempt as an execution of its own.
 
 ## When Flakemetry is the wrong choice
 
@@ -319,8 +321,8 @@ reporters keep every attempt, so these retries become the pass-on-rerun evidence
   upgrades and backups ([Self-hosting](/guide/self-hosting)). Every other tool compared above
   except Allure Report can be bought as a service its vendor runs.
 - **You need a mature vendor.** Flakemetry is a young open-source project. The first commit was in
-  July 2026, the packages are at 0.x, and there is no support contract or service-level agreement
-  to buy.
+  July 2026, 1.0 came out in December 2026, and there is no support contract or service-level
+  agreement to buy.
 - **Your runners have no Flakemetry reporter.** Java, .NET, Go, Ruby and PHP suites come in through
   JUnit XML, which carries retries only from the tools that write them: Surefire, Failsafe, Gradle
   and gotestsum ([Retries](/guide/junit#retries)). For the rest the pass-on-rerun signal is missing

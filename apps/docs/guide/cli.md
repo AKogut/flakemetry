@@ -4,17 +4,23 @@
 shell. Run it with `npx @flakemetry/cli <command>`, or install it as a dev dependency, which adds
 the `flakemetry` command to the scripts in your `package.json`.
 
-All commands read `FLAKEMETRY_ENDPOINT` and `FLAKEMETRY_TOKEN` from the environment;
-`--endpoint` and `--token` override them.
+All commands read `FLAKEMETRY_ENDPOINT` and `FLAKEMETRY_TOKEN` from the environment. `--endpoint`
+and `--token` override them on every command but `doctor` and `config`, which report what the
+environment and `flakemetry.yml` give.
 
 ## `flakemetry run -- <command>`
 
-Runs a test command, uploads whatever the reporter wrote, and exits with the command's own
-code.
+Runs a test command, uploads the results file the reporter wrote, and exits with the command's
+own code.
 
 ```bash
-flakemetry run -- pnpm test
+FLAKEMETRY_OUTPUT_FILE=flakemetry-results.json flakemetry run -- pnpm test
 ```
+
+Set `FLAKEMETRY_OUTPUT_FILE`, because a reporter writes a file only when it is set. `run` looks for
+`flakemetry-results.json`, or for the path given with `--file`. With `FLAKEMETRY_ENDPOINT` and
+`FLAKEMETRY_TOKEN` in the environment the reporter also sends the run itself, along with its
+screenshots and traces, and the server recognises the second copy and stores nothing twice.
 
 Two guarantees, and they are the reason to use this over two separate steps:
 
@@ -26,12 +32,14 @@ Two guarantees, and they are the reason to use this over two separate steps:
 Results are uploaded whether the suite passed or failed — they are most worth having when it
 failed.
 
-If no results file exists, it says so and does nothing. Wrapping a suite whose reporter is not
-configured yet is ordinary, not an error.
+If the command passes and no results file exists, it says so and does nothing. Wrapping a suite
+whose reporter is not configured yet is ordinary, not an error.
 
 If the command fails without writing results, for example because a readiness check stopped it or
 the device never started, the run is reported as failed with no tests, so the worst nights do not
-look like nights nobody ran anything. The exit code is still the command's.
+look like nights nobody ran anything. The exit code is still the command's. This is also what
+happens when `FLAKEMETRY_OUTPUT_FILE` is not set: a failing suite whose reporter sent its own run
+then shows a second one, failed and without tests.
 
 A `flakemetry.yml` that does not parse or validate does not stop the command either. `run` names
 the problem on stderr, carries on without the file, and still exits with the command's code:
@@ -129,6 +137,8 @@ In GitLab CI, with `FLAKEMETRY_ENDPOINT` and `FLAKEMETRY_TOKEN` set as CI/CD var
 e2e:
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  variables:
+    FLAKEMETRY_OUTPUT_FILE: flakemetry-results.json
   script:
     # The gate decides the job: a known flake no longer fails it, a new failure does.
     - npx @flakemetry/cli run -- npx playwright test || true
@@ -262,13 +272,20 @@ Every `.xml` file under the directory becomes one run:
   of history would manufacture that signal for every test in the archive.
 - **Re-running is safe.** Idempotency keys are derived from each file's path and contents,
   so an interrupted import resumes and a repeated one changes nothing.
-- **Timestamps** come from the report's `timestamp` attribute, then the manifest, then the
+- **Timestamps** come from the manifest, then the report's `timestamp` attribute, then the
   file's modification time.
 
-Reports carry no commit or branch of their own. When you know them, pass a manifest:
+Reports carry no commit or branch of their own. `--branch` names the branch for all of them, `main`
+by default. When you know more, pass a manifest. Each entry can set any of the three:
 
 ```json
-{ "ci-artifacts/2026-05-01.xml": { "commitSha": "9fceb02", "branch": "main" } }
+{
+  "ci-artifacts/2026-05-01.xml": {
+    "commitSha": "9fceb02",
+    "branch": "main",
+    "startedAt": "2026-05-01T06:00:00Z"
+  }
+}
 ```
 
 ```bash

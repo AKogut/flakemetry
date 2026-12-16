@@ -8,9 +8,8 @@ regression. The **test identity engine** keeps one stable identity across those 
 ## Why a naive key fails
 
 The obvious identity — `filePath + suite + title` — breaks the moment any of those change.
-Move `login.spec.ts` into a folder, rename `should log in` to `logs in`, or parameterize a
-test, and a naive key treats it as a brand-new test with no history. Real codebases do all
-three constantly.
+Move `login.spec.ts` into a folder or rename `should log in` to `logs in`, and a naive key treats
+it as a brand-new test with no history. Real codebases do both constantly.
 
 ## Multi-level resolution
 
@@ -22,8 +21,14 @@ matches wins, and history is stitched onto the existing identity:
   Matched by content so a file move keeps its history.
 - **L3 — renamed.** Same file and suite but a changed title, matched by structural
   similarity so a rename does not fork the history.
-- **L4 — parameterized.** Data-driven cases are grouped so a bucket of parameters rolls up
-  to one logical test rather than fragmenting the score across every input.
+
+Anything else starts a new identity.
+
+## Parameters and variants
+
+Parameters are part of the identity. Each set of them has its own history and its own score, and
+the test's page lists the sets that share a suite and a title side by side. Adding a
+parameter to a test that had none therefore starts a new identity.
 
 A [variant](/guide/reporters#variants), such as the browser or platform, is a parameter. Each
 one is scored separately, so a test that always fails on one browser reads as a failure there
@@ -36,9 +41,17 @@ coordinates and the server decides.
 
 ## Confidence and history re-stitching
 
-Higher levels (moved, renamed) carry a confidence signal, and manual merge/split plus
-history re-stitching let a human correct the rare mismatch. Those controls are being
-expanded on the [roadmap](https://github.com/users/AKogut/projects/14).
+A rename is stitched with a confidence, the overlap of the two titles. When a stitch is wrong, or
+one was missed, an owner or admin of the workspace corrects it on the test's page: **split** gives a
+stitched history back its own identity, and **merge** joins two identities that are one test. Both
+are recorded, and a merge can be undone.
+
+To look for missed stitches in history that is already stored, the worker has a command. It only
+prints what it would join until `--apply` is added:
+
+```bash
+pnpm --filter @flakemetry/worker restitch --project <projectId>
+```
 
 ## Preferring a new identity to a wrong merge
 
