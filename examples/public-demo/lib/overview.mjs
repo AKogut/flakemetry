@@ -7,7 +7,7 @@ import {
 import { findSharedFailures, isMassFailureRun } from '@flakemetry/core'
 
 import { MOBILE_RUNNERS } from '../projects.mjs'
-import { ANALYSES_SHOWN } from './analyses.mjs'
+import { ANALYSES_SHOWN, shortCause } from './analyses.mjs'
 import { escapeHtml, testCaseIdOf } from './site.mjs'
 
 const number = (value) => new Intl.NumberFormat('en').format(value)
@@ -174,7 +174,7 @@ const analysesSection = (analysed) => {
     .map(
       ({ project, test, tests, likelyCause, confidence }) => `<tr>
         <td><a href="${testHref(project, test.fingerprint)}">${escapeHtml(test.title)}</a>${tests > 1 ? ` <span class="muted">and ${number(tests - 1)} more</span>` : ''}</td>
-        <td>${escapeHtml(likelyCause)}</td>
+        <td>${escapeHtml(shortCause(likelyCause))}</td>
         <td class="numeric muted">${Math.round(confidence * 100)}%</td>
       </tr>`,
     )
@@ -185,8 +185,9 @@ const analysesSection = (analysed) => {
     ${plural(analysed.length, 'carries', 'carry')} a root-cause analysis by
     ${models.map((model) => `<code>${escapeHtml(model)}</code>`).join(' and ')}. It saw the name of
     the test, the error with secrets and addresses removed, how the test did in the runs before,
-    and analyses of similar failures, but not the code. So read an analysis as a first guess that can be wrong, and its
-    confidence as the model's own.
+    and analyses of similar failures, but not the code. So read an analysis as a first guess that
+    can be wrong, and its confidence as the model's own. The table gives the start of each cause.
+    Open the test for the rest of it and what to do next.
   </p>
   <div class="card"><table><thead><tr><th>Test</th><th>Likely cause</th><th class="numeric">Confidence</th></tr></thead><tbody>${rows}</tbody></table></div>`
 }
