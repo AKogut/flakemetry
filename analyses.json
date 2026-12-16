@@ -1,0 +1,198 @@
+{
+  "flakemetry": {
+    "c66afdf3f088ff558812fdbd26f954082851fe9f": {
+      "test": "sha256:3d8cbf72a3498b6ec3be695a17756f5960cab8adc687c8ce13718bacf76e6611",
+      "title": "demo seed > dates its history over the two weeks before it is loaded, so every dashboard window has runs",
+      "failedAt": "2026-12-04T20:35:51.000Z",
+      "summary": "The assertion at seed.test.ts:53 expected a time gap, apparently measured in days, to be under 1, but got about 1.026. That overshoots the limit by roughly 37 minutes (about 2,230 s). The test passed in all 3 previous runs, including the latest, so this failure depends on something that varies between runs, such as when the test runs or when the seed was loaded.",
+      "likelyCause": "The seed probably timestamps its newest runs relative to a reference time, such as load time, start of day, or a day boundary. The test then compares them against a separately computed 'now'. That reference can drift out of the one-day window in three ways: (1) the seeded data was loaded earlier than the test's 'now', for example a reused or cached database seeded about a day ago; (2) the seed anchors to a day boundary, such as midnight UTC versus local time or start of the previous day, so the gap depends on wall-clock time; or (3) random or jittered offsets in the seed can occasionally push the newest run just past 24h. A small overshoot like 37 minutes fits a time-of-day or timezone boundary or a stale anchor better than a logic bug that would fail every run.",
+      "suggestedAction": "Open seed.test.ts:53 and the seed's date-generation code and confirm which reference time each side uses. Make the seed and the test share one injected clock (for example, pass `now` into the seed function and use the same value in the assertion, or use vi.useFakeTimers / vi.setSystemTime). Make sure the test seeds a fresh database in-process rather than reading data loaded at an earlier time. If offsets are randomized, clamp the newest run strictly inside the window or seed the RNG. Normalize all day arithmetic to UTC. To reproduce, set the system time to just after midnight UTC, or to a different TZ, and rerun.",
+      "confidence": 0.45,
+      "similarPast": [],
+      "model": "claude-opus-5-5",
+      "promptVersion": "v4",
+      "tokens": 1415,
+      "analysedAt": "2026-12-16T11:51:50.595Z"
+    }
+  },
+  "mobile": {
+    "26f1b5109ee19c3af8418bacf5579c38f05db384": {
+      "test": "sha256:599a315f9fc5badfdaa46f90a2c16a7cb77750c00a6014dd7b7f61d6d89fc5a5",
+      "title": "TC_FILTER_004_statusFilterDoneWithNoCompletedTasksShowsNoResults",
+      "failedAt": "2026-11-21T10:36:10.000Z",
+      "summary": "The test failed during setup, before any filter logic ran. launchHomeForUiTest -> HomeScreen.waitForScreen -> waitForTestId ran an Espresso action, and Espresso waited 10 seconds for the app's BASE_APPLICATION window to gain focus. The window was visible and was not requesting layout, but it reported has-window-focus=false the whole time. Over the last 60 runs this test passed 58 times and failed 2, and the most recent run passed, so this is an intermittent environment or launch problem, not a regression in the filter feature.",
+      "likelyCause": "Something else held window focus while the activity launched, so the app's window never received it. On an emulator this is usually a system dialog or overlay: an ANR or 'app not responding' prompt, a 'System UI isn't responding' dialog, a permission dialog, the keyguard or lock screen, or a notification shade left open by an earlier test. A slow or cold emulator can also hand over focus too late for the 10s wait. The window is laid out, so the hang is not inside the app; the focus is sitting somewhere outside it.",
+      "suggestedAction": "1) Before launching, make sure the device is in a clean state: dismiss the keyguard (e.g. `adb shell input keyevent 82`, or KeyguardManager.requestDismissKeyguard), close system dialogs (`adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS`), and turn off animations on the CI emulator. 2) When this failure happens, capture a screenshot and the output of `dumpsys window | grep mCurrentFocus` so you can see which window had focus. 3) In launchHomeForUiTest, consider waiting for the activity to reach the RESUMED state, or use UiDevice.waitForIdle() and dismiss any stray system dialog before the first Espresso interaction. 4) If the failures cluster on particular CI runners, check those emulator images for stability, memory pressure, or ANRs.",
+      "confidence": 0.6,
+      "similarPast": [],
+      "model": "claude-opus-5-5",
+      "promptVersion": "v4",
+      "tokens": 2617,
+      "analysedAt": "2026-12-16T11:51:57.734Z"
+    },
+    "4a899f0c7f8e41c050299315a31a88b5a429f1d1": {
+      "test": "sha256:66087d4b9acfe252e2598feeb338fc90f7e08a1b0428b551974436c3b24964fb",
+      "title": "\"before all\" hook for Tasks — Sort",
+      "failedAt": "2026-11-21T10:54:26.363Z",
+      "summary": "The 'before all' hook for the Tasks — Sort suite failed in TaskHelper.startSession, called from seedTasks at task-sort.spec.ts:19. After launch, the app showed neither the Login nor the Home screen, so no sort tests ran. The only prior run on record also failed, but one run is too little history to call this a consistent failure or a flake.",
+      "likelyCause": "The launch check in startSession did not find the Login or Home locators. In Appium/emulator CI this usually has one of four causes: (1) the emulator or device was slow to boot, or the app was slow to cold-start, and the wait timed out; (2) an unexpected screen was in front, such as a permission dialog, onboarding or splash screen, crash dialog or 'App not responding' prompt; (3) the app build was missing, failed to install or crashed on launch; or (4) a recent UI change altered the Login or Home locators. With the prior run also failing, a persistent cause such as a broken build or install, changed locators or a new startup dialog is somewhat more plausible than a pure timing flake, but the history is too short to confirm either.",
+      "suggestedAction": "1. In startSession, capture a screenshot and the page source (driver.getPageSource) when this error is thrown, so you can see which screen was actually showing. 2. Check the Appium server log and device logcat or syslog from this run for install failures, launch crashes or ANRs. 3. Compare the Login and Home locators against the current app build, and check whether recent app changes added an onboarding, permission or splash step. 4. If it turns out to be timing, wait for the device to finish booting and the app to be in the foreground before the screen check, and make the launch wait configurable. Consider a single relaunch inside startSession before failing. 5. Run the suite several more times to establish whether this fails every time or intermittently.",
+      "confidence": 0.45,
+      "similarPast": [],
+      "model": "claude-opus-5-5",
+      "promptVersion": "v4",
+      "tokens": 1292,
+      "analysedAt": "2026-12-16T11:52:13.967Z"
+    },
+    "87d12ca14d2bf6def7b7bc902473909121af1764": {
+      "test": "sha256:6afd7712dc29a940270ffb7bf0a42b553100b8343c449d46b51936f0220dbabd",
+      "title": "test_TC_TASK_022_editPriorityAndSave",
+      "failedAt": "2026-11-21T10:36:10.000Z",
+      "summary": "test_TC_TASK_022_editPriorityAndSave failed on an XCTAssertTrue at UITestCase.swift:119. That line is in the shared UI test base class, not in the test body. The record is stable: 58 clean passes, 1 pass on retry, and 0 hard failures in the previous 59 runs, with the latest run passing. This is a rare intermittent failure, not a regression.",
+      "likelyCause": "Line 119 of UITestCase.swift is most likely a shared helper that asserts an element exists or becomes hittable, such as a waitForExistence(timeout:) wrapper. Because the test almost always passes, the assertion logic is probably fine. The likely trigger is variable timing: the priority picker, edit sheet, or Save button sometimes doesn't appear or settle within the helper's timeout. Possible reasons include a slow simulator or CI host, a sheet or keyboard animation still in progress, a system alert or keyboard covering the element, or an async save that hasn't refreshed the list yet. The error is scrubbed and doesn't name which element failed, so the exact step is unknown.",
+      "suggestedAction": "1) Make the helper at UITestCase.swift:119 pass a message naming the element's identifier and query, so future failures show which step failed. 2) Check this run's xcresult screenshot and UI hierarchy at the failure point to see the screen state, for example whether the picker was still animating, the keyboard was up, or an alert was showing. 3) If it's a timing issue, wait on a specific post-condition (element exists and isHittable, or an expectation for the saved priority label) rather than asserting immediately. Raise the timeout only for this step if needed. 4) Check whether this run's host or simulator was under heavier load than usual. Given the 58/59 clean history, don't quarantine; just add diagnostics and monitor.",
+      "confidence": 0.4,
+      "similarPast": [],
+      "model": "claude-opus-5-5",
+      "promptVersion": "v4",
+      "tokens": 1061,
+      "analysedAt": "2026-12-16T11:53:05.540Z"
+    },
+    "a10577a0828b3452bc098328961742cb8d097eaf": {
+      "test": "sha256:51a957409c63fab5e7a6824533685d43d3e5a7aae9037bfeda763976971922df",
+      "title": "TC_NAV_007_savingEditedTaskNavigatesToTaskDetails",
+      "failedAt": "2026-11-21T10:36:10.000Z",
+      "summary": "The test failed in setup, before any edit or navigation logic ran. launchHomeForUiTest called HomeScreen.waitForScreen, which called waitForTestId, and the Espresso action in waitForTestId timed out after 10 s. It was waiting for the app's BASE_APPLICATION root window to get window focus. The window was visible and was not requesting layout, but it reported has-window-focus=false the whole time. This test passed 14 of its previous 15 runs, including the latest one, so the failure is intermittent and does not point to a regression in the task-edit flow.",
+      "likelyCause": "Something in the environment or launch sequence took window focus away from the app's activity while it started up. Likely candidates are a system dialog or ANR prompt, the keyguard or notification shade, an overlay window, or an emulator that was slow or under load and had not yet given focus to the newly resumed activity. The same setup-stage focus timeout hit another test in this run. That fits a condition shared across the device or run rather than anything specific to TC_NAV_007, but it is one event and does not add evidence beyond that.",
+      "suggestedAction": "1) Make sure the device is in a clean state before launch: dismiss the keyguard, send CLOSE_SYSTEM_DIALOGS, and turn off animations on the CI emulator. 2) Make launchHomeForUiTest more robust: wait until the activity reaches RESUMED and has window focus, for example by calling UiDevice.waitForIdle() and dismissing any stray system dialog before the first Espresso interaction. 3) When this failure occurs, capture a screenshot and `dumpsys window | grep mCurrentFocus` (plus logcat for ANRs) so you can see which window held focus. 4) Check whether the failures cluster on particular runners or emulator images, and look for memory pressure or instability there.",
+      "confidence": 0.6,
+      "similarPast": [
+        {
+          "signature": "26f1b5109ee19c3af8418bacf5579c38f05db384",
+          "summary": "The test failed during setup, before any filter logic ran. launchHomeForUiTest -> HomeScreen.waitForScreen -> waitForTestId ran an Espresso action, and Espresso waited 10 seconds for the app's BASE_APPLICATION window to gain focus. The window was visible and was not requesting layout, but it reported has-window-focus=false the whole time. Over the last 60 runs this test passed 58 times and failed 2, and the most recent run passed, so this is an intermittent environment or launch problem, not a regression in the filter feature.",
+          "resolution": "1) Before launching, make sure the device is in a clean state: dismiss the keyguard (e.g. `adb shell input keyevent 82`, or KeyguardManager.requestDismissKeyguard), close system dialogs (`adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS`), and turn off animations on the CI emulator. 2) When this failure happens, capture a screenshot and the output of `dumpsys window | grep mCurrentFocus` so you can see which window had focus. 3) In launchHomeForUiTest, consider waiting for the activity to reach the RESUMED state, or use UiDevice.waitForIdle() and dismiss any stray system dialog before the first Espresso interaction. 4) If the failures cluster on particular CI runners, check those emulator images for stability, memory pressure, or ANRs."
+        }
+      ],
+      "model": "claude-opus-5-5",
+      "promptVersion": "v4",
+      "tokens": 3129,
+      "analysedAt": "2026-12-16T11:52:29.993Z"
+    },
+    "e9aa86f669be5befc65fc991bcb086dbb4a63e66": {
+      "test": "sha256:32d68935456ed8e8b6080ff7672234954de070e5a3aa4d04747049872c9d55e5",
+      "title": "TC_TASK_003_newlyCreatedTaskAppearsInTaskList",
+      "failedAt": "2026-11-21T10:36:10.000Z",
+      "summary": "The test failed in setup, before any task-creation logic ran. launchHomeForUiTest called HomeScreen.waitForScreen, which called waitForTestId, and the Espresso action timed out after 10 s waiting for the app's BASE_APPLICATION root window to gain window focus. The DecorView was VISIBLE and was not requesting layout, but it reported has-window-focus=false the whole time. The test passed 58 of its previous 60 runs, including the most recent one, so this is an intermittent launch or environment problem and not a regression in task creation. Two other tests in this run failed with the same setup-time focus timeout, which suggests one shared device-state cause in this run.",
+      "likelyCause": "Another window held input focus when the app launched, so the activity window never received focus. Likely candidates are a system dialog (ANR, 'System UI isn't responding', permission prompt), the keyguard or notification shade, or a slow or overloaded emulator. Because three tests in this run failed in the same launch helper, the problem is most likely in the shared device or emulator state for this run, not in this test's own logic.",
+      "suggestedAction": "1) Before launch, reset the device state: dismiss the keyguard, broadcast CLOSE_SYSTEM_DIALOGS, and disable animations on the CI emulator. 2) Harden launchHomeForUiTest: wait for the activity to reach RESUMED and for its window to have focus, for example with UiDevice.waitForIdle(), and dismiss any stray system dialog before the first Espresso interaction. 3) When this failure occurs, capture a screenshot, the output of `dumpsys window | grep mCurrentFocus`, and logcat (look for ANRs) to find out which window held focus. 4) Check whether these failures cluster on specific runners or emulator images, and look for memory pressure or instability there.",
+      "confidence": 0.6,
+      "similarPast": [
+        {
+          "signature": "a10577a0828b3452bc098328961742cb8d097eaf",
+          "summary": "The test failed in setup, before any edit or navigation logic ran. launchHomeForUiTest called HomeScreen.waitForScreen, which called waitForTestId, and the Espresso action in waitForTestId timed out after 10 s. It was waiting for the app's BASE_APPLICATION root window to get window focus. The window was visible and was not requesting layout, but it reported has-window-focus=false the whole time. This test passed 14 of its previous 15 runs, including the latest one, so the failure is intermittent and does not point to a regression in the task-edit flow.",
+          "resolution": "1) Make sure the device is in a clean state before launch: dismiss the keyguard, send CLOSE_SYSTEM_DIALOGS, and turn off animations on the CI emulator. 2) Make launchHomeForUiTest more robust: wait until the activity reaches RESUMED and has window focus, for example by calling UiDevice.waitForIdle() and dismissing any stray system dialog before the first Espresso interaction. 3) When this failure occurs, capture a screenshot and `dumpsys window | grep mCurrentFocus` (plus logcat for ANRs) so you can see which window held focus. 4) Check whether the failures cluster on particular runners or emulator images, and look for memory pressure or instability there."
+        },
+        {
+          "signature": "26f1b5109ee19c3af8418bacf5579c38f05db384",
+          "summary": "The test failed during setup, before any filter logic ran. launchHomeForUiTest -> HomeScreen.waitForScreen -> waitForTestId ran an Espresso action, and Espresso waited 10 seconds for the app's BASE_APPLICATION window to gain focus. The window was visible and was not requesting layout, but it reported has-window-focus=false the whole time. Over the last 60 runs this test passed 58 times and failed 2, and the most recent run passed, so this is an intermittent environment or launch problem, not a regression in the filter feature.",
+          "resolution": "1) Before launching, make sure the device is in a clean state: dismiss the keyguard (e.g. `adb shell input keyevent 82`, or KeyguardManager.requestDismissKeyguard), close system dialogs (`adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS`), and turn off animations on the CI emulator. 2) When this failure happens, capture a screenshot and the output of `dumpsys window | grep mCurrentFocus` so you can see which window had focus. 3) In launchHomeForUiTest, consider waiting for the activity to reach the RESUMED state, or use UiDevice.waitForIdle() and dismiss any stray system dialog before the first Espresso interaction. 4) If the failures cluster on particular CI runners, check those emulator images for stability, memory pressure, or ANRs."
+        }
+      ],
+      "model": "claude-opus-5-5",
+      "promptVersion": "v4",
+      "tokens": 3565,
+      "analysedAt": "2026-12-16T11:52:46.479Z"
+    }
+  },
+  "restful-booker": {
+    "24eff44cdfd05b1d3ed365b01ea868c409542746": {
+      "test": "sha256:d3098ec55c1f7612bf96c6470ffb786abda0db203dd1e27c05b63199b1ad6895",
+      "title": "auth service @smoke > confirms an issued token as valid",
+      "failedAt": "2026-11-27T09:32:03.664Z",
+      "summary": "The smoke test 'confirms an issued token as valid' expected the validation response body to deeply equal { valid: true }, but the body was an empty string (auth.test.ts:45). It passed 59 of the previous 60 runs, and the one failure was the most recent run, so this is the second failure in a row after a long clean streak. That pattern points to a recent change rather than random flakiness. In the same run, 'rejects a malformed token' also received an empty body where { error: 'Invalid token' } was expected. Both the success and rejection paths of token validation returning '' points to one cause in the validate endpoint or in how its response is parsed, not to anything specific to the token. The only cross-run analysis (branding update without a token, 400 expected, 403 received) is dated 8 days later and involves a different endpoint and symptom. It hints at broader auth changes but does not explain this failure.",
+      "likelyCause": "The token-validation endpoint now returns an empty or unparsed body for both valid and invalid tokens. The most likely causes are a service redeploy or contract change, such as a 204 response, a missing or changed Content-Type so the client no longer parses JSON, or a proxy or gateway returning an empty error response. A recent change in the test's HTTP client or a dependency that alters body parsing is also possible. The cause is unconfirmed, because the status code and headers were not captured.",
+      "suggestedAction": "1) Issue a token and call the validate endpoint manually with that valid token and with a malformed one. Record the status, the headers (especially Content-Type) and the raw body for each. 2) Check for service redeploys, and diff test, HTTP-client or dependency changes across the window of the last two runs. 3) Have the auth tests log the status, headers and raw body on failure, so it is clear whether this is a parsing problem or a real contract change. 4) If the service's contract changed on purpose, update both auth assertions. Otherwise, raise a regression with the service owners. 5) Watch other auth-dependent smoke tests in upcoming runs for signs of a broader auth behavior change.",
+      "confidence": 0.5,
+      "similarPast": [
+        {
+          "signature": "e72c1f32f7dca8445ddd311a4fc1c823a40f23fc",
+          "summary": "The smoke test 'rejects a malformed token' expected the response body to deeply equal { error: 'Invalid token' }, but the body was an empty string (auth.test.ts:54). It passed 59 of the previous 60 runs, and the one failure was the most recent run, so this is the second failure in a row after a long clean streak. That pattern points to a recent change more than random flakiness. The only other recorded analysis is for a different test (branding update without a token, 400 expected, 403 received), and it is dated 8 days after this run. It also involves auth-rejection behavior changing after a long pass streak, which hints at a broader shift in how the service rejects bad credentials. It is a different endpoint, a different symptom and a later date, so it does not directly explain this failure.",
+          "resolution": "1) Send a manual request to the auth endpoint with a malformed token and record the status, headers (especially Content-Type) and raw body. 2) Check for service redeploys and diff test, client or dependency changes in the window covering the last two runs. 3) Have the test log the status and raw body on failure, so the next occurrence shows whether this is a parsing problem or a real contract change. 4) If an empty-body rejection is now the intended behavior, update the assertion to check the status code instead. If not, raise a regression with the service owners. 5) Watch for other auth-related smoke tests, such as branding, starting to fail in the following runs, which would suggest a broader change in auth behavior."
+        },
+        {
+          "signature": "9a40be8710b2dd95574bbe5ed12439eefef07c50",
+          "summary": "The smoke test 'rejects a branding update without a token' expected HTTP 400 but got 403 at branding-report.test.ts:54. It passed 59 of the previous 60 runs, and the single failure was the most recent one. With this run, that makes two failures in a row after a long clean streak, which looks like a recent change rather than random flakiness.",
+          "resolution": "1) Check whether the target service was redeployed or changed around the time of the last two runs, and diff any test or client changes from the same window. 2) Send a manual PUT/POST to the branding endpoint with no token and confirm which status it returns now. 3) If 403 is the intended new behavior, update the assertion to 403, or to 401/403 if the contract treats both as an auth failure. If 400 is correct, raise a regression with the service owners. 4) If the next runs alternate between 400 and 403, look for environment or instance differences behind the endpoint."
+        }
+      ],
+      "model": "claude-opus-5-5",
+      "promptVersion": "v4",
+      "tokens": 2856,
+      "analysedAt": "2026-12-16T11:52:40.331Z"
+    },
+    "788b670adb9d6032689dcc1fe067d00982e1ab0b": {
+      "test": "sha256:e9388a7438be8576b9de4de9718ecb358e136a450a4e575296c5dc86382e639f",
+      "title": "auth service @smoke > returns the issued token in the response body",
+      "failedAt": "2026-11-27T09:32:03.010Z",
+      "summary": "The smoke test expected the token-issue response body to match { token: /.+/ }, but the body was an empty string (auth.test.ts:23). The test passed 59 of its previous 60 runs, and the one failure was the most recent run, so this is the second failure in a row after a long clean streak. That points to a recent change rather than intermittent flakiness. In the same run, the two token-validation tests also got '' where JSON bodies were expected. Those are one event seen through three tests, not a recurrence, but they show the empty body covers issuing as well as validating, so the cause is not specific to the validate endpoint. The only cross-run analysis (branding update without a token, 400 expected, 403 received, dated 8 days later) involves a different endpoint and symptom and does not explain an empty body here.",
+      "likelyCause": "Starting with the previous run, the auth endpoints return an empty or non-JSON body, or the test's HTTP client no longer parses it as JSON and falls back to ''. Likely triggers are a service redeploy that changed the response Content-Type, status or body shape, a proxy or environment change stripping bodies, or a change in the HTTP client or its dependencies. Which of these applies cannot be told from the assertion alone, because the status code and headers are not captured.",
+      "suggestedAction": "1) Call the token-issue endpoint manually with the test credentials and record the status, headers (especially Content-Type) and raw body. 2) Have the auth tests log the status, headers and raw body on failure, to tell a parsing problem from a contract change or error response. 3) Check for service redeploys or environment or proxy changes, and diff test, HTTP-client and dependency changes across the window covering the last two runs. 4) If the service contract changed on purpose, update all three auth assertions together. Otherwise, raise a regression with the service owners. 5) Because every booking test that depends on auth would break if issuing fails, check whether downstream tests are also affected.",
+      "confidence": 0.55,
+      "similarPast": [
+        {
+          "signature": "24eff44cdfd05b1d3ed365b01ea868c409542746",
+          "summary": "The smoke test 'confirms an issued token as valid' expected the validation response body to deeply equal { valid: true }, but the body was an empty string (auth.test.ts:45). It passed 59 of the previous 60 runs, and the one failure was the most recent run, so this is the second failure in a row after a long clean streak. That pattern points to a recent change rather than random flakiness. In the same run, 'rejects a malformed token' also received an empty body where { error: 'Invalid token' } was expected. Both the success and rejection paths of token validation returning '' points to one cause in the validate endpoint or in how its response is parsed, not to anything specific to the token. The only cross-run analysis (branding update without a token, 400 expected, 403 received) is dated 8 days later and involves a different endpoint and symptom. It hints at broader auth changes but does not explain this failure.",
+          "resolution": "1) Issue a token and call the validate endpoint manually with that valid token and with a malformed one. Record the status, the headers (especially Content-Type) and the raw body for each. 2) Check for service redeploys, and diff test, HTTP-client or dependency changes across the window of the last two runs. 3) Have the auth tests log the status, headers and raw body on failure, so it is clear whether this is a parsing problem or a real contract change. 4) If the service's contract changed on purpose, update both auth assertions. Otherwise, raise a regression with the service owners. 5) Watch other auth-dependent smoke tests in upcoming runs for signs of a broader auth behavior change."
+        },
+        {
+          "signature": "e72c1f32f7dca8445ddd311a4fc1c823a40f23fc",
+          "summary": "The smoke test 'rejects a malformed token' expected the response body to deeply equal { error: 'Invalid token' }, but the body was an empty string (auth.test.ts:54). It passed 59 of the previous 60 runs, and the one failure was the most recent run, so this is the second failure in a row after a long clean streak. That pattern points to a recent change more than random flakiness. The only other recorded analysis is for a different test (branding update without a token, 400 expected, 403 received), and it is dated 8 days after this run. It also involves auth-rejection behavior changing after a long pass streak, which hints at a broader shift in how the service rejects bad credentials. It is a different endpoint, a different symptom and a later date, so it does not directly explain this failure.",
+          "resolution": "1) Send a manual request to the auth endpoint with a malformed token and record the status, headers (especially Content-Type) and raw body. 2) Check for service redeploys and diff test, client or dependency changes in the window covering the last two runs. 3) Have the test log the status and raw body on failure, so the next occurrence shows whether this is a parsing problem or a real contract change. 4) If an empty-body rejection is now the intended behavior, update the assertion to check the status code instead. If not, raise a regression with the service owners. 5) Watch for other auth-related smoke tests, such as branding, starting to fail in the following runs, which would suggest a broader change in auth behavior."
+        },
+        {
+          "signature": "9a40be8710b2dd95574bbe5ed12439eefef07c50",
+          "summary": "The smoke test 'rejects a branding update without a token' expected HTTP 400 but got 403 at branding-report.test.ts:54. It passed 59 of the previous 60 runs, and the single failure was the most recent one. With this run, that makes two failures in a row after a long clean streak, which looks like a recent change rather than random flakiness.",
+          "resolution": "1) Check whether the target service was redeployed or changed around the time of the last two runs, and diff any test or client changes from the same window. 2) Send a manual PUT/POST to the branding endpoint with no token and confirm which status it returns now. 3) If 403 is the intended new behavior, update the assertion to 403, or to 401/403 if the contract treats both as an auth failure. If 400 is correct, raise a regression with the service owners. 4) If the next runs alternate between 400 and 403, look for environment or instance differences behind the endpoint."
+        }
+      ],
+      "model": "claude-opus-5-5",
+      "promptVersion": "v4",
+      "tokens": 3468,
+      "analysedAt": "2026-12-16T11:52:57.438Z"
+    },
+    "9a40be8710b2dd95574bbe5ed12439eefef07c50": {
+      "test": "sha256:761f9b81819d391ae069f3f8ee83d32569479d8bb0d2bc110ff4ff10f27e0dbe",
+      "title": "branding service @smoke > rejects a branding update without a token",
+      "failedAt": "2026-12-05T14:14:44.523Z",
+      "summary": "The smoke test 'rejects a branding update without a token' expected HTTP 400 but got 403 at branding-report.test.ts:54. It passed 59 of the previous 60 runs, and the single failure was the most recent one. With this run, that makes two failures in a row after a long clean streak, which looks like a recent change rather than random flakiness.",
+      "likelyCause": "The branding service now returns 403 Forbidden instead of 400 Bad Request when an update arrives without an auth token. This test targets the restful-booker platform demo API. The likeliest trigger is a recent change on that side, such as a redeploy, auth middleware or gateway change, or a version bump, that moved the missing-token check ahead of payload validation. A change in how the test sends its request, such as headers or the no-token path, could cause the same result. Both 400 and 403 mean the request was rejected, so the service still blocks the update. Only the status code differs.",
+      "suggestedAction": "1) Check whether the target service was redeployed or changed around the time of the last two runs, and diff any test or client changes from the same window. 2) Send a manual PUT/POST to the branding endpoint with no token and confirm which status it returns now. 3) If 403 is the intended new behavior, update the assertion to 403, or to 401/403 if the contract treats both as an auth failure. If 400 is correct, raise a regression with the service owners. 4) If the next runs alternate between 400 and 403, look for environment or instance differences behind the endpoint.",
+      "confidence": 0.6,
+      "similarPast": [],
+      "model": "claude-opus-5-5",
+      "promptVersion": "v4",
+      "tokens": 1549,
+      "analysedAt": "2026-12-16T11:52:05.619Z"
+    },
+    "e72c1f32f7dca8445ddd311a4fc1c823a40f23fc": {
+      "test": "sha256:89a26978f1ecd81da9dc4a965872a31157e28da9c0210b58f2b6f376266683f1",
+      "title": "auth service @smoke > rejects a malformed token",
+      "failedAt": "2026-11-27T09:32:04.123Z",
+      "summary": "The smoke test 'rejects a malformed token' expected the response body to deeply equal { error: 'Invalid token' }, but the body was an empty string (auth.test.ts:54). It passed 59 of the previous 60 runs, and the one failure was the most recent run, so this is the second failure in a row after a long clean streak. That pattern points to a recent change more than random flakiness. The only other recorded analysis is for a different test (branding update without a token, 400 expected, 403 received), and it is dated 8 days after this run. It also involves auth-rejection behavior changing after a long pass streak, which hints at a broader shift in how the service rejects bad credentials. It is a different endpoint, a different symptom and a later date, so it does not directly explain this failure.",
+      "likelyCause": "The auth endpoint now responds to a malformed token with an empty body, or with a body the client no longer parses as JSON. This could come from a changed Content-Type header, a switch to a bare 401/403 with no payload, or a changed error format. The cause is probably a service-side change or redeploy, or a change in the test's HTTP client or response parsing, around the time of the last two runs.",
+      "suggestedAction": "1) Send a manual request to the auth endpoint with a malformed token and record the status, headers (especially Content-Type) and raw body. 2) Check for service redeploys and diff test, client or dependency changes in the window covering the last two runs. 3) Have the test log the status and raw body on failure, so the next occurrence shows whether this is a parsing problem or a real contract change. 4) If an empty-body rejection is now the intended behavior, update the assertion to check the status code instead. If not, raise a regression with the service owners. 5) Watch for other auth-related smoke tests, such as branding, starting to fail in the following runs, which would suggest a broader change in auth behavior.",
+      "confidence": 0.5,
+      "similarPast": [
+        {
+          "signature": "9a40be8710b2dd95574bbe5ed12439eefef07c50",
+          "summary": "The smoke test 'rejects a branding update without a token' expected HTTP 400 but got 403 at branding-report.test.ts:54. It passed 59 of the previous 60 runs, and the single failure was the most recent one. With this run, that makes two failures in a row after a long clean streak, which looks like a recent change rather than random flakiness.",
+          "resolution": "1) Check whether the target service was redeployed or changed around the time of the last two runs, and diff any test or client changes from the same window. 2) Send a manual PUT/POST to the branding endpoint with no token and confirm which status it returns now. 3) If 403 is the intended new behavior, update the assertion to 403, or to 401/403 if the contract treats both as an auth failure. If 400 is correct, raise a regression with the service owners. 4) If the next runs alternate between 400 and 403, look for environment or instance differences behind the endpoint."
+        }
+      ],
+      "model": "claude-opus-5-5",
+      "promptVersion": "v4",
+      "tokens": 2190,
+      "analysedAt": "2026-12-16T11:52:23.965Z"
+    }
+  }
+}
