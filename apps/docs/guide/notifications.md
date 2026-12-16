@@ -22,6 +22,22 @@ The URL must be https, and its host must resolve to public addresses only. Redir
 
 Messages never ping anyone. A test title containing `@everyone` is shown as text.
 
+## Without a server
+
+A suite with no Flakemetry instance can still report to Discord. `flakemetry discord` reads the result files of one run and posts one message about it, straight from CI:
+
+```yaml
+- name: Report to Discord
+  if: always()
+  env:
+    FLAKEMETRY_DISCORD_WEBHOOK: ${{ secrets.FLAKEMETRY_DISCORD_WEBHOOK }}
+  run: >-
+    npx @flakemetry/cli discord --title "Nightly regression"
+    --suite "Web=results/web" --suite "iOS=results/ios"
+```
+
+`if: always()` matters: the step should run above all when the tests failed. See [the command](/guide/cli#flakemetry-discord-files) for its options and what the message holds. The events below need a worker, so this message has none of them.
+
 ## In code
 
 Channels can live in `flakemetry.yml` next to your tests, and the reporter syncs them on each run:

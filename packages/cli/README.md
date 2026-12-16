@@ -1,6 +1,6 @@
 # @flakemetry/cli
 
-Command line interface for [Flakemetry](https://github.com/AKogut/flakemetry). It sends test results from any CI provider or a local shell, lists and quarantines flaky tests, and checks the setup.
+Command line interface for [Flakemetry](https://github.com/AKogut/flakemetry). It sends test results from any CI provider or a local shell, lists and quarantines flaky tests, posts a report of one run to Discord, and checks the setup.
 
 ## Install
 
@@ -38,6 +38,14 @@ npx @flakemetry/cli gate --base main                              # exit 1 when 
 ```
 
 `flakemetry flaky` needs a token with the `read` scope. `flakemetry quarantine` needs one with the `quarantine` scope, which is its own scope on purpose. `flakemetry gate` takes the `ingest` or the `read` scope.
+
+## Reporting to Discord, with no server
+
+```bash
+npx @flakemetry/cli discord --suite "Web=results/web" --suite "iOS=results/ios/*.json" --title "Nightly regression"
+```
+
+`flakemetry discord` reads the files one run left behind (reporter output, JUnit XML or `xcresulttool` JSON) and posts one message: a line per suite, the failed tests grouped by error, and the flaky ones. The webhook comes only from `FLAKEMETRY_DISCORD_WEBHOOK`, and without it the command does nothing. `--dry-run` prints the message instead.
 
 ## Checking the setup
 
