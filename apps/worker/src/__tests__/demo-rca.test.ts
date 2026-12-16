@@ -170,7 +170,7 @@ describe.skipIf(!hasDb)('analyseDemo', () => {
     const provider = answering()
     const night = await analyseDemo(prisma, provider, history, 10, () => NOW)
     expect(night).toMatchObject({ restored: 1, written: [{ project: slug }] })
-    expect(provider.asked[0]!.prompt).toContain('Earlier failures in this project (1)')
+    expect(provider.asked[0]!.prompt).toContain('Failures in other runs of this project (1)')
 
     const projectId = await nextNight(batches)
     await analyseDemo(prisma, null, history, 10, () => NOW)

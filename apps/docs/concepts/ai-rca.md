@@ -44,9 +44,14 @@ the Claude API refuses a temperature on the API version the SDK uses, and Claude
 4.7 on sample only at their default, so two analyses of one failure by Claude can read
 differently.
 
-The prompt describes earlier analyses of the same test or cluster only when it carries some.
+The prompt describes other analyses of the same test or cluster only when it carries some.
 A first failure is asked about on its own, so the model has no cue to claim it resembles a
 previous case.
+
+Failures of the same run are shown as that, not as earlier ones: an outage that fails sixty
+tests at once is one event, not sixty recurrences. Analyses from other runs carry how long before
+or after this failure they happened. The model also sees how the test did in its recent runs, so
+it does not call a test that nearly always passes broken by design.
 
 ## A model without a GPU
 
@@ -85,13 +90,16 @@ in the numbers can be attributed to a prompt rather than guessed at:
 pnpm --filter @flakemetry/worker eval --project <projectId> --write-baseline base.json
 
 # a candidate prompt has to beat it, or the command exits non-zero
-pnpm --filter @flakemetry/worker eval --project <projectId> --prompt v4 --baseline base.json
+pnpm --filter @flakemetry/worker eval --project <projectId> --prompt v5 --baseline base.json
 ```
 
 A version is never edited once reports carry it. `v3` adds no wording of its own: a failure with
 no earlier analyses gets the words of `v1`, which never mention them, and a failure with some
 gets the words of `v2`, which say how to weigh them. `v2` sent its history instructions with
 every failure, and a model shown none still called a failure consistent with a previous case.
+`v4` sends each instruction only with the evidence it is about: the test's recent runs, failures
+of the same run, and failures of other runs. `v3` showed analyses without a date or a run, and a
+model counted three failures of one run as a third recurrence.
 
 Scoring is keyword recall against the correction, not a model grading a model. It is
 blunt and says nothing about whether an explanation reads well, but it is deterministic

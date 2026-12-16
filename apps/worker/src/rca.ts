@@ -5,10 +5,12 @@ import {
   type RcaInput,
   type RcaOutcome,
   scrubText,
+  type TestRecord,
 } from '@flakemetry/ai'
 import { KNOWN_ISSUE_MODEL } from '@flakemetry/contracts'
 import { computeErrorSignature, type ErrorSignatureResult, errorTokens } from '@flakemetry/core'
 import type { PrismaClient } from '@flakemetry/db'
+import { TEST_HISTORY_LIMIT, TEST_HISTORY_ORDER } from '@flakemetry/queries'
 
 import { assignCluster, recordClusterOccurrence, resolveClusterThreshold } from './clustering'
 import type { EventBus } from './events'
@@ -40,15 +42,21 @@ export const signFailure = (
   return { message, stack, signature: computeErrorSignature(message, stack) }
 }
 
+export interface RcaEvidence {
+  similarPast: readonly PriorAnalysis[]
+  failedAt?: Date | null
+  record?: TestRecord | null
+}
+
 export const rcaInputFor = (
   failure: Omit<FailureRecord, 'executionId'>,
-  similarPast: readonly PriorAnalysis[],
+  evidence: RcaEvidence,
 ): RcaInput => ({
   testTitle: failure.title,
   suite: failure.suite,
   filePath: failure.filePath,
   error: { type: failure.errorType, message: failure.errorMessage, stack: failure.errorStack },
-  similarPast,
+  ...evidence,
 })
 
 export interface RcaContext {
@@ -155,10 +163,19 @@ const explainFromKnownIssue = async (
   return true
 }
 
-export const priorAnalysesOf = async (
+const PRIOR_FIELDS = {
+  signatureId: true,
+  summary: true,
+  suggestedAction: true,
+  executionStartedAt: true,
+  execution: { select: { runId: true } },
+} as const
+
+const priorAnalysesOf = async (
   prisma: PrismaClient,
   projectId: string,
   subject: AnalysisSubject,
+  runId: string | null,
 ): Promise<SimilarAnalysis[]> => {
   const sameTest = subject.testIdentityId
     ? await prisma.rcaReport.findMany({
@@ -169,7 +186,7 @@ export const priorAnalysesOf = async (
         },
         orderBy: { createdAt: 'desc' },
         take: 3,
-        select: { signatureId: true, summary: true, suggestedAction: true },
+        select: PRIOR_FIELDS,
       })
     : []
   const clusterSiblings = subject.clusterId
@@ -184,7 +201,7 @@ export const priorAnalysesOf = async (
         },
         orderBy: { createdAt: 'desc' },
         take: 3,
-        select: { signatureId: true, summary: true, suggestedAction: true },
+        select: PRIOR_FIELDS,
       })
     : []
 
@@ -200,7 +217,67 @@ export const priorAnalysesOf = async (
       signatureId: prior.signatureId,
       summary: prior.summary,
       resolution: prior.suggestedAction,
+      sameRun: runId !== null && prior.execution?.runId === runId,
+      failedAt: prior.executionStartedAt,
     }))
+}
+
+const recordOf = async (
+  prisma: PrismaClient,
+  projectId: string,
+  testIdentityId: string,
+  runId: string,
+  failedAt: Date,
+): Promise<TestRecord | null> => {
+  const executions = await prisma.testExecution.findMany({
+    where: {
+      projectId,
+      testIdentityId,
+      runId: { not: runId },
+      startedAt: { lte: failedAt },
+      status: { not: 'skip' },
+    },
+    orderBy: TEST_HISTORY_ORDER,
+    take: TEST_HISTORY_LIMIT,
+    select: { runId: true, status: true },
+  })
+  const lastOfRun = new Map<string, string>()
+  for (const { runId: run, status } of executions) {
+    if (!lastOfRun.has(run)) lastOfRun.set(run, status)
+  }
+  const outcomes = [...lastOfRun.values()] as TestRecord['last'][]
+  const last = outcomes[0]
+  if (!last) return null
+  const count = (outcome: TestRecord['last']): number =>
+    outcomes.filter((status) => status === outcome).length
+  return { passed: count('pass'), flaky: count('flaky'), failed: count('fail'), last }
+}
+
+export interface SubjectEvidence extends RcaEvidence {
+  similarPast: SimilarAnalysis[]
+}
+
+export const evidenceFor = async (
+  prisma: PrismaClient,
+  projectId: string,
+  subject: AnalysisSubject,
+): Promise<SubjectEvidence> => {
+  const execution = await prisma.testExecution.findUnique({
+    where: { id: subject.representative.executionId },
+    select: { runId: true, startedAt: true },
+  })
+  const similarPast = await priorAnalysesOf(prisma, projectId, subject, execution?.runId ?? null)
+  const record =
+    execution && subject.testIdentityId
+      ? await recordOf(
+          prisma,
+          projectId,
+          subject.testIdentityId,
+          execution.runId,
+          execution.startedAt,
+        )
+      : null
+  return { similarPast, failedAt: execution?.startedAt ?? null, record }
 }
 
 export const saveAnalysis = async (
@@ -221,7 +298,11 @@ export const saveAnalysis = async (
       likelyCause: outcome.analysis.likelyCause,
       suggestedAction: outcome.analysis.suggestedAction,
       confidence: outcome.analysis.confidence,
-      similarPast: similarPast.map((prior) => ({ ...prior })),
+      similarPast: similarPast.map(({ signatureId, summary, resolution }) => ({
+        signatureId,
+        summary,
+        resolution,
+      })),
       llmModel: outcome.model,
       promptVersion: outcome.promptVersion,
       tokenCost: outcome.tokenCost,
@@ -361,12 +442,12 @@ export const processFailures = async (
     })
     if (alreadyReported) continue
 
-    const similarPast = await priorAnalysesOf(prisma, ctx.projectId, group)
+    const evidence = await evidenceFor(prisma, ctx.projectId, group)
     let outcome
     try {
       outcome = await analyzeFailure(
         provider,
-        rcaInputFor(group.representative, similarPast),
+        rcaInputFor(group.representative, evidence),
         ctx.deadline ? { signal: abortAt(ctx.deadline) } : {},
       )
     } catch (error) {
@@ -381,7 +462,7 @@ export const processFailures = async (
       continue
     }
 
-    await saveAnalysis(prisma, ctx, group, similarPast, outcome)
+    await saveAnalysis(prisma, ctx, group, evidence.similarPast, outcome)
 
     spent += outcome.tokenCost
     workerMetrics.rcaGenerated.add(1)
