@@ -50,7 +50,7 @@ protection. Without that check, a captured request stays valid forever.
 ## What we do before sending
 
 The address is arbitrary and typed by a user, which is exactly the shape of a
-server-side request forgery. So:
+server-side request forgery. So, for this kind and for Slack and Discord URLs alike:
 
 - **https only.** No plaintext, and no other schemes.
 - **The hostname must resolve to a public address.** Rejecting names that *look* internal is

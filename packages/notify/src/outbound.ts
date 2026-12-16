@@ -97,30 +97,27 @@ export interface WebhookDelivery {
   error?: string
 }
 
-export interface DeliverWebhookOptions {
+export interface PostToPublicUrlOptions {
   url: string
-  secret: string
-  event: string
-  payload: unknown
-  deliveryId: string
-  now?: () => number
+  body: string
+  headers?: Record<string, string>
   fetchImpl?: typeof fetch
   lookup?: Lookup
   timeoutMs?: number
 }
 
-export const deliverWebhook = async (options: DeliverWebhookOptions): Promise<WebhookDelivery> => {
+export const postToPublicUrl = async (
+  options: PostToPublicUrlOptions,
+): Promise<WebhookDelivery> => {
   if (!isSafeWebhookUrl(options.url)) {
     return { ok: false, error: 'url must be https and must not name a private address' }
   }
 
   const target = new URL(options.url)
   if (!(await resolvesToPublicAddress(target.hostname, options.lookup))) {
-    return { ok: false, error: 'hostname resolves to a private address' }
+    return { ok: false, error: 'hostname does not resolve or resolves to a private address' }
   }
 
-  const body = JSON.stringify(options.payload)
-  const timestamp = Math.floor((options.now?.() ?? Date.now()) / 1000)
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? WEBHOOK_TIMEOUT_MS)
 
@@ -131,14 +128,8 @@ export const deliverWebhook = async (options: DeliverWebhookOptions): Promise<We
       // never something a webhook receiver legitimately needs.
       redirect: 'manual',
       signal: controller.signal,
-      headers: {
-        'content-type': 'application/json',
-        'user-agent': 'flakemetry-webhook/1',
-        [EVENT_HEADER]: options.event,
-        [DELIVERY_HEADER]: options.deliveryId,
-        [SIGNATURE_HEADER]: signatureHeader(options.secret, timestamp, body),
-      },
-      body,
+      headers: { 'content-type': 'application/json', ...options.headers },
+      body: options.body,
     })
 
     if (response.status >= 300 && response.status < 400) {
@@ -157,4 +148,34 @@ export const deliverWebhook = async (options: DeliverWebhookOptions): Promise<We
   } finally {
     clearTimeout(timer)
   }
+}
+
+export interface DeliverWebhookOptions {
+  url: string
+  secret: string
+  event: string
+  payload: unknown
+  deliveryId: string
+  now?: () => number
+  fetchImpl?: typeof fetch
+  lookup?: Lookup
+  timeoutMs?: number
+}
+
+export const deliverWebhook = async (options: DeliverWebhookOptions): Promise<WebhookDelivery> => {
+  const body = JSON.stringify(options.payload)
+  const timestamp = Math.floor((options.now?.() ?? Date.now()) / 1000)
+  return postToPublicUrl({
+    url: options.url,
+    body,
+    headers: {
+      'user-agent': 'flakemetry-webhook/1',
+      [EVENT_HEADER]: options.event,
+      [DELIVERY_HEADER]: options.deliveryId,
+      [SIGNATURE_HEADER]: signatureHeader(options.secret, timestamp, body),
+    },
+    fetchImpl: options.fetchImpl,
+    lookup: options.lookup,
+    timeoutMs: options.timeoutMs,
+  })
 }

@@ -35,7 +35,7 @@ Security model for a self-hosted Flakemetry instance. Scope: the ingestion API, 
 - **File paths / titles** — flow into the PR-gate comment, which escapes backticks/pipes/newlines; the base-branch ref is charset-validated at the route.
 - **CODEOWNERS** — compiled with a wildcard-collapsing, length/-count-capped matcher (no catastrophic backtracking).
 - **OTLP trace and span ids** — chosen by the sender. Spans of a run sent in several exports are held under the token's project as well as the trace id, so a sender that reuses another project's trace id starts a trace of its own rather than adding to that project's run, and a repeated span id only ever deduplicates within its own project.
-- **Notification targets** — webhook URLs must be https and are blocked from loopback/private/link-local/metadata ranges; email targets are format-validated; outbound webhook calls carry a timeout.
+- **Notification targets** — a target is typed on the Notifications page or synced from `flakemetry.yml` with an ingest token, so it is checked again when a message is sent. Slack, Discord and signed webhook URLs must be https, must not name a loopback, private, link-local or metadata address, and must resolve to public addresses only. Redirects are not followed, and a call has a timeout. Email targets are format-validated on the page.
 - **Post-sign-in destination** — the `next` parameter on `/sign-in` is validated to a plain path on this origin; `//host` and `/\host` are read as protocol-relative URLs by browsers and would turn the sign-in page into an open redirect wearing our domain.
 
 ## Transport hardening
@@ -51,7 +51,7 @@ A project marked public is readable without a session. The read pages accept a v
 ## Residual risks / follow-ups
 
 - The dashboard CSP still allows `'unsafe-inline'` scripts; a nonce-based strict CSP is a follow-up.
-- SSRF protection blocks address literals but does not defend against DNS-rebinding of a webhook host; resolve-and-pin is a follow-up.
+- The host of a notification URL is resolved and checked before the request, but the connection resolves it again, so an answer that changes in between (DNS rebinding) is not caught. Filter the worker's egress where that matters; pinning the connection to the checked address is a follow-up.
 - No formal RBAC/SSO beyond owner/admin/member roles (tracked in #49).
 - Tenant isolation is enforced in the query layer and tested there; Postgres row-level security is **not** enabled, so a query written without a tenant filter would be caught by the test suite rather than refused by the database.
 - Load/soak testing and ingestion SLOs are tracked separately (#71).

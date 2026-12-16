@@ -4,6 +4,7 @@ import { formatDiscord } from '../discord'
 import type { EmailSender } from '../email'
 import type { NotificationEvent } from '../message'
 import { type Channel, createDispatcher, type NotificationSender } from '../notifier'
+import type { Lookup } from '../outbound'
 import { formatSlack } from '../slack'
 
 const flakyEvent: NotificationEvent = {
@@ -200,6 +201,86 @@ describe('createDispatcher', () => {
     await dispatcher.dispatch(flakyEvent)
 
     expect(errors).toHaveLength(1)
+  })
+})
+
+describe('where a Slack or Discord message may go', () => {
+  const discordChannel: Channel = {
+    ...slackChannel,
+    id: 'discord-1',
+    kind: 'discord',
+    webhookUrl: 'https://discord.test/api/webhooks/1/secret-part',
+  }
+  const answering = (response: () => Response) => vi.fn<typeof fetch>(async () => response())
+  const resolvingTo =
+    (address: string): Lookup =>
+    async () => [{ address, family: 4 }]
+  const dispatchTo = async (
+    channel: Channel,
+    fetchImpl: typeof fetch,
+    lookup: Lookup = resolvingTo('93.184.216.34'),
+  ): Promise<string[]> => {
+    const errors: string[] = []
+    const dispatcher = createDispatcher({
+      channels: [channel],
+      fetchImpl,
+      lookup,
+      onError: (error) => errors.push(String(error)),
+    })
+    await dispatcher.dispatch(flakyEvent)
+    return errors
+  }
+
+  it.each([slackChannel, discordChannel])(
+    'posts the $kind message when the host resolves to a public address',
+    async (channel) => {
+      const fetchImpl = answering(() => new Response(null, { status: 204 }))
+
+      expect(await dispatchTo(channel, fetchImpl)).toEqual([])
+
+      const [url, init] = fetchImpl.mock.calls[0]!
+      expect(url).toBe(channel.webhookUrl)
+      expect(init?.redirect).toBe('manual')
+      expect(new Headers(init?.headers).get('content-type')).toBe('application/json')
+      expect(String(init?.body)).toContain('New flaky test detected')
+    },
+  )
+
+  it.each([slackChannel, discordChannel])(
+    'does not send to a $kind address whose host resolves to a private one',
+    async (channel) => {
+      const fetchImpl = answering(() => new Response(null, { status: 200 }))
+
+      const errors = await dispatchTo(channel, fetchImpl, resolvingTo('169.254.169.254'))
+
+      expect(fetchImpl).not.toHaveBeenCalled()
+      expect(errors).toHaveLength(1)
+      expect(errors[0]).toContain('private address')
+      expect(errors[0]).not.toContain(channel.webhookUrl)
+    },
+  )
+
+  it.each([slackChannel, discordChannel])(
+    'does not follow a redirect from a $kind address',
+    async (channel) => {
+      const fetchImpl = answering(
+        () => new Response(null, { status: 302, headers: { location: 'http://169.254.169.254/' } }),
+      )
+
+      const errors = await dispatchTo(channel, fetchImpl)
+
+      expect(fetchImpl).toHaveBeenCalledTimes(1)
+      expect(errors[0]).toContain('returned 302')
+    },
+  )
+
+  it('leaves what the receiver answered out of the log', async () => {
+    const fetchImpl = answering(() => new Response('internal page', { status: 500 }))
+
+    const errors = await dispatchTo(slackChannel, fetchImpl)
+
+    expect(errors[0]).toContain('returned 500')
+    expect(errors[0]).not.toContain('internal page')
   })
 })
 
