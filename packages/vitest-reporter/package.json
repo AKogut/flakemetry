@@ -1,6 +1,6 @@
 {
   "name": "@flakemetry/vitest-reporter",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Vitest reporter emitting OpenTelemetry test spans to Flakemetry",
   "license": "MIT",
   "engines": {

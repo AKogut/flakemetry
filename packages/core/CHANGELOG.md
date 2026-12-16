@@ -1,5 +1,12 @@
 # @flakemetry/core
 
+## 1.1.0
+
+### Minor Changes
+
+- 5f3d3f8: `computeErrorSignature` no longer gives one hash to assertions that compare different status codes, such as `expected 403 to be 200` and `expected 500 to be 200`, and it leaves frames from `node_modules` out when the stack has others. The hash of such an error changes, so its next failure is a new signature and is analysed once more. If library frames were most of the old stack, it can also start a cluster of its own, where a known issue has to be marked again. Every other hash, and every `template`, stays the same.
+- 6840e11: `scrubSecrets` takes credentials out of a text and leaves the rest. `scrubText` and `scrubError` take out personal data too: emails, IP addresses and user names in home paths.
+
 ## 1.0.0
 
 ### Major Changes
