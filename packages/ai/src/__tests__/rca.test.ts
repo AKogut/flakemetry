@@ -31,6 +31,41 @@ describe('buildRcaPrompt', () => {
     expect(prompt).not.toContain('andrii@example.com')
     expect(prompt).toContain('e2e/login.spec.ts')
   })
+
+  it('scrubs the title, the suite and the file path of the test as well', () => {
+    const prompt = buildRcaPrompt({
+      ...input,
+      testTitle: 'logs in as jane@example.com with password=hunter2',
+      suite: 'accounts of john@example.com',
+      filePath: '/Users/jane/shop/e2e/login.spec.ts',
+    })
+
+    expect(prompt).toContain(
+      'Test: accounts of [REDACTED_EMAIL] › logs in as [REDACTED_EMAIL] with password=[REDACTED]',
+    )
+    expect(prompt).toContain('File: /Users/[REDACTED]/shop/e2e/login.spec.ts')
+    expect(prompt).not.toMatch(/jane|john|hunter2/)
+  })
+
+  it.each(['v1', 'v2', 'v3', 'v4'])(
+    'scrubs the earlier analyses that prompt %s shows',
+    (promptVersion) => {
+      const prompt = buildRcaPrompt({
+        ...input,
+        promptVersion,
+        similarPast: [
+          {
+            summary: 'the account jane@example.com is locked',
+            resolution: 'ask ops@example.com to unlock it',
+          },
+        ],
+      })
+
+      expect(prompt).toContain('the account [REDACTED_EMAIL] is locked')
+      expect(prompt).toContain('ask [REDACTED_EMAIL] to unlock it')
+      expect(prompt).not.toContain('@example.com')
+    },
+  )
 })
 
 describe('parseRcaAnalysis', () => {

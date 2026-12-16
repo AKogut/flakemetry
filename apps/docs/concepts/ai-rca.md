@@ -27,6 +27,20 @@ cost is bounded and predictable. The provider is pluggable — hosted **Claude**
 **Ollama** model, or any server that speaks the **OpenAI** chat completions API, such as vLLM or
 LM Studio — so you can keep failure data entirely on your own infrastructure.
 
+## What the model is sent
+
+For one failure the model reads:
+
+- the title, the suite and the file path of the test;
+- the type, message and stack of the error;
+- how many of the test's recent runs passed, passed on a retry and failed;
+- up to four earlier analyses, of other failures of the same test or in the same cluster.
+
+Credentials, email addresses, IP addresses and user names in home paths are taken out of this text
+first. They are found by their shape, so a secret that looks like an ordinary word stays.
+Screenshots, traces and files of your repository are not sent. Some runners quote a few lines of the
+test in the error itself, and those lines are part of it.
+
 ## What you get
 
 For each new signature the RCA panel offers a concise, structured explanation: the likely

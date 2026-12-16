@@ -32,7 +32,7 @@ Security model for a self-hosted Flakemetry instance. Scope: the ingestion API, 
 ## Attacker-controllable input, and how it is contained
 
 - **Error messages / stacks** — credentials (tokens, keys, passwords, URL logins) are removed before a message or stack is stored, in the queue and in the spans of a run still arriving as well. The match is by known shapes, so a secret that looks like ordinary text stays. Emails, IP addresses and user names in home paths are kept, because they often say why a test failed; they are removed before text reaches a model or an error signature. Rendered as data, never evaluated. RCA prompts treat them as untrusted content.
-- **File paths / titles** — flow into the PR-gate comment, which escapes backticks/pipes/newlines; the base-branch ref is charset-validated at the route.
+- **File paths / titles** — flow into the PR-gate comment, which escapes backticks/pipes/newlines; the base-branch ref is charset-validated at the route. They are stored as they are, and scrubbed by the same rules as an error before they reach a model.
 - **CODEOWNERS** — compiled with a wildcard-collapsing, length/-count-capped matcher (no catastrophic backtracking).
 - **OTLP trace and span ids** — chosen by the sender. Spans of a run sent in several exports are held under the token's project as well as the trace id, so a sender that reuses another project's trace id starts a trace of its own rather than adding to that project's run, and a repeated span id only ever deduplicates within its own project.
 - **Notification targets** — webhook URLs must be https and are blocked from loopback/private/link-local/metadata ranges; email targets are format-validated; outbound webhook calls carry a timeout.
