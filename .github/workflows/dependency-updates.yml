@@ -1,0 +1,42 @@
+name: dependency-updates
+
+on:
+  schedule:
+    - cron: '40 7 * * *'
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Only say what would be merged
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: dependency-updates
+  cancel-in-progress: false
+
+jobs:
+  merge:
+    name: merge routine dependency updates
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: read
+      checks: read
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Merge what is routine, leave the rest, and say why
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry-run && 'yes' || '' }}
+        run: node scripts/merge-dependency-updates.mjs ${DRY_RUN:+--dry-run} >> "$GITHUB_STEP_SUMMARY"
