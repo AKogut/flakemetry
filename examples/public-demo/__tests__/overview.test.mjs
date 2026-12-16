@@ -210,13 +210,15 @@ describe('renderOverview', () => {
       project: PROJECTS[2],
       test: { id: 'login', title: 'logs <in>', fingerprint: 'sha256:0123456789abcdefff' },
       tests: 3,
-      likelyCause: 'A dialog <b>covered</b> the form',
+      likelyCause: `A dialog <b>covered</b> the form. ${'It stayed there for long. '.repeat(8)}The end.`,
       confidence: 0.62,
       model: 'stand-in-1',
     }
     const html = await renderOverview(fakePrisma(), PROJECTS, [entry])
     expect(html).toContain('<a href="mobile/tests/0123456789abcdef.html">logs &lt;in&gt;</a>')
-    expect(html).toContain('A dialog &lt;b&gt;covered&lt;/b&gt; the form')
+    expect(html).toContain('A dialog &lt;b&gt;covered&lt;/b&gt; the form.')
+    expect(html).not.toContain('The end.')
+    expect(text(html)).toContain('Open the test for the rest of it')
     expect(html).toContain('<code>stand-in-1</code>')
     expect(text(html)).toContain('1 different failure on these pages carries')
     expect(text(html)).toContain('and 2 more')
