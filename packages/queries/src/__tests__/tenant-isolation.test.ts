@@ -16,7 +16,7 @@ import { buildEvalSetFromFeedback } from '../feedback'
 import { flakyBoard } from '../flaky'
 import { getPrGate } from '../gate'
 import { getTeamHealthLeaderboard, getTestHealthMetrics } from '../health'
-import { inTestHistory } from '../history'
+import { inTestHistory, shownFailures } from '../history'
 import { findMergeCandidates, listIdentityChanges } from '../identity'
 import { getIngestionHealth } from '../ingestion'
 import { getParamBuckets } from '../params'
@@ -362,6 +362,7 @@ describe.skipIf(!hasDb)('tenant isolation', { timeout: 180_000 }, () => {
       ['getPrGate', () => getPrGate(prisma, a.projectId, COMMIT, { baseBranch: 'main' })],
       ['getTestCaseMatrix', () => getTestCaseMatrix(prisma, a.projectId)],
       ['hasTestCaseComparison', () => hasTestCaseComparison(prisma, a.projectId)],
+      ['shownFailures', () => shownFailures(prisma, a.projectId)],
     ]
 
     it.each(listReads)('%s', async (_name, call) => {
@@ -586,6 +587,7 @@ describe.skipIf(!hasDb)('tenant isolation', { timeout: 180_000 }, () => {
     expect(run).not.toBeNull()
     expect(run?.executions.map((execution) => execution.id)).toEqual([a.executionId])
     expect(listed).toEqual(new Set([a.executionId]))
+    expect(await shownFailures(prisma, a.projectId)).toMatchObject([{ executionId: a.executionId }])
     expect(trace).not.toBeNull()
   })
 })
