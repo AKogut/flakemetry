@@ -1,0 +1,107 @@
+name: image version
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Product release whose name the images get, such as v2026.12.15
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: image-version-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    name: name the images after the release
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Find the commit the release points at
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9]{4}\.[0-9]{2}\.[0-9]{2}(\.[0-9]+)?$ ]]; then
+            echo "::error::a product release is named vYYYY.MM.DD, not '$TAG'"
+            exit 1
+          fi
+          gh release view "$TAG" --json tagName > /dev/null
+          sha=$(gh api "repos/$GH_REPO/commits/tags/$TAG" --jq .sha)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to the registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # The images workflow builds the same push in parallel with the release.
+      - name: Wait until every image has its commit tag
+        env:
+          SHA: ${{ steps.release.outputs.sha }}
+          WAIT_SECONDS: 3600
+        run: |
+          for target in api worker web migrate; do
+            image="ghcr.io/akogut/flakemetry-$target"
+            until docker buildx imagetools inspect "$image:$SHA" > /dev/null 2> "$RUNNER_TEMP/inspect.log"; do
+              if [ "$SECONDS" -ge "$WAIT_SECONDS" ]; then
+                cat "$RUNNER_TEMP/inspect.log"
+                echo "::error::$image:$SHA did not appear in time. Re-run the images workflow for that commit, then dispatch this one."
+                exit 1
+              fi
+              sleep 30
+            done
+          done
+
+      - name: Add the release name to the four images
+        env:
+          SHA: ${{ steps.release.outputs.sha }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          digest_of() {
+            docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' | jq -er .digest
+          }
+          missing=()
+          for target in api worker web migrate; do
+            image="ghcr.io/akogut/flakemetry-$target"
+            built=$(digest_of "$image:$SHA")
+            if named=$(digest_of "$image:$TAG" 2> "$RUNNER_TEMP/inspect.log"); then
+              if [ "$named" != "$built" ]; then
+                echo "::error::$image:$TAG is already $named, not $built. A release tag never moves."
+                exit 1
+              fi
+            elif grep -q ': not found$' "$RUNNER_TEMP/inspect.log"; then
+              missing+=("$image")
+            else
+              cat "$RUNNER_TEMP/inspect.log"
+              exit 1
+            fi
+          done
+          for image in "${missing[@]}"; do
+            docker buildx imagetools create --tag "$image:$TAG" "$image:$SHA"
+          done
+          {
+            echo "### Images of $TAG"
+            echo
+            for target in api worker web migrate; do
+              image="ghcr.io/akogut/flakemetry-$target"
+              digest=$(digest_of "$image:$TAG")
+              echo "- \`$image:$TAG\` is \`$digest\`"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"

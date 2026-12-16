@@ -33,7 +33,7 @@ spec:
       containers:
         - name: worker
           image: {{ include "flakemetry.image" (dict "root" $ "name" .Values.worker.image.name "tag" .Values.worker.image.tag) }}
-          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          imagePullPolicy: {{ include "flakemetry.imagePullPolicy" (dict "root" $ "tag" .Values.worker.image.tag) }}
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
           env:

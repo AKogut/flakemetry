@@ -56,6 +56,12 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- printf "%s/%s/%s:%s" $root.Values.image.registry $root.Values.image.repository .name $tag -}}
 {{- end -}}
 
+{{/* component image pull policy: (dict "root" $ "tag" "") */}}
+{{- define "flakemetry.imagePullPolicy" -}}
+{{- $tag := .tag | default .root.Values.image.tag | toString -}}
+{{- .root.Values.image.pullPolicy | default (ternary "Always" "IfNotPresent" (eq $tag "latest")) -}}
+{{- end -}}
+
 {{/* Shared env referencing the secret; used by api, worker, web. */}}
 {{- define "flakemetry.commonEnv" -}}
 - name: DATABASE_URL
