@@ -4,7 +4,7 @@ import { OTLP_GRPC } from '@flakemetry/contracts'
 import type { PrismaClient } from '@flakemetry/db'
 import { Metadata, status } from '@grpc/grpc-js'
 import Fastify from 'fastify'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { type AppOptions, buildApp } from '../app'
 import {
@@ -258,6 +258,8 @@ afterEach(async () => {
 
 const zeros = (bytes: number) => Buffer.alloc(bytes)
 
+const SLOW_RUNNER_MS = 60_000
+
 const UNKNOWN_FIELD_15 = 0x7a
 
 const paddedRequest = (total: number): Buffer => {
@@ -271,6 +273,12 @@ const paddedRequest = (total: number): Buffer => {
 }
 
 describe('the gRPC listener before it reads a token', () => {
+  let gzipBomb: Buffer<ArrayBuffer>
+
+  beforeAll(() => {
+    gzipBomb = gzipSync(zeros(256 * 1024 * 1024))
+  }, SLOW_RUNNER_MS)
+
   it('answers an export without a token with UNAUTHENTICATED', async () => {
     const { port } = await serve()
     const answer = await exportOverGrpc(port, asProtobuf(runSpans()))
@@ -335,21 +343,28 @@ describe('the gRPC listener before it reads a token', () => {
     await app.close()
   })
 
-  it('refuses a gzip bomb with RESOURCE_EXHAUSTED once it inflates past the limit, and keeps serving', async () => {
-    const { port, http } = await serve()
-    const bomb = gzipSync(zeros(256 * 1024 * 1024))
-    expect(bomb.length).toBeLessThan(512 * 1024)
+  it(
+    'refuses a gzip bomb with RESOURCE_EXHAUSTED once it inflates past the limit, and keeps serving',
+    async () => {
+      const { port, http } = await serve()
+      expect(gzipBomb.length).toBeLessThan(512 * 1024)
 
-    const before = process.memoryUsage().rss
-    const answer = await rawExport(port, { message: bomb, compressed: true, encoding: 'gzip' })
-    const grown = process.memoryUsage().rss - before
+      const before = process.memoryUsage().rss
+      const answer = await rawExport(port, {
+        message: gzipBomb,
+        compressed: true,
+        encoding: 'gzip',
+      })
+      const grown = process.memoryUsage().rss - before
 
-    expect(answer.code).toBe(status.RESOURCE_EXHAUSTED)
-    expect(answer.details).toMatch(/decompresses to a size larger than 8388608/)
-    expect(grown).toBeLessThan(128 * 1024 * 1024)
-    expect((await exportOverGrpc(port, asProtobuf(runSpans()))).code).toBe(status.UNAUTHENTICATED)
-    expect((await fetch(`${http}/health`)).status).toBe(200)
-  })
+      expect(answer.code).toBe(status.RESOURCE_EXHAUSTED)
+      expect(answer.details).toMatch(/decompresses to a size larger than 8388608/)
+      expect(grown).toBeLessThan(128 * 1024 * 1024)
+      expect((await exportOverGrpc(port, asProtobuf(runSpans()))).code).toBe(status.UNAUTHENTICATED)
+      expect((await fetch(`${http}/health`)).status).toBe(200)
+    },
+    SLOW_RUNNER_MS,
+  )
 
   it('bounds a deflate message the same way', async () => {
     const { port } = await serve()

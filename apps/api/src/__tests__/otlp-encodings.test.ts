@@ -9,7 +9,7 @@ import { OTLPTraceExporter as ProtobufExporter } from '@opentelemetry/exporter-t
 import { CompressionAlgorithm } from '@opentelemetry/otlp-exporter-base'
 import type { ReadableSpan, SpanExporter } from '@opentelemetry/sdk-trace'
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify'
-import { afterAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { type AppOptions, buildApp } from '../app'
 import { asJson, asProtobuf, decodeStatus, decodeTraceResponse, runSpans } from './otlp-fixtures'
@@ -43,6 +43,8 @@ const statusOf = (response: LightMyRequestResponse) => {
 }
 
 const zeros = (bytes: number) => gzipSync(Buffer.alloc(bytes))
+
+const SLOW_RUNNER_MS = 60_000
 
 describe('what /v1/traces takes before it reads a token', () => {
   const app = inert()
@@ -158,6 +160,12 @@ describe('what /v1/traces takes before it reads a token', () => {
 })
 
 describe('the size of a /v1/traces body, in either encoding', () => {
+  let socketBomb: Buffer<ArrayBuffer>
+
+  beforeAll(() => {
+    socketBomb = zeros(256 * 1024 * 1024)
+  }, SLOW_RUNNER_MS)
+
   it('refuses a gzip bomb with 413 once it inflates past the body limit', async () => {
     const app = inert()
     const bomb = zeros(64 * 1024 * 1024)
@@ -197,29 +205,32 @@ describe('the size of a /v1/traces body, in either encoding', () => {
     await app.close()
   })
 
-  it('answers a gzip bomb over a socket with 413 and keeps serving', async () => {
-    const app = inert()
-    await app.listen({ host: '127.0.0.1', port: 0 })
-    const { port } = app.server.address() as AddressInfo
-    const base = `http://127.0.0.1:${port}`
-    const bomb = zeros(256 * 1024 * 1024)
+  it(
+    'answers a gzip bomb over a socket with 413 and keeps serving',
+    async () => {
+      const app = inert()
+      await app.listen({ host: '127.0.0.1', port: 0 })
+      const { port } = app.server.address() as AddressInfo
+      const base = `http://127.0.0.1:${port}`
 
-    try {
-      for (const type of [JSON_TYPE, PROTOBUF]) {
-        const response = await fetch(`${base}/v1/traces`, {
-          method: 'POST',
-          headers: { 'content-type': type, 'content-encoding': 'gzip' },
-          body: bomb,
-        })
-        expect([type, response.status]).toEqual([type, 413])
-        expect(response.headers.get('content-type')).toContain(type)
-        await response.arrayBuffer()
+      try {
+        for (const type of [JSON_TYPE, PROTOBUF]) {
+          const response = await fetch(`${base}/v1/traces`, {
+            method: 'POST',
+            headers: { 'content-type': type, 'content-encoding': 'gzip' },
+            body: socketBomb,
+          })
+          expect([type, response.status]).toEqual([type, 413])
+          expect(response.headers.get('content-type')).toContain(type)
+          await response.arrayBuffer()
+        }
+        expect((await fetch(`${base}/health`)).status).toBe(200)
+      } finally {
+        await app.close()
       }
-      expect((await fetch(`${base}/health`)).status).toBe(200)
-    } finally {
-      await app.close()
-    }
-  })
+    },
+    SLOW_RUNNER_MS,
+  )
 })
 
 const seedProject = async (scopes: string[] = ['ingest']) => {
