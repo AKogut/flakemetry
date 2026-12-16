@@ -184,8 +184,8 @@ const analysesSection = (analysed) => {
     ${number(analysed.length)} different ${plural(analysed.length, 'failure')} on these pages
     ${plural(analysed.length, 'carries', 'carry')} a root-cause analysis by
     ${models.map((model) => `<code>${escapeHtml(model)}</code>`).join(' and ')}. It saw the name of
-    the test, the error with secrets and addresses removed, and earlier analyses of similar
-    failures, but not the code. So read an analysis as a first guess that can be wrong, and its
+    the test, the error with secrets and addresses removed, how the test did in the runs before,
+    and analyses of similar failures, but not the code. So read an analysis as a first guess that can be wrong, and its
     confidence as the model's own.
   </p>
   <div class="card"><table><thead><tr><th>Test</th><th>Likely cause</th><th class="numeric">Confidence</th></tr></thead><tbody>${rows}</tbody></table></div>`

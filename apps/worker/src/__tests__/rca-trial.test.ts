@@ -111,7 +111,7 @@ describe('rcaInputFor', () => {
   it('hands the analysis the test and its error as recorded, with the earlier analyses', () => {
     const input = rcaInputFor(
       failure('creates a room', 'expected 201 to be 200', 'at rooms.ts:4'),
-      [{ summary: 'status changed', resolution: 'expect 201' }],
+      { similarPast: [{ summary: 'status changed', resolution: 'expect 201' }] },
     )
 
     expect(input).toEqual({

@@ -247,7 +247,10 @@ export const runTrial = async (
     let analysis: RcaAnalysis | null = null
     let problem: string | null = null
     try {
-      const outcome = await analyzeFailure(recorder.provider, rcaInputFor(candidate.failure, []))
+      const outcome = await analyzeFailure(
+        recorder.provider,
+        rcaInputFor(candidate.failure, { similarPast: [] }),
+      )
       analysis = outcome?.analysis ?? null
       if (!outcome) problem = explainUnparsed(recorder.last()?.text ?? '')
     } catch (error) {

@@ -47,7 +47,7 @@ it is, because a failure in it may be real.
 ## Root-cause analysis
 
 The worker's own code writes these analyses, so the prompt, the scrubbing of secrets and addresses,
-and the use of earlier analyses are the ones an instance has. Three things differ, because the
+and the evidence it carries are the ones an instance has. Three things differ, because the
 database is new every night and the key is paid for:
 
 - An analysis is saved in `analyses.json` on the `demo-history` branch, under its project and the hash of the failure's signature, and put back the next night. A failure is paid for once.

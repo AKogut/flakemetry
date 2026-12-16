@@ -336,6 +336,92 @@ describe.skipIf(!hasDb)('processFailures', () => {
     expect(similar[0]?.resolution).toBe('add retry')
   })
 
+  it('tells the model which run an analysed failure is from, and how the test did before', async () => {
+    const ctx = await seed()
+    const provider = fakeProvider()
+    const aiCtx = {
+      orgId: ctx.orgId,
+      projectId: ctx.projectId,
+      now: NOW,
+      provider,
+      aiEnabled: true,
+      dailyTokenBudget: 200_000,
+    }
+    const { runId, testIdentityId } = await prisma.testExecution.findUniqueOrThrow({
+      where: { id: ctx.executionId },
+    })
+    const executionIn = async (
+      run: string,
+      hours: number,
+      status: 'pass' | 'flaky' | 'fail' | 'skip',
+      attempt = 1,
+    ) =>
+      prisma.testExecution.create({
+        data: {
+          orgId: ctx.orgId,
+          projectId: ctx.projectId,
+          runId: run,
+          testIdentityId,
+          attempt,
+          status,
+          durationMs: 10,
+          startedAt: new Date(NOW.getTime() + hours * 3_600_000),
+        },
+      })
+    const runAt = async (hours: number) =>
+      (
+        await prisma.run.create({
+          data: {
+            orgId: ctx.orgId,
+            projectId: ctx.projectId,
+            idempotencyKey: `run-at-${hours}-${Date.now()}`,
+            commitSha: 'abc1234',
+            branch: 'main',
+            ciProvider: 'github_actions',
+            trigger: 'push',
+            status: 'passed',
+            startedAt: new Date(NOW.getTime() + hours * 3_600_000),
+          },
+        })
+      ).id
+    await executionIn(await runAt(-72), -72, 'fail')
+    await executionIn(await runAt(-48), -48, 'pass')
+    await executionIn(await runAt(-30), -30, 'skip')
+    const retried = await runAt(-24)
+    await executionIn(retried, -24, 'fail')
+    await executionIn(retried, -23.9, 'flaky', 2)
+    await executionIn(await runAt(24), 24, 'pass')
+    const asked = () =>
+      (provider.complete as ReturnType<typeof vi.fn>).mock.calls.map(
+        ([request]) => (request as { prompt: string }).prompt,
+      )
+
+    await processFailures(prisma, aiCtx, [failure(ctx.executionId)])
+    expect(asked()[0]).toContain(
+      'Runs before this one (the last 3): passed 1, passed on a retry 1, failed 1. ' +
+        'The latest of them passed on a retry.',
+    )
+    expect(asked()[0]).not.toMatch(/same run|other runs/)
+
+    const neighbour = await executionIn(runId, 0, 'fail', 2)
+    await processFailures(prisma, aiCtx, [failure(neighbour.id, 'Element not found in the DOM')])
+    expect(asked()[1]).toContain('Other failures in the same run (1):')
+    expect(asked()[1]).not.toContain('other runs of this project')
+
+    const later = await executionIn(await runAt(72), 72, 'fail')
+    await processFailures(prisma, aiCtx, [failure(later.id, 'expected 201 to be 500')])
+    expect(asked()[2]).toContain('Failures in other runs of this project (2):')
+    expect(asked()[2]).toContain('Failed 3 days before this one.')
+    expect(asked()[2]).not.toContain('same run')
+
+    const stored = await prisma.rcaReport.findUniqueOrThrow({ where: { executionId: later.id } })
+    expect(Object.keys((stored.similarPast as object[])[0]!).sort()).toEqual([
+      'resolution',
+      'signatureId',
+      'summary',
+    ])
+  })
+
   it('clusters near-duplicate signatures together and keeps unrelated ones apart', async () => {
     const ctx = await seed()
     const run = await prisma.run.findFirstOrThrow({ where: { projectId: ctx.projectId } })
@@ -600,7 +686,7 @@ describe.skipIf(!hasDb)('grounding analysis in history', () => {
     // report before this, but it never reached the prompt — the "augmented" half of
     // retrieval-augmented was missing.
     const secondPrompt = spy.mock.calls[1]?.[0]?.prompt ?? ''
-    expect(secondPrompt).toContain('Earlier failures in this project')
+    expect(secondPrompt).toContain('Other failures in the same run')
     expect(secondPrompt).toContain('add retry')
   })
 

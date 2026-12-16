@@ -5,13 +5,7 @@ import { analyzeFailure, type LlmProvider, type RcaAnalysis, resolveProvider } f
 import { createPrismaClient, type PrismaClient } from '@flakemetry/db'
 import { shownFailures } from '@flakemetry/queries'
 
-import {
-  type AnalysisSubject,
-  priorAnalysesOf,
-  rcaInputFor,
-  saveAnalysis,
-  signFailure,
-} from './rca'
+import { type AnalysisSubject, evidenceFor, rcaInputFor, saveAnalysis, signFailure } from './rca'
 import { type HistoryBatch, inline, pickSignatures, readHistory } from './rca-trial'
 
 export const ANALYSES_FILE = 'analyses.json'
@@ -283,10 +277,11 @@ export const analyseDemo = async (
 
   let failedInARow = 0
   for (const { project, hash, fingerprint, tests, subject } of pickSignatures(pending, limit)) {
-    const similarPast = await priorAnalysesOf(prisma, project.id, subject)
+    const evidence = await evidenceFor(prisma, project.id, subject)
+    const { similarPast } = evidence
     let outcome
     try {
-      outcome = await analyzeFailure(provider, rcaInputFor(subject.representative, similarPast))
+      outcome = await analyzeFailure(provider, rcaInputFor(subject.representative, evidence))
     } catch (error) {
       result.problems.push(error instanceof Error ? error.message : String(error))
       failedInARow += 1
