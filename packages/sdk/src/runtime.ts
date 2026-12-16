@@ -1,8 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdirSync, writeFileSync } from 'node:fs'
-import { dirname } from 'node:path'
 
-import type { CiProvider, IngestRunBatch, RunTrigger, TestStatus } from '@flakemetry/contracts'
+import {
+  type CiProvider,
+  type IngestRunBatch,
+  MAX_ARTIFACT_BYTES,
+  type RunTrigger,
+  type TestStatus,
+} from '@flakemetry/contracts'
 
 import { uploadArtifacts } from './artifacts'
 import { IngestClient } from './client'
@@ -10,6 +14,7 @@ import { findCodeowners, uploadCodeowners } from './codeowners'
 import { exportRunOverOtlp } from './exporter'
 import { findNotificationRouting, uploadNotificationRouting } from './notifications'
 import type { RunContext, TestRunRecorder } from './recorder'
+import { writeResultsFile } from './results-file'
 import { shouldDeliverRun } from './sampling'
 
 export interface ShardInfo {
@@ -212,27 +217,15 @@ const resolveSampleRate = (
   return Number.isFinite(parsed) ? parsed : 1
 }
 
-const writeOutput = (
-  batch: IngestRunBatch,
-  options: FlakemetryDeliveryOptions,
-  env: Record<string, string | undefined>,
-): void => {
-  const outputFile = options.outputFile ?? env.FLAKEMETRY_OUTPUT_FILE
-  if (!outputFile) return
-  mkdirSync(dirname(outputFile), { recursive: true })
-  writeFileSync(outputFile, JSON.stringify(batch, null, 2))
-}
-
-const syncReporterConfig = async (
+const deliverArtifacts = async (
   recorder: TestRunRecorder,
   idempotencyKey: string,
   endpoint: string,
   token: string,
   rootDir: string,
-  env: Record<string, string | undefined>,
 ): Promise<void> => {
   try {
-    const { uploaded } = await uploadArtifacts({
+    const { uploaded, skipped } = await uploadArtifacts({
       endpoint,
       token,
       idempotencyKey,
@@ -240,12 +233,24 @@ const syncReporterConfig = async (
       executions: recorder.recorded,
     })
     if (uploaded > 0) process.stderr.write(`flakemetry: uploaded ${uploaded} artifact(s)\n`)
+    if (skipped > 0) {
+      process.stderr.write(
+        `flakemetry: ${skipped} artifact(s) not sent, missing or over ${MAX_ARTIFACT_BYTES / 1024 / 1024} MB\n`,
+      )
+    }
   } catch (error) {
     process.stderr.write(
       `flakemetry: artifact upload skipped (${error instanceof Error ? error.message : String(error)})\n`,
     )
   }
+}
 
+const syncReporterConfig = async (
+  endpoint: string,
+  token: string,
+  rootDir: string,
+  env: Record<string, string | undefined>,
+): Promise<void> => {
   try {
     const content = findCodeowners(rootDir, env)
     if (content) {
@@ -304,14 +309,21 @@ export const deliverRun = async (
   rootDir: string = process.cwd(),
 ): Promise<void> => {
   const idempotencyKey = scopeKeyToContent(baseIdempotencyKey, recorder, env)
-  const batch = recorder.toIngestBatch(idempotencyKey)
-  writeOutput(batch, options, env)
+  const outputFile = options.outputFile ?? env.FLAKEMETRY_OUTPUT_FILE
+  const writeBatch = (): IngestRunBatch => {
+    const batch = recorder.toIngestBatch(idempotencyKey)
+    if (outputFile) writeResultsFile(outputFile, batch, rootDir)
+    return batch
+  }
+  writeBatch()
 
   const endpoint = options.endpoint ?? env.FLAKEMETRY_ENDPOINT
   const token = options.token ?? env.FLAKEMETRY_TOKEN
   if (!endpoint || !token) return
 
-  await syncReporterConfig(recorder, idempotencyKey, endpoint, token, rootDir, env)
+  await deliverArtifacts(recorder, idempotencyKey, endpoint, token, rootDir)
+  const batch = writeBatch()
+  await syncReporterConfig(endpoint, token, rootDir, env)
 
   const bufferDir = options.bufferDir ?? env.FLAKEMETRY_BUFFER_DIR ?? null
   const client = new IngestClient({ endpoint, token, bufferDir })

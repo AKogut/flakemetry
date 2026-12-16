@@ -1,11 +1,22 @@
 import { existsSync, readFileSync } from 'node:fs'
 
-import { ingestRunBatchSchema } from '@flakemetry/contracts'
-import { IngestClient } from '@flakemetry/sdk'
+import {
+  type IngestRunBatch,
+  ingestRunBatchSchema,
+  MAX_ARTIFACT_BYTES,
+} from '@flakemetry/contracts'
+import {
+  IngestClient,
+  resultsRootDir,
+  uploadArtifacts,
+  type UploadArtifactsResult,
+} from '@flakemetry/sdk'
 
+import { createArtifactReader } from '../artifact-reader'
 import type { CommandModule } from '../registry'
+import { DEFAULT_RESULTS_FILE } from '../results-files'
 
-export const DEFAULT_RESULTS_FILE = 'flakemetry-results.json'
+export { DEFAULT_RESULTS_FILE }
 
 export type UploadStatus = 'uploaded' | 'skipped' | 'failed'
 
@@ -15,12 +26,31 @@ export interface UploadOutcome {
   receiptId?: string
   acceptedExecutions?: number
   deduplicated?: boolean
+  artifacts?: ArtifactOutcome
+}
+
+export interface ArtifactOutcome extends UploadArtifactsResult {
+  error?: string
+}
+
+export const describeArtifacts = (artifacts: ArtifactOutcome | undefined): string => {
+  const { uploaded = 0, skipped = 0, error } = artifacts ?? {}
+  return [
+    ...(uploaded > 0 ? [`flakemetry: uploaded ${uploaded} artifact(s)\n`] : []),
+    ...(skipped > 0
+      ? [
+          `flakemetry: ${skipped} artifact(s) not sent, missing, outside the workspace or over ${MAX_ARTIFACT_BYTES / 1024 / 1024} MB\n`,
+        ]
+      : []),
+    ...(error ? [`flakemetry: artifact upload skipped (${error})\n`] : []),
+  ].join('')
 }
 
 export const describeUpload = (outcome: UploadOutcome): string =>
-  outcome.deduplicated
+  describeArtifacts(outcome.artifacts) +
+  (outcome.deduplicated
     ? `flakemetry: already received, nothing new stored (receipt ${outcome.receiptId ?? 'n/a'})\n`
-    : `flakemetry: uploaded ${outcome.acceptedExecutions ?? 0} execution(s) (receipt ${outcome.receiptId ?? 'n/a'})\n`
+    : `flakemetry: uploaded ${outcome.acceptedExecutions ?? 0} execution(s) (receipt ${outcome.receiptId ?? 'n/a'})\n`)
 
 export interface UploadParams {
   file: string
@@ -29,13 +59,40 @@ export interface UploadParams {
   fetchImpl?: typeof fetch
   readFile?: (path: string) => string
   fileExists?: (path: string) => boolean
+  cwd?: string
+}
+
+const messageOf = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error)
+
+const sendArtifacts = async (
+  params: UploadParams & { endpoint: string; token: string },
+  batch: IngestRunBatch,
+  rootDir: string,
+): Promise<ArtifactOutcome> => {
+  try {
+    return await uploadArtifacts({
+      endpoint: params.endpoint,
+      token: params.token,
+      idempotencyKey: batch.idempotencyKey,
+      rootDir,
+      executions: batch.executions,
+      deps: {
+        fetchImpl: params.fetchImpl,
+        readFile: createArtifactReader(params.cwd ?? process.cwd()),
+      },
+    })
+  } catch (error) {
+    return { uploaded: 0, skipped: 0, error: messageOf(error) }
+  }
 }
 
 export const runUpload = async (params: UploadParams): Promise<UploadOutcome> => {
   const readFile = params.readFile ?? ((path: string) => readFileSync(path, 'utf8'))
   const fileExists = params.fileExists ?? existsSync
 
-  if (!params.endpoint || !params.token)
+  const { endpoint, token } = params
+  if (!endpoint || !token)
     return {
       status: 'skipped',
       reason: 'endpoint and token are required (set FLAKEMETRY_ENDPOINT and FLAKEMETRY_TOKEN)',
@@ -50,7 +107,7 @@ export const runUpload = async (params: UploadParams): Promise<UploadOutcome> =>
   } catch (error) {
     return {
       status: 'failed',
-      reason: `could not parse ${params.file}: ${error instanceof Error ? error.message : String(error)}`,
+      reason: `could not parse ${params.file}: ${messageOf(error)}`,
     }
   }
 
@@ -61,11 +118,13 @@ export const runUpload = async (params: UploadParams): Promise<UploadOutcome> =>
       reason: `invalid results file: ${parsed.error.issues[0]?.message ?? 'schema mismatch'}`,
     }
 
-  const client = new IngestClient({
-    endpoint: params.endpoint,
-    token: params.token,
-    fetchImpl: params.fetchImpl,
-  })
+  const artifacts = await sendArtifacts(
+    { ...params, endpoint, token },
+    parsed.data,
+    resultsRootDir(params.file, raw),
+  )
+
+  const client = new IngestClient({ endpoint, token, fetchImpl: params.fetchImpl })
   const result = await client.send(parsed.data)
   if (!result.ok)
     return {
@@ -78,6 +137,7 @@ export const runUpload = async (params: UploadParams): Promise<UploadOutcome> =>
     receiptId: result.ack?.receiptId,
     acceptedExecutions: result.ack?.acceptedExecutions,
     deduplicated: result.ack?.deduplicated,
+    artifacts,
   }
 }
 

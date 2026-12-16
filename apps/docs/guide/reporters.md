@@ -13,9 +13,8 @@ hiccups:
 
 You can also point a reporter at a file with `FLAKEMETRY_OUTPUT_FILE` and upload later —
 handy for splitting the test step from the upload step in CI (see the
-[GitHub Action](/guide/github-action)). The file holds the results. Screenshots, videos and traces
-are sent only by the reporter itself, so a test step without the endpoint and the token
-[leaves them behind](#what-a-reporter-sends).
+[GitHub Action](/guide/github-action)). The file holds the results and the paths of the
+screenshots, videos and traces, and the upload sends those too.
 
 ## Playwright
 
@@ -209,7 +208,8 @@ the span and attribute model.
 
 Beyond the run itself, the JavaScript reporters also sync project context best-effort: test
 artifacts (screenshots, video, traces), CODEOWNERS for [code ownership](/concepts/architecture),
-and notification routing from `flakemetry.yml`. They send these themselves, from the process that
-runs the tests, so that step needs `FLAKEMETRY_ENDPOINT` and `FLAKEMETRY_TOKEN`. Uploading a results
-file later, with the GitHub Action or `flakemetry upload`, sends the results without them. Doing
-both is safe: the server recognises the second copy of a run and stores it once.
+and notification routing from `flakemetry.yml`. Uploading a results file later, with the GitHub
+Action or `flakemetry upload`, sends the results and the artifacts. CODEOWNERS and the routing are
+sent only by the reporter itself, so for those the step that runs the tests needs
+`FLAKEMETRY_ENDPOINT` and `FLAKEMETRY_TOKEN`. Doing both is safe: the server recognises the second
+copy of a run and stores it once, and artifacts the reporter has sent are not sent again.

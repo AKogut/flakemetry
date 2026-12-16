@@ -1,5 +1,5 @@
 name: Flakemetry Upload
-description: Send recorded Playwright test results to the Flakemetry ingestion API.
+description: Send recorded test results, with their screenshots, videos and traces, to Flakemetry.
 branding:
   icon: activity
   color: yellow
@@ -11,7 +11,7 @@ inputs:
     description: Ingestion API endpoint, e.g. https://flakemetry.example.com or http://localhost:4000.
     required: true
   file:
-    description: Path to the results file the reporter wrote (FLAKEMETRY_OUTPUT_FILE).
+    description: Path to the results file the reporter wrote (FLAKEMETRY_OUTPUT_FILE). The artifacts it names are sent too.
     required: false
     default: flakemetry-results.json
   fail-on-error:

@@ -37,9 +37,19 @@ Let the test step write the results file, then upload it:
     strictness: new
 ```
 
-The upload sends the results in the file. Screenshots, videos and traces are not in it: to keep
-them, give the test step `FLAKEMETRY_ENDPOINT` and `FLAKEMETRY_TOKEN` as well, and the reporter
-[sends them itself](/guide/reporters#what-a-reporter-sends).
+The upload sends the results in the file and the screenshots, videos and traces it names, so keep it
+in the job that ran the tests, where those files are. A file over 50 MB, one that is gone and one
+outside the workspace are left out, and the log says how many.
+
+CODEOWNERS and notification routing are
+[sent only by the reporter](/guide/reporters#what-a-reporter-sends). To sync them, give the test step
+`FLAKEMETRY_ENDPOINT` and `FLAKEMETRY_TOKEN` as well.
+
+::: warning Results from a fork
+A results file names the files to send. If a job that holds secrets uploads a results file made by a
+pull request from a fork, the pull request chooses which files of that workspace are sent to your
+Flakemetry. Hidden files and `.git` are never sent, but keep other secrets out of that workspace.
+:::
 
 ## Inputs
 

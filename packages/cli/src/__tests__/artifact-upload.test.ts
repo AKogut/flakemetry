@@ -1,0 +1,249 @@
+import { spawn } from 'node:child_process'
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createServer, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+import {
+  ALLOWED_ARTIFACT_CONTENT_TYPES,
+  type ArtifactPresignRequest,
+  type ArtifactRef,
+  type IngestRunBatch,
+  MAX_ARTIFACT_BYTES,
+  MAX_ARTIFACTS_PER_PRESIGN,
+} from '@flakemetry/contracts'
+import { writeResultsFile } from '@flakemetry/sdk'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+
+import { describeUpload, runUpload } from '../commands/upload'
+
+const action = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  '../../../../.github/actions/flakemetry/upload.mjs',
+)
+
+let server: Server
+let endpoint: string
+let workspace: string
+let file: string
+let presigned: ArtifactPresignRequest[]
+let stored: Map<string, string>
+let ingested: IngestRunBatch[]
+let presignStatus: number
+
+const bodyOf = async (request: AsyncIterable<Buffer>): Promise<Buffer> => {
+  const chunks: Buffer[] = []
+  for await (const chunk of request) chunks.push(chunk)
+  return Buffer.concat(chunks)
+}
+
+beforeEach(async () => {
+  presigned = []
+  stored = new Map()
+  ingested = []
+  presignStatus = 200
+  server = createServer((request, response) => {
+    void bodyOf(request).then((body) => {
+      response.setHeader('content-type', 'application/json')
+      if (request.url === '/v1/artifacts/presign') {
+        const asked = JSON.parse(body.toString()) as ArtifactPresignRequest
+        presigned.push(asked)
+        response.statusCode = presignStatus
+        const items = asked.artifacts.map(({ executionIndex, name }) => ({
+          executionIndex,
+          name,
+          key: `${executionIndex}/${name}`,
+          uploadUrl: `${endpoint}/bucket/${executionIndex}/${name}`,
+        }))
+        response.end(JSON.stringify({ items }))
+        return
+      }
+      if (request.method === 'PUT') {
+        stored.set((request.url ?? '').replace('/bucket/', ''), body.toString())
+        response.end()
+        return
+      }
+      const batch = JSON.parse(body.toString()) as IngestRunBatch
+      ingested.push(batch)
+      response.statusCode = 202
+      response.end(
+        JSON.stringify({ receiptId: 'r-1', acceptedExecutions: batch.executions.length }),
+      )
+    })
+  })
+  await new Promise<void>((ready) => {
+    server.listen(0, '127.0.0.1', ready)
+  })
+  endpoint = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+
+  const outside = realpathSync(mkdtempSync(join(tmpdir(), 'flakemetry-upload-')))
+  writeFileSync(join(outside, 'outside.txt'), 'not an artifact')
+  workspace = join(outside, 'workspace')
+  file = join(workspace, 'flakemetry-results.json')
+  mkdirSync(join(workspace, '.git'), { recursive: true })
+})
+
+afterEach(async () => {
+  await new Promise((closed) => {
+    server.close(closed)
+  })
+})
+
+const put = (path: string, contents: string | Buffer): void => {
+  const target = join(workspace, path)
+  mkdirSync(dirname(target), { recursive: true })
+  writeFileSync(target, contents)
+}
+
+const ref = (path: string, overrides: Partial<ArtifactRef> = {}): ArtifactRef => ({
+  name: 'screenshot',
+  contentType: 'image/png',
+  path,
+  ...overrides,
+})
+
+const record = (artifacts: ArtifactRef[][]): void =>
+  writeResultsFile(
+    file,
+    {
+      contractVersion: '0.1.0',
+      idempotencyKey: 'run-000001',
+      resource: { ciProvider: 'local', commitSha: 'abc1234', branch: 'main', trigger: 'push' },
+      run: { status: 'failed', startedAt: '2026-12-16T10:00:00.000Z' },
+      executions: artifacts.map((refs, index) => ({
+        filePath: 'login.spec.ts',
+        suite: 'auth',
+        title: `test ${index}`,
+        status: 'fail' as const,
+        attempt: 1,
+        startedAt: '2026-12-16T10:00:01.000Z',
+        durationMs: 10,
+        artifacts: refs,
+      })),
+    } as unknown as IngestRunBatch,
+    join(workspace, 'e2e'),
+  )
+
+const withCli = async (): Promise<string> =>
+  describeUpload(await runUpload({ file, endpoint, token: 'fmk_x', cwd: workspace }))
+
+const withAction = (): Promise<string> =>
+  new Promise((done, failed) => {
+    const child = spawn(process.execPath, [action], {
+      cwd: workspace,
+      env: { FLAKEMETRY_ENDPOINT: endpoint, FLAKEMETRY_TOKEN: 'fmk_x' },
+    })
+    let output = ''
+    child.stdout.on('data', (chunk: Buffer) => {
+      output += chunk.toString()
+    })
+    child.on('error', failed)
+    child.on('close', () => done(output))
+  })
+
+const keysIngested = (): (string | null | undefined)[] =>
+  ingested.flatMap((batch) =>
+    batch.executions.flatMap((execution) => (execution.artifacts ?? []).map((item) => item.key)),
+  )
+
+describe.each([
+  { name: 'flakemetry upload', send: withCli },
+  { name: 'the GitHub Action', send: withAction },
+])('artifacts named in a results file, sent by $name', ({ send }) => {
+  it('finds them from the directory the reporter counted from', async () => {
+    put('test-results/shot.png', 'pixels')
+    record([[], [ref('../test-results/shot.png')]])
+
+    const output = await send()
+
+    expect(output).toContain('uploaded 1 artifact(s)')
+    expect(output).toContain('uploaded 2 execution(s)')
+    expect(Object.fromEntries(stored)).toEqual({ '1/screenshot': 'pixels' })
+    expect(keysIngested()).toEqual(['1/screenshot'])
+  })
+
+  it('takes every type the API takes, and no other', async () => {
+    const types = [...ALLOWED_ARTIFACT_CONTENT_TYPES, 'text/plain; charset=utf-8', 'text/markdown']
+    put('e2e/any', 'x')
+    record([types.map((contentType, index) => ref('any', { name: `a${index}`, contentType }))])
+
+    await send()
+
+    expect(presigned.flatMap((asked) => asked.artifacts.map((item) => item.contentType))).toEqual(
+      types.slice(0, -1),
+    )
+  })
+
+  it('asks for no more addresses at once than the API gives', async () => {
+    put('e2e/shot.png', 'pixels')
+    record(Array.from({ length: MAX_ARTIFACTS_PER_PRESIGN + 1 }, () => [ref('shot.png')]))
+
+    const output = await send()
+
+    expect(presigned.map((asked) => asked.artifacts.length)).toEqual([MAX_ARTIFACTS_PER_PRESIGN, 1])
+    expect(output).toContain(`uploaded ${MAX_ARTIFACTS_PER_PRESIGN + 1} artifact(s)`)
+  })
+
+  it('leaves out a file over the limit and one that is gone, and sends the rest', async () => {
+    put('e2e/shot.png', 'pixels')
+    put('e2e/huge.webm', Buffer.alloc(MAX_ARTIFACT_BYTES + 1))
+    record([
+      [
+        ref('huge.webm', { name: 'video', contentType: 'video/webm' }),
+        ref('gone.png', { name: 'gone' }),
+        ref('shot.png'),
+      ],
+    ])
+
+    const output = await send()
+
+    expect([...stored.keys()]).toEqual(['0/screenshot'])
+    expect(output).toContain('2 artifact(s) not sent')
+  })
+
+  it('sends nothing from outside the workspace, from .git or from a hidden file', async () => {
+    put('.git/config', 'not an artifact')
+    put('.hidden', 'not an artifact')
+    symlinkSync(join(workspace, '..', 'outside.txt'), join(workspace, 'link.txt'))
+    const text = { contentType: 'text/plain' }
+    record([
+      [
+        ref('../../outside.txt', { name: 'parent', ...text }),
+        ref(join(workspace, '..', 'outside.txt'), { name: 'absolute', ...text }),
+        ref('../link.txt', { name: 'link', ...text }),
+        ref('../.git/config', { name: 'git', ...text }),
+        ref('../.hidden', { name: 'hidden', ...text }),
+      ],
+    ])
+
+    const output = await send()
+
+    expect(presigned).toEqual([])
+    expect(output).toContain('5 artifact(s) not sent')
+    expect(ingested).toHaveLength(1)
+  })
+
+  it('does not send again what the reporter has sent', async () => {
+    put('e2e/shot.png', 'pixels')
+    record([[ref('shot.png', { key: 'sent/by/reporter' })]])
+
+    const output = await send()
+
+    expect(presigned).toEqual([])
+    expect(output).not.toContain('artifact')
+    expect(keysIngested()).toEqual(['sent/by/reporter'])
+  })
+
+  it('sends the results when artifact storage is off', async () => {
+    presignStatus = 501
+    put('e2e/shot.png', 'pixels')
+    record([[ref('shot.png')]])
+
+    const output = await send()
+
+    expect(output).toContain('artifact upload skipped (presign failed with status 501)')
+    expect(output).toContain('uploaded 1 execution(s)')
+  })
+})

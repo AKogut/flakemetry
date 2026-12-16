@@ -1,11 +1,13 @@
 import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { resolve } from 'node:path'
 
 import {
   type ArtifactPresignResponse,
   artifactPresignResponseSchema,
   type ArtifactRef,
   isAllowedArtifactContentType,
+  MAX_ARTIFACT_BYTES,
+  MAX_ARTIFACTS_PER_PRESIGN,
 } from '@flakemetry/contracts'
 
 import { trimTrailingSlashes } from './endpoint'
@@ -24,48 +26,38 @@ export interface UploadArtifactsParams {
   deps?: UploadArtifactsDeps
 }
 
+export interface UploadArtifactsResult {
+  uploaded: number
+  skipped: number
+}
+
 interface PendingArtifact {
   executionIndex: number
   ref: ArtifactRef
   body: Uint8Array
 }
 
-export const uploadArtifacts = async (
+const uploadChunk = async (
   params: UploadArtifactsParams,
-): Promise<{ uploaded: number }> => {
+  pending: readonly PendingArtifact[],
+): Promise<number> => {
   const fetchImpl = params.deps?.fetchImpl ?? fetch
-  const readFile = params.deps?.readFile ?? ((path: string) => new Uint8Array(readFileSync(path)))
-  const endpoint = trimTrailingSlashes(params.endpoint)
-
-  const pending: PendingArtifact[] = []
-  params.executions.forEach((execution, executionIndex) => {
-    for (const ref of execution.artifacts ?? []) {
-      if (ref.key || !isAllowedArtifactContentType(ref.contentType)) continue
-      let body: Uint8Array
-      try {
-        body = readFile(join(params.rootDir, ref.path))
-      } catch {
-        continue
-      }
-      pending.push({ executionIndex, ref, body })
-    }
-  })
-
-  if (pending.length === 0) return { uploaded: 0 }
-
-  const presignResponse = await fetchImpl(`${endpoint}/v1/artifacts/presign`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${params.token}` },
-    body: JSON.stringify({
-      idempotencyKey: params.idempotencyKey,
-      artifacts: pending.map((item) => ({
-        executionIndex: item.executionIndex,
-        name: item.ref.name,
-        contentType: item.ref.contentType,
-        sizeBytes: item.body.byteLength,
-      })),
-    }),
-  })
+  const presignResponse = await fetchImpl(
+    `${trimTrailingSlashes(params.endpoint)}/v1/artifacts/presign`,
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${params.token}` },
+      body: JSON.stringify({
+        idempotencyKey: params.idempotencyKey,
+        artifacts: pending.map((item) => ({
+          executionIndex: item.executionIndex,
+          name: item.ref.name,
+          contentType: item.ref.contentType,
+          sizeBytes: item.body.byteLength,
+        })),
+      }),
+    },
+  )
 
   if (!presignResponse.ok) {
     throw new Error(`presign failed with status ${presignResponse.status}`)
@@ -95,5 +87,39 @@ export const uploadArtifacts = async (
     uploaded += 1
   }
 
-  return { uploaded }
+  return uploaded
+}
+
+export const uploadArtifacts = async (
+  params: UploadArtifactsParams,
+): Promise<UploadArtifactsResult> => {
+  const readFile = params.deps?.readFile ?? ((path: string) => new Uint8Array(readFileSync(path)))
+
+  const readIfAllowed = (path: string): Uint8Array | null => {
+    try {
+      const body = readFile(resolve(params.rootDir, path))
+      return body.byteLength > MAX_ARTIFACT_BYTES ? null : body
+    } catch {
+      return null
+    }
+  }
+
+  let wanted = 0
+  let uploaded = 0
+  let pending: PendingArtifact[] = []
+  for (const [executionIndex, execution] of params.executions.entries()) {
+    for (const ref of execution.artifacts ?? []) {
+      if (ref.key || !isAllowedArtifactContentType(ref.contentType)) continue
+      wanted += 1
+      const body = readIfAllowed(ref.path)
+      if (!body) continue
+      pending.push({ executionIndex, ref, body })
+      if (pending.length < MAX_ARTIFACTS_PER_PRESIGN) continue
+      uploaded += await uploadChunk(params, pending)
+      pending = []
+    }
+  }
+  if (pending.length > 0) uploaded += await uploadChunk(params, pending)
+
+  return { uploaded, skipped: wanted - uploaded }
 }
