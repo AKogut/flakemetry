@@ -99,8 +99,8 @@ describe('signFailure', () => {
   })
 
   it('gives failures that differ only in volatile detail one signature', () => {
-    const first = signFailure({ errorMessage: 'expected 500 to be 200', errorStack: null })
-    const second = signFailure({ errorMessage: 'expected 503 to be 200', errorStack: null })
+    const first = signFailure({ errorMessage: 'Timeout 30000ms exceeded', errorStack: null })
+    const second = signFailure({ errorMessage: 'Timeout 45000ms exceeded', errorStack: null })
 
     expect(first.stack).toBeNull()
     expect(first.signature.normalizedHash).toBe(second.signature.normalizedHash)
