@@ -79,6 +79,53 @@ export interface DemoProject {
   slug: string
 }
 
+const failureOf = (prisma: PrismaClient, project: DemoProject, analysis: SavedAnalysis) =>
+  prisma.testExecution.findFirst({
+    where: {
+      projectId: project.id,
+      errorSignatureId: { not: null },
+      startedAt: new Date(analysis.failedAt),
+      identity: { fingerprint: analysis.test },
+    },
+    orderBy: { attempt: 'desc' },
+    select: { errorSignature: { select: { normalizedHash: true } } },
+  })
+
+export const rekeyAnalyses = async (
+  prisma: PrismaClient,
+  project: DemoProject,
+  saved: Record<string, SavedAnalysis>,
+): Promise<{ analyses: Record<string, SavedAnalysis>; moved: number }> => {
+  const known = await prisma.errorSignature.findMany({
+    where: { projectId: project.id, normalizedHash: { in: Object.keys(saved) } },
+    select: { normalizedHash: true },
+  })
+  const taken = new Set(known.map((signature) => signature.normalizedHash))
+  const movedTo = new Map<string, string>()
+  for (const [hash, analysis] of Object.entries(saved)) {
+    if (taken.has(hash)) continue
+    const current = (await failureOf(prisma, project, analysis))?.errorSignature?.normalizedHash
+    if (!current || taken.has(current)) continue
+    movedTo.set(hash, current)
+    taken.add(current)
+  }
+  if (movedTo.size === 0) return { analyses: saved, moved: 0 }
+
+  const analyses = Object.fromEntries(
+    Object.entries(saved).map(([hash, analysis]) => [
+      movedTo.get(hash) ?? hash,
+      {
+        ...analysis,
+        similarPast: analysis.similarPast.map((prior) => ({
+          ...prior,
+          signature: movedTo.get(prior.signature) ?? prior.signature,
+        })),
+      },
+    ]),
+  )
+  return { analyses, moved: movedTo.size }
+}
+
 export const restoreAnalyses = async (
   prisma: PrismaClient,
   project: DemoProject,
@@ -263,11 +310,12 @@ export const analyseDemo = async (
 
   const pending = new Map<string, PendingAnalysis[]>()
   for (const project of projects) {
-    const { restored, unmatched } = await restoreAnalyses(
-      prisma,
-      project,
-      analyses[project.slug] ?? {},
-    )
+    const current = await rekeyAnalyses(prisma, project, analyses[project.slug] ?? {})
+    if (current.moved > 0) {
+      analyses[project.slug] = current.analyses
+      writeAnalyses(history, analyses)
+    }
+    const { restored, unmatched } = await restoreAnalyses(prisma, project, current.analyses)
     result.restored += restored
     result.unmatched += unmatched
     pending.set(project.slug, await pendingAnalyses(prisma, project, batches))

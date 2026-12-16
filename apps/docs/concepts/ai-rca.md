@@ -11,6 +11,14 @@ Sending every failure to a model would be slow and expensive. Instead, failures 
 error signature**. Only a genuinely _new_ signature reaches the model; repeat failures
 reuse the cached analysis for their cluster. Root-cause without a per-failure bill.
 
+A signature is the error's message and the start of its stack, without what changes from run to
+run: ids, durations, counts, line numbers and quoted values. Two details stay in:
+
+- **Status codes that an assertion compares.** `expected 403 to be 200` and `expected 500 to be 200`
+  are two signatures. `expected 3 to be 5` and `expected 4 to be 5` are one.
+- **The test's own frames.** Frames from `node_modules` are left out when the stack has others, so a
+  library that wraps every assertion does not make different tests fail alike.
+
 ## Budget-gated and provider-agnostic
 
 AI RCA is off until a provider is configured. When on, the worker sends only new

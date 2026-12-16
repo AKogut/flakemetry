@@ -16,6 +16,7 @@ import {
   parseDemoRcaArgs,
   readAnalyses,
   renderNight,
+  writeAnalyses,
 } from '../demo-rca'
 import { processJob } from '../processor'
 
@@ -262,6 +263,29 @@ describe.skipIf(!hasDb)('analyseDemo', () => {
     const night = await analyseDemo(prisma, provider, history, 10, () => NOW)
     expect(night).toMatchObject({ unreadable: 1, written: [] })
     expect(readAnalyses(history)).toEqual({})
+  })
+
+  it('finds the failure of an analysis again when signatures are computed differently', async () => {
+    const batches = [batchOf(1, [TIMEOUT]), batchOf(2, [{ ...TIMEOUT, message: 'expected a bed' }])]
+    await replay([batches[0]!])
+    await analyseDemo(prisma, answering(), history, 10, () => NOW)
+    await nextNight(batches)
+    await analyseDemo(prisma, answering(), history, 10, () => NOW)
+    const before = readAnalyses(history)
+
+    const older = JSON.parse(
+      Object.keys(before[slug]!).reduce(
+        (text, hash, index) => text.replaceAll(hash, `older-${index}`),
+        JSON.stringify(before),
+      ),
+    ) as typeof before
+    writeAnalyses(history, older)
+    expect(readAnalyses(history)).not.toEqual(before)
+    await nextNight(batches)
+
+    const night = await analyseDemo(prisma, null, history, 10, () => NOW)
+    expect(night).toMatchObject({ restored: 2, unmatched: 0, pending: 0 })
+    expect(readAnalyses(history)).toEqual(before)
   })
 
   it('says when a saved analysis matches no failure any more', async () => {
