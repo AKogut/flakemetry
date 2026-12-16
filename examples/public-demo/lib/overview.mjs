@@ -7,6 +7,7 @@ import {
 import { findSharedFailures, isMassFailureRun } from '@flakemetry/core'
 
 import { MOBILE_RUNNERS } from '../projects.mjs'
+import { ANALYSES_SHOWN } from './analyses.mjs'
 import { escapeHtml, testCaseIdOf } from './site.mjs'
 
 const number = (value) => new Intl.NumberFormat('en').format(value)
@@ -164,6 +165,31 @@ const browserTestsParagraph = (project, tests) =>
     )
     .join('')}</tbody></table></div>`
     : ''
+
+const analysesSection = (analysed) => {
+  if (analysed.length === 0) return ''
+  const models = [...new Set(analysed.map((entry) => entry.model))].sort()
+  const rows = analysed
+    .slice(0, ANALYSES_SHOWN)
+    .map(
+      ({ project, test, tests, likelyCause, confidence }) => `<tr>
+        <td><a href="${testHref(project, test.fingerprint)}">${escapeHtml(test.title)}</a>${tests > 1 ? ` <span class="muted">and ${number(tests - 1)} more</span>` : ''}</td>
+        <td>${escapeHtml(likelyCause)}</td>
+        <td class="numeric muted">${Math.round(confidence * 100)}%</td>
+      </tr>`,
+    )
+    .join('')
+  return `<h2 id="why-it-failed">Why it failed, in words</h2>
+  <p>
+    ${number(analysed.length)} different ${plural(analysed.length, 'failure')} on these pages
+    ${plural(analysed.length, 'carries', 'carry')} a root-cause analysis by
+    ${models.map((model) => `<code>${escapeHtml(model)}</code>`).join(' and ')}. It saw the name of
+    the test, the error with secrets and addresses removed, and earlier analyses of similar
+    failures, but not the code. So read an analysis as a first guess that can be wrong, and its
+    confidence as the model's own.
+  </p>
+  <div class="card"><table><thead><tr><th>Test</th><th>Likely cause</th><th class="numeric">Confidence</th></tr></thead><tbody>${rows}</tbody></table></div>`
+}
 
 const partialOutageOf = async (prisma, project) => {
   const run = await prisma.run.findFirst({
@@ -349,7 +375,7 @@ const mobileMatrix = async (prisma, project) => {
     <div class="card"><table><thead><tr><th>Test case</th>${head}</tr></thead><tbody>${body}</tbody></table></div>`
 }
 
-export const renderOverview = async (prisma, projects) => {
+export const renderOverview = async (prisma, projects, analysed = []) => {
   const stats = new Map()
   for (const project of projects) stats.set(project.slug, await statsOf(prisma, project))
   const of = (slug) => projects.find((project) => project.slug === slug)
@@ -432,6 +458,8 @@ export const renderOverview = async (prisma, projects) => {
   <h2>The top of the board</h2>
   <div class="card">${topTests(mobile, stats.get('mobile'))}</div>
 
+  ${analysesSection(analysed)}
+
   <h2>Its own tests too</h2>
   <p>
     <a href="${self.slug}/flaky.html">${escapeHtml(self.name)}</a> runs its whole suite every day
@@ -446,7 +474,11 @@ export const renderOverview = async (prisma, projects) => {
     <li>Recent runs are the artifacts those suites uploaded. Older runs were reconstructed from their CI logs, where durations and error text can be missing.</li>
     <li>On a reconstructed green night, the pass of each test is inferred. The <code>live</code> runs of ${escapeHtml(restful.name)} and the Espresso runs of ${escapeHtml(mobile.name)} log how many tests passed and name only the failures, so the other tests are taken as passed. Failures, skips and the XCUITest and Appium attempts are named in the logs.</li>
     <li>Only the <code>main</code> branch is included.</li>
-    <li>AI root-cause analysis needs a model key, so it is not part of this snapshot.</li>
+    ${
+      analysed.length > 0
+        ? '<li>A new failure is analysed once, a few each night, so the latest ones may not have an analysis yet.</li>'
+        : '<li>AI root-cause analysis needs a model key, so it is not part of this snapshot.</li>'
+    }
   </ul>
   <p>
     <a href="https://akogut.github.io/flakemetry/guide/integrate.html">Run it on your own suite</a> ·

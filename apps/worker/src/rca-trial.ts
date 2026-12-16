@@ -156,13 +156,13 @@ export const collectSignatures = (
   )
 }
 
-export const pickSignatures = (
-  byProject: ReadonlyMap<string, readonly SignatureCandidate[]>,
+export const pickSignatures = <T>(
+  byProject: ReadonlyMap<string, readonly T[]>,
   limit: number,
-): SignatureCandidate[] => {
+): T[] => {
   const queues = [...byProject.keys()].sort().map((project) => byProject.get(project) ?? [])
   const deepest = Math.max(0, ...queues.map((queue) => queue.length))
-  const picked: SignatureCandidate[] = []
+  const picked: T[] = []
   for (let rank = 0; rank < deepest && picked.length < limit; rank += 1) {
     for (const queue of queues) {
       const candidate = queue[rank]
@@ -351,7 +351,7 @@ const fenced = (text: string): string => {
   return `${fence}text\n${text}\n${fence}`
 }
 
-const inline = (text: string): string =>
+export const inline = (text: string): string =>
   text.replace(/\s+/g, ' ').replace(/&/g, '&amp;').replace(/</g, '&lt;').trim()
 
 const secondsOf = (value: number): string => `${value.toFixed(1)} s`

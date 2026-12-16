@@ -1,7 +1,7 @@
 import type { ExecutionListItem, RunDetail } from '@flakemetry/contracts'
 import { SET_ASIDE_REASON, type SetAsideKind } from '@flakemetry/core'
 import { getPrismaClient } from '@flakemetry/db'
-import { getRun, inTestHistory } from '@flakemetry/queries'
+import { getRun, inTestHistory, TEST_HISTORY_LIMIT } from '@flakemetry/queries'
 import { notFound } from 'next/navigation'
 import type { ReactNode } from 'react'
 
@@ -23,7 +23,6 @@ import {
   type RunTest,
   TESTS_SHOWN_PER_GROUP,
 } from '@/lib/run-tests'
-import { TEST_HISTORY_LIMIT } from '@/lib/test-history'
 import { requireProjectViewer } from '@/lib/viewer'
 
 const prisma = getPrismaClient()
