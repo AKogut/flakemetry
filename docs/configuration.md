@@ -213,7 +213,7 @@ The worker pushes intelligence to Slack, Discord, email and [signed webhooks](ht
 | Variable | Effect |
 |---|---|
 | `FLAKEMETRY_SLACK_WEBHOOK` | Global Slack incoming-webhook URL to post to (applies to every project) |
-| `FLAKEMETRY_DISCORD_WEBHOOK` | Global Discord webhook URL to post to |
+| `FLAKEMETRY_DISCORD_WEBHOOK` | Global Discord webhook URL to post to. `flakemetry discord` reads the same name in CI, where it needs no worker |
 | `FLAKEMETRY_EMAIL_TO` | Global recipient address for email notifications (requires `FLAKEMETRY_SMTP_*` below) |
 | `FLAKEMETRY_NOTIFY_EVENTS` | Comma-separated event filter for the global channels (default: all) |
 | `FLAKEMETRY_DASHBOARD_URL` | Public dashboard base URL, used to deep-link notifications back to the test |
