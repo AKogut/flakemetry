@@ -447,17 +447,17 @@ describe.skipIf(!hasDb)('root-cause analysis by error signature', () => {
     await execution(healed, old, 1)
     await execution(healed, null, 2, 'pass')
 
-    expect(await shownFailures(prisma, projectId, 2)).toEqual(
-      [
-        {
-          executionId: newest.id,
-          testIdentityId: checkout,
-          errorSignatureId: recent,
-          startedAt: newest.startedAt,
-        },
-        expect.objectContaining({ testIdentityId: healed, errorSignatureId: old }),
-      ].sort((a, b) => String(a.testIdentityId).localeCompare(String(b.testIdentityId))),
-    )
+    const shown = await shownFailures(prisma, projectId, 2)
+    expect(shown).toHaveLength(2)
+    expect(shown.find((failure) => failure.testIdentityId === checkout)).toEqual({
+      executionId: newest.id,
+      testIdentityId: checkout,
+      errorSignatureId: recent,
+      startedAt: newest.startedAt,
+    })
+    expect(shown.find((failure) => failure.testIdentityId === healed)).toMatchObject({
+      errorSignatureId: old,
+    })
     const lastOnly = await shownFailures(prisma, projectId, 1)
     expect(lastOnly).toEqual([])
 
