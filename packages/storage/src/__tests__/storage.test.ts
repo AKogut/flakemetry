@@ -1,3 +1,6 @@
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+
 import { describe, expect, it } from 'vitest'
 
 import { createMemoryObjectStore } from '../memory'
@@ -80,6 +83,57 @@ describe('resolveObjectStore', () => {
     )
     expect(store).not.toBeNull()
     expect(seen).toMatchObject({ bucket: 'artifacts', forcePathStyle: true })
+  })
+
+  const minio = {
+    FLAKEMETRY_S3_BUCKET: 'artifacts',
+    FLAKEMETRY_S3_ENDPOINT: 'http://minio:9000',
+    FLAKEMETRY_S3_ACCESS_KEY_ID: 'key',
+    FLAKEMETRY_S3_SECRET_ACCESS_KEY: 'secret',
+  }
+
+  it('signs links for the public endpoint when there is one', async () => {
+    const store = resolveObjectStore({
+      ...minio,
+      FLAKEMETRY_S3_PUBLIC_ENDPOINT: 'https://artifacts.example.com',
+    })
+
+    expect(await store?.presignUpload('run/shot.png', 'image/png')).toMatch(
+      /^https:\/\/artifacts\.example\.com\/artifacts\/run\/shot\.png\?/,
+    )
+    expect(await store?.presignDownload('run/shot.png')).toMatch(
+      /^https:\/\/artifacts\.example\.com\/artifacts\/run\/shot\.png\?/,
+    )
+  })
+
+  it('signs links for the endpoint itself when no public one is set', async () => {
+    const store = resolveObjectStore({ ...minio, FLAKEMETRY_S3_PUBLIC_ENDPOINT: '' })
+
+    expect(await store?.presignUpload('run/shot.png', 'image/png')).toContain('http://minio:9000/')
+    expect(await store?.presignDownload('run/shot.png')).toContain('http://minio:9000/')
+  })
+
+  it('reads and writes through the endpoint, never through the public one', async () => {
+    const seen: string[] = []
+    const server = createServer((request, response) => {
+      seen.push(`${request.method} ${request.url?.split('?')[0]}`)
+      response.setHeader('content-type', 'application/xml')
+      response.end('<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>')
+    })
+    await new Promise<void>((listening) => server.listen(0, '127.0.0.1', listening))
+    const { port } = server.address() as AddressInfo
+    try {
+      const store = resolveObjectStore({
+        ...minio,
+        FLAKEMETRY_S3_ENDPOINT: `http://127.0.0.1:${port}`,
+        FLAKEMETRY_S3_PUBLIC_ENDPOINT: 'http://public.invalid',
+      })
+
+      expect(await store?.list('run/')).toEqual([])
+      expect(seen).toEqual(['GET /artifacts/'])
+    } finally {
+      server.close()
+    }
   })
 })
 

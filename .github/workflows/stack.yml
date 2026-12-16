@@ -65,6 +65,9 @@ jobs:
             'mc alias set local http://minio:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null &&
              mc stat "local/$S3_BUCKET"'
 
+      - name: An artifact goes in from the host, and the dashboard counts it and serves it back
+        run: node scripts/check-quickstart-artifacts.mjs
+
       - name: The dashboard opens on demo data, not an empty page
         run: |
           orgs=$(docker compose exec -T postgres psql -U flakemetry -d flakemetry -tAc 'select count(*) from org')
