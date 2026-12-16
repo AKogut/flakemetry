@@ -17,6 +17,9 @@ export default {
 }
 ```
 
+`name` is 2 to 49 lowercase letters, digits and dashes, starting with a letter. It is the last part
+of the parser's address.
+
 TypeScript authors can import the types and `definePlugin` from `@flakemetry/contracts`. It adds type checking and changes nothing at runtime.
 
 ## Loading plugins
@@ -78,7 +81,7 @@ Signals describe the test's current state. When a later run reaches the same tes
 }
 ```
 
-`status` is `pass`, `fail`, `skip` or `flaky`. A failing test should carry `error: { message, type?, stack? }`, because the error text is what failure clustering and root-cause analysis work from. The host adds the run context (commit, branch, CI) from the request, exactly as it does for JUnit.
+A report can hold at most 5,000 executions. `status` is `pass`, `fail`, `skip` or `flaky`. A failing test should carry `error: { message, type?, stack? }`, because the error text is what failure clustering and root-cause analysis work from. The host adds the run context (commit, branch, CI) from the request, exactly as it does for JUnit.
 
 ```bash
 curl -X POST "$FLAKEMETRY_ENDPOINT/v1/ingest/plugin/tap" \

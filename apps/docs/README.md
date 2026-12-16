@@ -15,7 +15,10 @@ pnpm --filter @flakemetry/docs preview    # serve the built site
 
 - `guide/` — getting started, self-hosting, reporters, JUnit, GitHub Action, CLI.
 - `concepts/` — test identity, flaky scoring, AI RCA, OTel conventions, architecture.
-- `reference/` — configuration, threat model, and the generated API reference.
+- `reference/` — configuration, threat model, data governance, versions and compatibility, and the
+  generated API reference.
+- `contributing/` — the development guide.
+- `engineering/` and `blog/` — the decisions behind the project and posts about them.
 - `.vitepress/config.ts` — navigation, sidebar, and site metadata.
 
 `reference/api.md` is **generated** by `scripts/generate-api-reference.ts` from the zod

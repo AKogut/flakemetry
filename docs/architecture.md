@@ -29,7 +29,8 @@ Flakemetry is a layered, event-driven platform with one governing constraint: **
 └────────────┬───────────────────────────────────────────────────────────┘
              ▼
 ┌──────────────────────────────────────────────────────────────────────┐
-│  QUERY API (tRPC/REST)  →  DASHBOARD (apps/web)                       │
+│  READING  (packages/queries)                                           │
+│  DASHBOARD (apps/web)  ·  REST API and tRPC (apps/api)                │
 └──────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -39,7 +40,7 @@ Flakemetry is a layered, event-driven platform with one governing constraint: **
 2. `apps/api` authenticates the project token, validates the payload against `@flakemetry/contracts`, enqueues it and ACKs `202` immediately. An OTLP run that arrives in several exports is held by trace instead, and the worker assembles it into one batch once its `test.run` span has arrived (ADR-0011).
 3. `apps/worker` dequeues with `SKIP LOCKED`, materializes `run` and `test_execution` rows, resolves the stable test identity, incrementally updates the flaky score (ADR-0003) and clusters the failure signature.
 4. New failure signatures trigger asynchronous, budget-gated AI root-cause analysis; known signatures reuse the cached report at zero cost.
-5. The dashboard reads through the typed query API, hitting rollups rather than raw executions for trends.
+5. The dashboard and the API read through the same tenant-scoped queries in `packages/queries`, hitting rollups rather than raw executions for trends.
 
 ## Workspace map
 
@@ -69,7 +70,7 @@ New load-bearing decisions require a new ADR from [the template](https://github.
 
 ## Cross-cutting rules
 
-- **Multi-tenancy from day one**: `org_id` and `project_id` on every table, indexed, even in single-tenant self-host.
+- **Multi-tenancy from day one**: `org_id` and `project_id` on every table that holds test data, indexed, even in single-tenant self-host. Tables about people, such as users, sessions and memberships, belong to no project.
 - **Storage seams**: the queue sits behind an interface so a real broker can replace it at scale without touching producers or consumers. Executions and spans stay in Postgres; [ADR-0005](https://github.com/AKogut/flakemetry/blob/main/docs/adr/0005-executions-stay-in-postgres.md) records the benchmark behind that.
 - **Fail open at the edge**: reporters and the GitHub Action never fail a CI job because Flakemetry is unreachable.
 - **Provider-agnostic AI**: hosted or local models are a config change, never a code change.

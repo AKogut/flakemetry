@@ -117,7 +117,7 @@ const render = (): string =>
     ':::',
     '',
     'Flakemetry exposes two surfaces: a **REST API** for ingestion and CI integrations,',
-    'authenticated with a per-project ingest token, and a **tRPC API** for dashboard queries.',
+    'authenticated with a per-project ingest token, and a **tRPC API** for queries from TypeScript.',
     'OpenTelemetry traces can also come in over **OTLP/gRPC**.',
     '',
     '## REST',
@@ -148,7 +148,7 @@ const render = (): string =>
     '',
     '## tRPC',
     '',
-    'The dashboard query API. Every procedure is scoped to the project the token belongs to.',
+    'Typed queries for TypeScript code. Every procedure is scoped to the project the token belongs to.',
     '',
     ...TRPC_PROCEDURES.map((procedure) =>
       [

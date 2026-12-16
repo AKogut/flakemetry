@@ -63,7 +63,8 @@ because it is a capability meant to be published, not a secret. Treat it accordi
 
 A 404 or a 500 on a badge is a broken image for every reader of the page it sits in. An
 unknown token, a variant that does not exist, and a database having a bad moment all render
-the same grey **unknown** pill with a `200`.
+the same grey **unknown** pill with a `200`. A badge requested more often than the
+[limit](#load) allows gets that pill too, with a `429`.
 
 ## Load
 

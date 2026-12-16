@@ -37,15 +37,34 @@ Let the test step write the results file, then upload it:
     strictness: new
 ```
 
+The upload sends the results in the file. Screenshots, videos and traces are not in it: to keep
+them, give the test step `FLAKEMETRY_ENDPOINT` and `FLAKEMETRY_TOKEN` as well, and the reporter
+[sends them itself](/guide/reporters#what-a-reporter-sends).
+
+## Inputs
+
+All three actions need `token` and `endpoint`. The rest is optional:
+
+| Input | Action | Default | What it does |
+| --- | --- | --- | --- |
+| `file` | upload | `flakemetry-results.json` | The results file to send |
+| `fail-on-error` | upload | `false` | Fail the step when the upload does not succeed |
+| `commit-sha` | comment, gate | the commit the workflow tested, then the head of the pull request | The commit whose run to read |
+| `retries` | comment, gate | `10` | How many times to ask while the run is still being processed |
+| `github-token` | comment, gate | the job's token | Posts the comment and, for the gate, the commit status |
+| `base-branch` | gate | the base of the pull request | The branch to compare with |
+| `strictness` | gate | `new` | `new`, `any` or `off`, see [the quality gate](#the-quality-gate) |
+| `fail-on-gate` | gate | `true` | `false` posts the verdict and never fails the step |
+
 ## Pin a version
 
 `v1` is a tag that moves to each [product release](https://github.com/AKogut/flakemetry/releases), so
 fixes reach your workflow without a change in it. To choose when the actions change, name a
-release, such as `@v2026.12.15`, in place of `@v1`. A full commit sha is the strictest pin, since
+release, such as `@v2026.12.16.2`, in place of `@v1`. A full commit sha is the strictest pin, since
 a tag can be moved and a commit cannot:
 
 ```yaml
-uses: AKogut/flakemetry/.github/actions/flakemetry@abef5e1430040d4782eebef98551d87f46c06cfb # v2026.12.15
+uses: AKogut/flakemetry/.github/actions/flakemetry@305f27e94a59a4db8ee383a60295fb72bc5805f9 # v2026.12.16.2
 ```
 
 Give all three actions the same version.

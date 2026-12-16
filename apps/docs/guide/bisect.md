@@ -19,10 +19,12 @@ told plainly that it has been unreliable for as long as its history goes back.
 Retries are ignored. A retry is the same commit run again, so counting one would make every
 retried failure look like an onset of its own.
 
-Mass failures are left out too, by the same rule the [score](/concepts/flaky-scoring) uses: a run
-with at least five failing tests that are at least half of what it executed says the suite could
-not run, not that this test broke. If those are a test's only failures, it has no onset and the
-panel does not appear.
+Failures that the [score](/concepts/flaky-scoring) sets aside are left out too, by the same two
+rules. A run with at least five failing tests that are at least half of what it executed says the
+suite could not run, not that this test broke. And a failure that
+[many tests shared](/concepts/flaky-scoring#when-many-tests-fail-the-same-way) while this one passed
+on the same commit elsewhere points at the environment. If those are a test's only failures, it has
+no onset and the panel does not appear.
 
 ## How suspects are ranked
 

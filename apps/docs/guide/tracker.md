@@ -79,7 +79,7 @@ the history of a recurring flake stays in one place.
 
 ## Other trackers
 
-The provider is behind an interface with GitHub as the first implementation, so GitLab and
-Jira can follow without touching the decision logic. That logic is pure and separate on
+The provider is behind an interface with two implementations, GitHub and GitLab, so another one,
+such as Jira, can follow without touching the decision logic. That logic is pure and separate on
 purpose: a sweep that reasons about tickets while also talking to an API files duplicates the
 first time a request half-fails.

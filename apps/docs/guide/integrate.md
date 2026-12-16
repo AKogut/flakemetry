@@ -150,14 +150,15 @@ The upload step runs even when tests fail and never blocks the build — see
 [GitHub Action](/guide/github-action), or set `FLAKEMETRY_ENDPOINT` and
 `FLAKEMETRY_TOKEN` as secrets on any other provider. GitLab CI, CircleCI and Jenkins
 are detected automatically, so commits, branches, pull requests and parallel shards
-are recorded without further configuration.
+are recorded without further configuration. The pytest plugin detects GitHub Actions only:
+elsewhere, [set the commit and the branch](/guide/reporters#pytest) yourself.
 
 ## When something is wrong
 
 | Symptom | Cause |
 |---|---|
 | `redirect_uri_mismatch` at sign-in | The callback URL in the OAuth app does not match step 1 exactly |
-| Sign-in loops back to the sign-in page | `AUTH_SECRET` is missing from `.env` |
+| `docker compose up` stops with `set AUTH_SECRET in .env` | Step 2 generates it: the last line adds `AUTH_SECRET` to `.env` |
 | Runs never appear | Token belongs to a different project, or `FLAKEMETRY_ENDPOINT` is unset — the reporter stays silent by design rather than failing your suite |
 | Dashboard is empty after a restart | Someone ran `pnpm demo`, which resets to the demo dataset on purpose |
 | Board shows no scores yet | Fewer runs than the policy's minimum sample size; import history (step 6) or lower it in **Policy** |

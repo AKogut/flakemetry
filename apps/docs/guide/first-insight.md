@@ -33,12 +33,13 @@ behind the number:
 - **same commit, different result** — the strongest flaky signal: the code did not change
   but the outcome did.
 - **pass-on-rerun** — failed, then passed on retry with no code change.
-- **intermittent across branches** — fails on some branches and not others without a code
-  reason.
+- **high flip rate** — the verdict keeps changing from one execution to the next.
+- **failing alone** — it was the only failure in its run, which points at the test rather than
+  the environment.
 
 Because every score ships with its reasons, you can trust it — or argue with it — instead
 of taking a black-box number on faith. See [Flaky scoring](/concepts/flaky-scoring) for
-the model.
+the model and the [full list of codes](/concepts/flaky-scoring#reason-codes).
 
 ## 4. Test history that survives refactors
 

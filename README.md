@@ -34,21 +34,21 @@ The [live demo](https://akogut.github.io/flakemetry/demo/) runs on the real CI h
 
 | Capability | What you get |
 | --- | --- |
-| **History per test, not per report** | Runs arrive as OTLP. A test keeps its identity through file moves, renames and parameterisation, and each browser or platform is scored on its own. |
+| **History per test, not per report** | Runs arrive as OTLP. A test keeps its identity through file moves and renames, and each browser, platform or set of parameters is scored on its own. |
 | **Explainable flaky scoring** | A Beta-Binomial score with time decay and reason codes. A mass failure or a shared outage is set aside instead of counted against every test. |
 | **AI root-cause analysis** | Failures are clustered by signature first, and only new signatures reach a model, Claude, a local Ollama or any OpenAI-compatible server, within a budget. |
 | **Which change, and what it costs** | The commit a test stopped being reliable at, and the CI minutes and engineer hours a flaky test spends. |
 | **Acts on what it finds** | Auto-quarantine, tracker issues filed and closed as tests recover, health badges, Slack, Discord, email and signed webhooks. |
 | **CI-native** | A GitHub Action, a sticky PR comment and a gate that blocks only new failures. Ingestion answers `202` and never blocks CI. |
 | **Any runner** | Reporters for Playwright, Vitest, Jest, WebdriverIO and pytest. Allure results, XCUITest summaries and JUnit XML through the CLI. |
-| **Open and yours** | Read-only REST API with OpenAPI, a CLI, plugins, full export and verified deletion. Self-hosted with `docker compose up` or Helm, MIT. |
+| **Open and yours** | REST API with OpenAPI, a CLI, plugins, full export and verified deletion. Self-hosted with `docker compose up` or Helm, MIT. |
 
 ## Engineering highlights
 
 - **A suite of a few thousand tests could not be ingested at all.** Prisma caps an interactive transaction at 5 s and the worker wrote one statement per test, so a run past roughly 1,000 tests was accepted with a `202`, failed all five attempts and landed in the dead letter queue. Writes are batched now and the contract maximum of 5,000 executions persists. [#234](https://github.com/AKogut/flakemetry/pull/234)
 - **The performance gate counts queries, not seconds.** Its first run found 2,173 queries for 1,000 executions, two per test. The rollups now take 28 queries at 1,000, 3,000 and 5,000. A wall-clock threshold on a shared runner would be a flaky test of its own. [#278](https://github.com/AKogut/flakemetry/pull/278)
 - **A CI matrix lost most of its data and said "uploaded".** Every job of a matrix shared one idempotency key, so replaying a real Playwright history stored 54 of 254 batches. Now 254 of 254 are stored, and a second delivery adds nothing. [#409](https://github.com/AKogut/flakemetry/pull/409)
-- **Tenant isolation is proved, not asserted.** Two structurally identical tenants run through 21 list queries, 9 lookups with a foreign id and 3 write paths, and a guard fails when a new project-scoped query is not covered. Row-level security is not enabled, and the threat model says so. [#277](https://github.com/AKogut/flakemetry/pull/277)
+- **Tenant isolation is proved, not asserted.** Two structurally identical tenants run through 27 list queries, 14 lookups with a foreign id and 3 write paths, and a guard fails when a new project-scoped query is not covered. Row-level security is not enabled, and the threat model says so. [#277](https://github.com/AKogut/flakemetry/pull/277)
 - **Webhooks are signed and resist SSRF.** Every address a hostname resolves to must be public before the request, redirects are never followed, an 8-second timeout bounds a hung receiver, and the HMAC-SHA256 covers a timestamp against replay. DNS rebinding is documented as not fully closed. [#247](https://github.com/AKogut/flakemetry/pull/247)
 - **Green CI that tested nothing, found twice.** Turbo's strict env mode hid `DATABASE_URL`, so 31 database tests skipped in silence until `REQUIRE_DB=1` made a missing database fail the run, and CI went from 91 tests executing to 122 [#111](https://github.com/AKogut/flakemetry/pull/111). The Vitest reporter delivered nothing on Vitest 4 while its unit tests passed [#229](https://github.com/AKogut/flakemetry/pull/229), so every reporter now runs against a live stack in CI [#237](https://github.com/AKogut/flakemetry/pull/237).
 - **The dashboard's first browser tests found what unit tests could not.** A Playwright suite with axe on every page found a seed that had aged out of every window, five unlabelled selects, 3.2:1 button contrast, a "shown once" token that came back on every reload, and a Content-Security-Policy that made WebKit, Safari's engine, load nothing on localhost. It now runs in Chromium and WebKit on every dashboard change. [#514](https://github.com/AKogut/flakemetry/pull/514) · [#520](https://github.com/AKogut/flakemetry/pull/520) · [#524](https://github.com/AKogut/flakemetry/pull/524)
@@ -69,8 +69,7 @@ flowchart TD
   API -. "202, never blocks CI" .-> R
   API -- "durable queue (Postgres SKIP LOCKED)" --> W["Workers<br/>normalize → test identity → flaky scoring<br/>→ signature clustering → AI RCA"]
   W --> PG[("PostgreSQL<br/>relational + JSONB")] & OS[("Object store<br/>S3 / MinIO")]
-  PG & OS --> Q["Query API (tRPC / REST)"]
-  Q --> UI["Next.js dashboard<br/>runs · test history · flaky board · RCA"]
+  PG & OS --> UI["Next.js dashboard<br/>runs · test history · flaky board · RCA"] & Q["REST API<br/>CLI · badges · export"]
 ```
 
 The write path answers `202` at once and does the heavy work in the workers, so ingestion never blocks CI. The [architecture page](https://akogut.github.io/flakemetry/concepts/architecture) has the detail.
@@ -116,9 +115,9 @@ In GitHub Actions, the reporter writes a results file and the upload runs whatev
 
 ## How it works
 
-- [Test identity](https://akogut.github.io/flakemetry/concepts/test-identity): a multi-level fingerprint, exact, moved, renamed and parameterised, that stitches history across refactors.
+- [Test identity](https://akogut.github.io/flakemetry/concepts/test-identity): a multi-level fingerprint, exact, moved and renamed, that stitches history across refactors.
 - [Flaky scoring](https://akogut.github.io/flakemetry/concepts/flaky-scoring): the model, its strongest signal of same commit and different result, and every reason code.
-- [AI root-cause analysis](https://akogut.github.io/flakemetry/concepts/ai-rca): cluster first, ask a model second, budget-gated and cached per cluster.
+- [AI root-cause analysis](https://akogut.github.io/flakemetry/concepts/ai-rca): cluster first, ask a model second, budget-gated and cached per signature.
 - [OpenTelemetry conventions](https://akogut.github.io/flakemetry/concepts/otel-conventions): the spans and attributes every reporter emits.
 
 ## Monorepo layout

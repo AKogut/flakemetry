@@ -8,8 +8,13 @@ structured **likely cause + suggested action**, without sending every failure to
 
 Sending every failure to a model would be slow and expensive. Instead, failures are
 **normalized** (secrets and PII scrubbed, volatile detail stripped) and **clustered by
-error signature**. Only a genuinely _new_ signature reaches the model; repeat failures
-reuse the cached analysis for their cluster. Root-cause without a per-failure bill.
+error signature**. Only a genuinely _new_ signature reaches the model; a failure with a
+signature seen before shows the analysis that signature already has. Root-cause without a
+per-failure bill.
+
+A cluster is wider than a signature: it groups signatures with similar wording. A new signature in
+a known cluster is still analysed, with the cluster's earlier analyses shown to the model, unless
+the cluster is marked as a [known issue](#known-issues-cost-nothing).
 
 A signature is the error's message and the start of its stack, without what changes from run to
 run: ids, durations, counts, line numbers and quoted values. Two details stay in:

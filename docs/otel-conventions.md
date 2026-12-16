@@ -9,12 +9,14 @@ Conventions version: `0.1.0`.
 ```
 test.run                 root span — one CI job / suite invocation
  └─ test.case            one execution of one test (retries are separate cases)
-     └─ test.step        a step / hook (added in M2)
+     └─ any span         a step, a hook, an HTTP request, a browser action
 ```
 
-M1 emits `test.run` + `test.case`. `test.step` and network/browser child spans arrive in M2.
+`test.run` and `test.case` are found by name. Every span below a `test.case`, at any depth and with any name, becomes part of that test's trace. The reporters name these spans after the step or the command.
 
 ## Resource / run attributes
+
+Required: `flakemetry.project`, `ci.provider`, `vcs.commit_sha`, `vcs.branch` and `flakemetry.trigger`. A run without one of them is refused with `400`. They are read from the resource, and from the `test.run` span where the resource has none.
 
 | Key | Example | Meaning |
 |---|---|---|
@@ -24,6 +26,7 @@ M1 emits `test.run` + `test.case`. `test.step` and network/browser child spans a
 | `ci.run_id` | `9000001` | provider run id — correlates parallel shards into one logical run |
 | `test.shard.index` | `2` | shard number (1-based), when the run is sharded across parallel jobs |
 | `test.shard.total` | `4` | total shard count, when sharded |
+| `test.variant` | `ios` | the browser, platform or target the whole run covers, when it has one |
 | `vcs.commit_sha` | `a1b2c3d` | commit under test — enables the same-sha flake signal |
 | `vcs.branch` | `main` | branch |
 | `vcs.pr_number` | `42` | pull request, when applicable |
@@ -39,9 +42,11 @@ M1 emits `test.run` + `test.case`. `test.step` and network/browser child spans a
 
 ## Case span attributes
 
+Required: `test.identity.fingerprint`, `test.title`, `test.file_path` and `test.status`. A request with a `test.case` that lacks one is refused with `400`.
+
 | Key | Example | Meaning |
 |---|---|---|
-| `test.identity.fingerprint` | `sha256:…` | stable identity (L1), computed by the reporter |
+| `test.identity.fingerprint` | `sha256:…` | groups the attempts of one test inside the run. The identity itself is computed on the server |
 | `test.suite` | `auth` | grouping |
 | `test.title` | `logs in` | display name |
 | `test.file_path` | `e2e/auth/login.spec.ts` | source location |
@@ -52,6 +57,12 @@ M1 emits `test.run` + `test.case`. `test.step` and network/browser child spans a
 | `test.retry_of` | `0` | index of the attempt this one retries, when applicable |
 | `test.duration_ms` | `1834` | wall-clock duration |
 | `test.artifacts` | `[{"name":"trace",…}]` | JSON array of artifact refs (screenshot/video/trace), workspace-relative paths |
+
+## Child span attributes
+
+| Key | Example | Meaning |
+|---|---|---|
+| `flakemetry.span_kind` | `step \| http \| browser \| other` | what the span is, for the trace view. Optional: without it a span with `http.request.method` or `http.method` counts as `http` |
 
 ## Status mapping
 

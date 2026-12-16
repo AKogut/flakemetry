@@ -1,6 +1,6 @@
 # Flakemetry operations runbook
 
-Operating a hosted or serious self-hosted Flakemetry instance: what to run, what to watch,
+Operating a Flakemetry instance that people depend on: what to run, what to watch,
 and what to do when it breaks. Deployment is via the [Helm chart](helm/flakemetry), against
 a managed Postgres and an S3-compatible object store.
 
@@ -12,7 +12,7 @@ Three workloads, one governing constraint — **ingestion never blocks CI**:
   horizontally behind an HPA.
 - **worker** — drains the Postgres-backed queue (`SKIP LOCKED`) and runs identity, flaky
   scoring, signature clustering, and AI RCA. Stateless; scales horizontally.
-- **web** — Next.js dashboard and query API. Stateless.
+- **web** — Next.js dashboard. Reads Postgres directly. Stateless.
 
 Managed dependencies: **Postgres** (relational + JSONB) and an
 **object store** (artifacts). The queue is a table in Postgres, so there is no separate
@@ -83,8 +83,8 @@ Set `image.tag` in your values, a copy of
 you are moving to, and install the chart from the same release:
 
 ```bash
-git fetch origin tag v2026.12.15
-git checkout v2026.12.15
+git fetch origin tag v2026.12.16.2
+git checkout v2026.12.16.2
 helm upgrade --install flakemetry deploy/helm/flakemetry \
   -n flakemetry --create-namespace \
   -f my-values.yaml

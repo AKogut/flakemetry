@@ -26,11 +26,11 @@ features:
   - title: Test observability
     details: Every run ingested as OTLP — full history per test, not per report. Historical analytics fall out of the telemetry instead of being bolted on.
   - title: Stable test identity
-    details: A multi-level fingerprint that survives file moves, renames, and parameterization, so a flaky test does not reset to zero when a file moves.
+    details: A multi-level fingerprint that survives file moves and renames, so a flaky test does not reset to zero when a file moves.
   - title: Explainable flaky scoring
     details: A transparent Beta-Binomial score with human-readable reason codes — same commit different result, pass-on-rerun, and more. Not a black box.
   - title: AI root-cause
-    details: Failures are normalized and clustered cheaply; only genuinely new signatures reach an LLM, budget-gated and cached per cluster.
+    details: Failures are normalized and clustered cheaply; only genuinely new signatures reach an LLM, budget-gated and cached per signature.
   - title: CI-native, never blocks
     details: The write path returns 202 instantly and does the heavy work asynchronously. A GitHub Action and sticky PR comment ship out of the box.
   - title: Works with any runner
