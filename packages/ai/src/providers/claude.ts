@@ -4,6 +4,7 @@ import type { LlmProvider, LlmRequest, LlmResult } from '../provider'
 
 export const DEFAULT_CLAUDE_MODEL = 'claude-opus-5'
 export const DEFAULT_LLM_TIMEOUT_MS = 30_000
+export const THINKING_TOKENS = 4_096
 
 export interface ClaudeProviderOptions {
   apiKey?: string
@@ -25,7 +26,7 @@ export const createClaudeProvider = (options: ClaudeProviderOptions = {}): LlmPr
       const response = await client.messages.create(
         {
           model,
-          max_tokens: request.maxTokens ?? options.maxTokens ?? 1024,
+          max_tokens: (request.maxTokens ?? options.maxTokens ?? 1024) + THINKING_TOKENS,
           system: request.system,
           messages: [{ role: 'user', content: request.prompt }],
         },
