@@ -152,7 +152,7 @@ examples/             public demo, sample suite, reporter smoke tests, plugin ex
 
 The planned milestones are built, and the project is maintained. That means bug fixes, security and dependency updates, and support for new versions of the test runners. New features start as a [discussion](https://github.com/AKogut/flakemetry/discussions/categories/ideas). [SUPPORT.md](SUPPORT.md) says where to ask and what is covered, and [Versions and compatibility](https://akogut.github.io/flakemetry/reference/versioning) says what a version number promises.
 
-Still open are [usage metering](https://github.com/AKogut/flakemetry/issues/51), which is not decided yet, [the public launch](https://github.com/AKogut/flakemetry/issues/77) and [the pytest plugin on PyPI](https://github.com/AKogut/flakemetry/issues/245). The rest is on the [board](https://github.com/users/AKogut/projects/14) and in the [issues](https://github.com/AKogut/flakemetry/issues).
+Flakemetry stays self-hosted and MIT: there is no paid edition and no hosted service, and [none is planned](https://github.com/AKogut/flakemetry/issues/51). Still open are [the public launch](https://github.com/AKogut/flakemetry/issues/77) and [the pytest plugin on PyPI](https://github.com/AKogut/flakemetry/issues/245). The rest is on the [board](https://github.com/users/AKogut/projects/14) and in the [issues](https://github.com/AKogut/flakemetry/issues).
 
 ## Documentation
 
