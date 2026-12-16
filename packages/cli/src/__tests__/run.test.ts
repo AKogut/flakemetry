@@ -1,3 +1,7 @@
+import { existsSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
 import { describe, expect, it, vi } from 'vitest'
 
 import { runDoctor, worstStatus } from '../commands/doctor'
@@ -192,6 +196,104 @@ describe('runWrapped', () => {
     })
 
     expect(notices[0]).toContain('unreachable')
+  })
+})
+
+describe('where runWrapped finds the results', () => {
+  type Env = Record<string, string | undefined>
+
+  const reporter =
+    (exitCode: number, suffix = '') =>
+    async (_command: string, _args: string[], env: Env = {}): Promise<number> => {
+      writeFileSync(
+        `${(env.FLAKEMETRY_OUTPUT_FILE ?? '').replace('.json', '')}${suffix}.json`,
+        '{}',
+      )
+      return exitCode
+    }
+
+  const wrap = async (overrides: Partial<Parameters<typeof runWrapped>[0]> = {}) => {
+    const upload = vi.fn((_file: string) => uploaded())
+    const reportNoTests = vi.fn(async () => true)
+    const result = await runWrapped({ command, env: {}, upload, reportNoTests, ...overrides })
+    return { result, files: upload.mock.calls.map(([file]) => file), reportNoTests }
+  }
+
+  const directory = () => mkdtempSync(join(tmpdir(), 'flakemetry-run-'))
+
+  it('asks the reporter for a file, uploads it and removes it', async () => {
+    const { files, reportNoTests } = await wrap({ spawner: reporter(1) })
+
+    expect(files).toHaveLength(1)
+    expect(existsSync(files[0] ?? '')).toBe(false)
+    expect(reportNoTests).not.toHaveBeenCalled()
+  })
+
+  it('leaves the run to a reporter that can send it', async () => {
+    const env = { FLAKEMETRY_ENDPOINT: 'http://api', FLAKEMETRY_TOKEN: 'fmk_x' }
+
+    const { result, files, reportNoTests } = await wrap({ env, spawner: reporter(1) })
+
+    expect(files).toEqual([])
+    expect(reportNoTests).not.toHaveBeenCalled()
+    expect(result).toMatchObject({ exitCode: 1, upload: { status: 'skipped' } })
+  })
+
+  it('uploads when --token names another project than the reporter sends to', async () => {
+    const env = { FLAKEMETRY_ENDPOINT: 'http://api', FLAKEMETRY_TOKEN: 'fmk_x' }
+
+    const { files } = await wrap({ env, token: 'fmk_other', spawner: reporter(0) })
+
+    expect(files).toHaveLength(1)
+  })
+
+  it('keeps to the file the environment names', async () => {
+    const file = join(directory(), 'results.json')
+
+    const { files } = await wrap({
+      env: { FLAKEMETRY_OUTPUT_FILE: file },
+      spawner: reporter(0),
+    })
+
+    expect(files).toEqual([file])
+    expect(existsSync(file)).toBe(true)
+  })
+
+  it('tells the reporter about the file named by --file', async () => {
+    const file = join(directory(), 'results.json')
+
+    expect((await wrap({ file, spawner: reporter(0) })).files).toEqual([file])
+  })
+
+  it('uploads the file of every WebdriverIO worker', async () => {
+    const file = join(directory(), 'results.json')
+    const spawner = async (name: string, args: string[], env?: Env) => {
+      await reporter(0, '-0-0')(name, args, env)
+      return reporter(1, '-1-0')(name, args, env)
+    }
+
+    const { files, result } = await wrap({ file, spawner })
+
+    expect(files).toEqual([file.replace('.json', '-0-0.json'), file.replace('.json', '-1-0.json')])
+    expect(result.uploads).toHaveLength(2)
+  })
+
+  it('does not take the results of an earlier command for this one', async () => {
+    const file = join(directory(), 'results.json')
+    writeFileSync(file, '{}')
+
+    const { files, reportNoTests } = await wrap({ file, spawner: async () => 1 })
+
+    expect(files).toEqual([])
+    expect(reportNoTests).toHaveBeenCalled()
+  })
+
+  it('reports a failure that left no results, whoever sends them', async () => {
+    const env = { FLAKEMETRY_ENDPOINT: 'http://api', FLAKEMETRY_TOKEN: 'fmk_x' }
+
+    const { reportNoTests } = await wrap({ env, spawner: async () => 1 })
+
+    expect(reportNoTests).toHaveBeenCalled()
   })
 })
 

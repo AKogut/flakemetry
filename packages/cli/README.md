@@ -15,8 +15,8 @@ Run it with `npx @flakemetry/cli <command>`. The commands read `FLAKEMETRY_ENDPO
 These need a token with the `ingest` scope.
 
 ```bash
-npx @flakemetry/cli run -- pnpm test                 # run a test command, upload what the reporter wrote
-npx @flakemetry/cli upload flakemetry-results.json   # upload a results file a reporter wrote
+npx @flakemetry/cli run -- pnpm test                 # run a test command, send its results and artifacts
+npx @flakemetry/cli upload flakemetry-results.json   # upload a results file and the artifacts it names
 npx @flakemetry/cli junit junit.xml                  # upload a JUnit XML report, for any runner
 npx @flakemetry/cli allure allure-results            # upload a directory of Allure results, keeping retries
 npx @flakemetry/cli xcresult xcuitest-tests.json     # upload the JSON from xcrun xcresulttool

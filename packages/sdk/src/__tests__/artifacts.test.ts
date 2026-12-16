@@ -1,4 +1,8 @@
-import type { ArtifactRef } from '@flakemetry/contracts'
+import {
+  type ArtifactRef,
+  MAX_ARTIFACT_BYTES,
+  MAX_ARTIFACTS_PER_PRESIGN,
+} from '@flakemetry/contracts'
 import { describe, expect, it, vi } from 'vitest'
 
 import { uploadArtifacts } from '../artifacts'
@@ -62,6 +66,55 @@ describe('uploadArtifacts', () => {
       deps: { fetchImpl: makeFetch([]), readFile },
     })
     expect(result.uploaded).toBe(0)
+  })
+
+  it('asks for a large run in requests the API accepts', async () => {
+    const fetchImpl = makeFetch([])
+    const executions = Array.from({ length: MAX_ARTIFACTS_PER_PRESIGN + 1 }, () => ({
+      artifacts: [{ name: 'a.png', contentType: 'image/png', path: 'r/a.png' }],
+    }))
+
+    const result = await uploadArtifacts({
+      endpoint: 'http://api.local',
+      token: 'fmk_x',
+      idempotencyKey: 'k12345678',
+      rootDir: '/repo',
+      executions,
+      deps: { fetchImpl, readFile },
+    })
+
+    const presigns = vi
+      .mocked(fetchImpl)
+      .mock.calls.filter(([url]) => String(url).endsWith('/v1/artifacts/presign'))
+    expect(presigns).toHaveLength(2)
+    expect(result).toEqual({ uploaded: MAX_ARTIFACTS_PER_PRESIGN + 1, skipped: 0 })
+  })
+
+  it('counts the files it could not send and sends the rest', async () => {
+    const result = await uploadArtifacts({
+      endpoint: 'http://api.local',
+      token: 'fmk_x',
+      idempotencyKey: 'k12345678',
+      rootDir: '/repo',
+      executions: [
+        {
+          artifacts: [
+            { name: 'huge.webm', contentType: 'video/webm', path: 'huge.webm' },
+            { name: 'gone.png', contentType: 'image/png', path: 'gone.png' },
+            { name: 'a.png', contentType: 'image/png', path: 'a.png' },
+          ],
+        },
+      ],
+      deps: {
+        fetchImpl: makeFetch([]),
+        readFile: (path) => {
+          if (path.endsWith('gone.png')) throw new Error('ENOENT')
+          return new Uint8Array(path.endsWith('huge.webm') ? MAX_ARTIFACT_BYTES + 1 : 4)
+        },
+      },
+    })
+
+    expect(result).toEqual({ uploaded: 1, skipped: 2 })
   })
 
   it('throws when presign is rejected', async () => {

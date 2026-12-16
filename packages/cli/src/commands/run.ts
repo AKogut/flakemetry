@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { resolve } from 'node:path'
 
 import {
   buildIdempotencyKey,
@@ -9,7 +9,8 @@ import {
 } from '@flakemetry/sdk'
 
 import type { CommandModule } from '../registry'
-import { DEFAULT_RESULTS_FILE, runUpload, type UploadOutcome } from './upload'
+import { createTemporaryResults, DEFAULT_RESULTS_FILE, watchResults } from '../results-files'
+import { describeUpload, runUpload, type UploadOutcome } from './upload'
 
 export interface WrappedCommand {
   command: string
@@ -29,18 +30,21 @@ export const parseWrappedCommand = (argv: readonly string[]): WrappedCommand | n
   return command ? { command, args } : null
 }
 
-export type Spawner = (command: string, args: string[]) => Promise<number>
+type Env = Record<string, string | undefined>
 
-const defaultSpawner: Spawner = (command, args) =>
-  new Promise((resolve) => {
-    const child = spawn(command, args, { stdio: 'inherit', shell: false })
-    child.on('error', () => resolve(127))
-    child.on('close', (code, signal) => resolve(signal ? 1 : (code ?? 1)))
+export type Spawner = (command: string, args: string[], env?: Env) => Promise<number>
+
+const defaultSpawner: Spawner = (command, args, env) =>
+  new Promise((done) => {
+    const child = spawn(command, args, { stdio: 'inherit', shell: false, env })
+    child.on('error', () => done(127))
+    child.on('close', (code, signal) => done(signal ? 1 : (code ?? 1)))
   })
 
 export interface RunResult {
   exitCode: number
   upload: UploadOutcome | null
+  uploads: UploadOutcome[]
 }
 
 export interface RunParams {
@@ -53,7 +57,7 @@ export interface RunParams {
   reportNoTests?: () => Promise<boolean>
   fileExists?: (path: string) => boolean
   onNotice?: (message: string) => void
-  env?: Record<string, string | undefined>
+  env?: Env
   fetchImpl?: typeof fetch
 }
 
@@ -81,18 +85,57 @@ const reportRunWithoutTests = async (params: RunParams): Promise<boolean> => {
  * runs regardless of the outcome and is only ever allowed to warn.
  */
 export const runWrapped = async (params: RunParams): Promise<RunResult> => {
+  const env = params.env ?? process.env
+  const named = params.file || env.FLAKEMETRY_OUTPUT_FILE
+  if (named) return runAndUpload(params, env, named, null)
+
+  const temporary = createTemporaryResults()
+  try {
+    return await runAndUpload(params, env, DEFAULT_RESULTS_FILE, temporary?.file ?? null)
+  } finally {
+    temporary?.remove()
+  }
+}
+
+const uploadFile = async (params: RunParams, file: string): Promise<UploadOutcome> => {
+  try {
+    return params.upload !== undefined
+      ? await params.upload(file)
+      : await runUpload({
+          file,
+          endpoint: params.endpoint,
+          token: params.token,
+          fetchImpl: params.fetchImpl,
+        })
+  } catch (error) {
+    return { status: 'failed', reason: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+const runAndUpload = async (
+  params: RunParams,
+  env: Env,
+  file: string,
+  temporaryFile: string | null,
+): Promise<RunResult> => {
   const spawner = params.spawner ?? defaultSpawner
   const notice = params.onNotice ?? (() => undefined)
-  const file = params.file ?? DEFAULT_RESULTS_FILE
+  const exists = params.fileExists
+  const written = exists ? () => (exists(file) ? [file] : []) : watchResults(file)
+  const writtenTemporarily = temporaryFile ? watchResults(temporaryFile) : () => []
 
-  const exitCode = await spawner(params.command.command, params.command.args)
+  const exitCode = await spawner(params.command.command, params.command.args, {
+    ...env,
+    FLAKEMETRY_OUTPUT_FILE: env.FLAKEMETRY_OUTPUT_FILE || resolve(temporaryFile ?? file),
+  })
 
-  // A missing results file is a failure for `upload`, where a specific file was named, and
-  // merely nothing to do here — wrapping a suite whose reporter is not configured yet is
-  // ordinary, and calling it a failure on every run trains people to ignore the output.
-  const exists = params.fileExists ?? existsSync
-  if (!exists(file)) {
-    const skipped: UploadOutcome = { status: 'skipped', reason: `no results file at ${file}` }
+  const files = written()
+  const temporaryFiles = writtenTemporarily()
+  if (files.length + temporaryFiles.length === 0) {
+    const skipped: UploadOutcome = {
+      status: 'skipped',
+      reason: temporaryFile ? 'the command wrote no results file' : `no results file at ${file}`,
+    }
     notice(`flakemetry: nothing to upload — ${skipped.reason}`)
     if (exitCode !== 0) {
       const reported = await (
@@ -100,27 +143,35 @@ export const runWrapped = async (params: RunParams): Promise<RunResult> => {
       )().catch(() => false)
       if (reported) notice('flakemetry: reported a failed run with no tests')
     }
-    return { exitCode, upload: skipped }
+    return { exitCode, upload: skipped, uploads: [] }
   }
 
-  let upload: UploadOutcome | null = null
-  try {
-    upload =
-      params.upload !== undefined
-        ? await params.upload(file)
-        : await runUpload({ file, endpoint: params.endpoint, token: params.token })
-  } catch (error) {
-    upload = { status: 'failed', reason: error instanceof Error ? error.message : String(error) }
+  const { FLAKEMETRY_ENDPOINT: endpoint, FLAKEMETRY_TOKEN: token } = env
+  const reporterDelivers =
+    Boolean(endpoint && token) &&
+    (params.endpoint ?? endpoint) === endpoint &&
+    (params.token ?? token) === token
+  const uploads: UploadOutcome[] = []
+  for (const path of [...files, ...(reporterDelivers ? [] : temporaryFiles)]) {
+    const upload = await uploadFile(params, path)
+    uploads.push(upload)
+    if (upload.status === 'failed') {
+      notice(`flakemetry: results were not uploaded — ${upload.reason ?? 'unknown reason'}`)
+    }
+    if (upload.status === 'skipped') {
+      notice(`flakemetry: nothing uploaded — ${upload.reason ?? 'no results file'}`)
+    }
+  }
+  if (uploads.length === 0) {
+    const skipped: UploadOutcome = {
+      status: 'skipped',
+      reason: 'the reporter sends its own results',
+    }
+    return { exitCode, upload: skipped, uploads }
   }
 
-  if (upload.status === 'failed') {
-    notice(`flakemetry: results were not uploaded — ${upload.reason ?? 'unknown reason'}`)
-  }
-  if (upload.status === 'skipped') {
-    notice(`flakemetry: nothing uploaded — ${upload.reason ?? 'no results file'}`)
-  }
-
-  return { exitCode, upload }
+  const upload = uploads.find((outcome) => outcome.status === 'failed') ?? uploads.at(-1) ?? null
+  return { exitCode, upload, uploads }
 }
 
 export const runCommand: CommandModule = {
@@ -131,7 +182,7 @@ export const runCommand: CommandModule = {
       .command('run')
       .description('Wrap a test command: run it, upload the results, exit with its code')
       .argument('<command...>', 'the command to run, optionally after --')
-      .option('--file <path>', 'results file the reporter wrote', DEFAULT_RESULTS_FILE)
+      .option('--file <path>', 'results file the reporter writes (a temporary one by default)')
       .option('--endpoint <url>', 'ingestion endpoint (overrides FLAKEMETRY_ENDPOINT)')
       .option('--token <token>', 'ingest token (overrides FLAKEMETRY_TOKEN)')
       .allowUnknownOption()
@@ -164,10 +215,8 @@ export const runCommand: CommandModule = {
             onNotice: (message) => process.stderr.write(`${message}\n`),
           })
 
-          if (result.upload?.status === 'uploaded') {
-            process.stdout.write(
-              `flakemetry: uploaded ${result.upload.acceptedExecutions ?? 0} execution(s)\n`,
-            )
+          for (const upload of result.uploads) {
+            if (upload.status === 'uploaded') process.stdout.write(describeUpload(upload))
           }
 
           process.exitCode = result.exitCode

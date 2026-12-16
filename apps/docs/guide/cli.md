@@ -10,17 +10,30 @@ environment and `flakemetry.yml` give.
 
 ## `flakemetry run -- <command>`
 
-Runs a test command, uploads the results file the reporter wrote, and exits with the command's
-own code.
+Runs a test command, sends its results with their screenshots, videos and traces, and exits with
+the command's own code.
 
 ```bash
-FLAKEMETRY_OUTPUT_FILE=flakemetry-results.json flakemetry run -- pnpm test
+flakemetry run -- pnpm test
 ```
 
-Set `FLAKEMETRY_OUTPUT_FILE`, because a reporter writes a file only when it is set. `run` looks for
-`flakemetry-results.json`, or for the path given with `--file`. With `FLAKEMETRY_ENDPOINT` and
-`FLAKEMETRY_TOKEN` in the environment the reporter also sends the run itself, along with its
-screenshots and traces, and the server recognises the second copy and stores nothing twice.
+There is nothing else to set. `run` gives the reporter a temporary results file through
+`FLAKEMETRY_OUTPUT_FILE`, uploads it when the command ends and removes it. With
+`FLAKEMETRY_ENDPOINT` and `FLAKEMETRY_TOKEN` in the environment the reporter sends the run itself,
+and `run` leaves that to it.
+
+To keep the file, name it with `--file` or set `FLAKEMETRY_OUTPUT_FILE`. `run` then uploads that
+file, and the server stores a run once even when the reporter has sent it too. Only a file the
+command wrote counts, so results left by an earlier command are not sent again. When WebdriverIO
+writes [a file for each worker](/guide/reporters#webdriverio), all of them are uploaded.
+
+Two setups need the endpoint and the token in the environment, so that each reporter sends its own
+run:
+
+- **A command that runs several suites**, such as `pnpm -r test`. The suites would write the same
+  file, and only the last one would be left to upload.
+- **A task runner that hides variables from its tasks**, such as Turborepo in its strict mode. Let
+  it pass `FLAKEMETRY_*` through, or the reporter sees neither the file nor the endpoint.
 
 Two guarantees, and they are the reason to use this over two separate steps:
 
@@ -37,9 +50,7 @@ whose reporter is not configured yet is ordinary, not an error.
 
 If the command fails without writing results, for example because a readiness check stopped it or
 the device never started, the run is reported as failed with no tests, so the worst nights do not
-look like nights nobody ran anything. The exit code is still the command's. This is also what
-happens when `FLAKEMETRY_OUTPUT_FILE` is not set: a failing suite whose reporter sent its own run
-then shows a second one, failed and without tests.
+look like nights nobody ran anything. The exit code is still the command's.
 
 A `flakemetry.yml` that does not parse or validate does not stop the command either. `run` names
 the problem on stderr, carries on without the file, and still exits with the command's code:
@@ -137,8 +148,6 @@ In GitLab CI, with `FLAKEMETRY_ENDPOINT` and `FLAKEMETRY_TOKEN` set as CI/CD var
 e2e:
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-  variables:
-    FLAKEMETRY_OUTPUT_FILE: flakemetry-results.json
   script:
     # The gate decides the job: a known flake no longer fails it, a new failure does.
     - npx @flakemetry/cli run -- npx playwright test || true
@@ -207,6 +216,11 @@ the delivery step in CI.
 FLAKEMETRY_OUTPUT_FILE=flakemetry-results.json npx playwright test
 flakemetry upload flakemetry-results.json
 ```
+
+Screenshots, videos and traces named in the file are sent with it, so upload from the checkout the
+tests ran in, before they are cleaned up. A file over 50 MB, one that is gone and one outside the
+repository are left out, and the command says how many. Hidden files and anything in `.git` are never
+sent. A problem with an artifact does not stop the results.
 
 The upload is skipped (not failed) when no endpoint or token is set, so it is safe to leave
 in a pipeline that sometimes runs without credentials.

@@ -1,9 +1,13 @@
 import { execFileSync } from 'node:child_process'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 
 const API = process.env.API_URL ?? 'http://localhost:4000'
 const WEB = process.env.WEB_URL ?? 'http://localhost:3000'
+const UPLOAD_ACTION = resolve(import.meta.dirname, '../.github/actions/flakemetry/upload.mjs')
 const CONTRACT_VERSION = '0.1.0'
 
 const sql = (statement) =>
@@ -56,16 +60,6 @@ sql(
 )
 const cookie = `authjs.session-token=${ownerOf(orgId)}`
 
-const post = async (path, body) => {
-  const response = await fetch(`${API}${path}`, {
-    method: 'POST',
-    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-    body: JSON.stringify(body),
-  })
-  if (!response.ok) fail(`${path} answered ${response.status}: ${await response.text()}`)
-  return response.json()
-}
-
 const page = async (path) => {
   const response = await fetch(`${WEB}${path}`, { headers: { cookie }, redirect: 'manual' })
   if (response.status !== 200) fail(`${path} answered ${response.status}`)
@@ -73,43 +67,41 @@ const page = async (path) => {
 }
 
 const content = `quickstart ${randomUUID()}`
-const idempotencyKey = `quickstart-${randomUUID()}`
-const artifact = { name: 'note.txt', contentType: 'text/plain', sizeBytes: content.length }
-const { items } = await post('/v1/artifacts/presign', {
-  idempotencyKey,
-  artifacts: [{ executionIndex: 0, ...artifact }],
-})
-const [{ key, uploadUrl }] = items
-
-const upload = await fetch(uploadUrl, {
-  method: 'PUT',
-  headers: { 'content-type': artifact.contentType },
-  body: content,
-}).catch((error) =>
-  fail(`the upload URL ${new URL(uploadUrl).origin} cannot be reached: ${error.cause ?? error}`),
-)
-if (!upload.ok)
-  fail(`the object store answered ${upload.status} to the upload: ${await upload.text()}`)
-console.log(`uploaded through ${new URL(uploadUrl).origin}`)
-
 const startedAt = new Date().toISOString()
-await post('/v1/ingest', {
-  contractVersion: CONTRACT_VERSION,
-  idempotencyKey,
-  resource: { commitSha: 'abc1234', branch: 'main', ciProvider: 'local', trigger: 'manual' },
-  run: { status: 'passed', startedAt },
-  executions: [
-    {
-      filePath: 'quickstart.spec.ts',
-      suite: 'quickstart',
-      title: 'keeps its artifact',
-      status: 'pass',
-      startedAt,
-      durationMs: 5,
-      artifacts: [{ ...artifact, path: artifact.name, key }],
-    },
-  ],
+const workspace = mkdtempSync(join(tmpdir(), 'flakemetry-quickstart-'))
+mkdirSync(join(workspace, 'test-results'))
+writeFileSync(join(workspace, 'test-results', 'note.txt'), content)
+writeFileSync(
+  join(workspace, 'flakemetry-results.json'),
+  JSON.stringify({
+    contractVersion: CONTRACT_VERSION,
+    idempotencyKey: `quickstart-${randomUUID()}`,
+    rootDir: 'e2e',
+    resource: { commitSha: 'abc1234', branch: 'main', ciProvider: 'local', trigger: 'manual' },
+    run: { status: 'passed', startedAt },
+    executions: [
+      {
+        filePath: 'quickstart.spec.ts',
+        suite: 'quickstart',
+        title: 'keeps its artifact',
+        status: 'pass',
+        startedAt,
+        durationMs: 5,
+        artifacts: [
+          { name: 'note.txt', contentType: 'text/plain', path: '../test-results/note.txt' },
+        ],
+      },
+    ],
+  }),
+)
+const uploaded = execFileSync(process.execPath, [UPLOAD_ACTION], {
+  cwd: workspace,
+  env: { ...process.env, FLAKEMETRY_ENDPOINT: API, FLAKEMETRY_TOKEN: token },
+  encoding: 'utf8',
 })
+if (!uploaded.includes('uploaded 1 artifact(s)') || !uploaded.includes('uploaded 1 execution(s)'))
+  fail(`the upload action did not send the run with its artifact: ${uploaded}`)
+console.log(uploaded.trim())
 
 let execution = ''
 for (let attempt = 0; attempt < 60 && !execution; attempt += 1) {

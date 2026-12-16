@@ -95,7 +95,7 @@ The dashboard is on [localhost:3000](http://localhost:3000) and the ingestion AP
 - **pytest**: [`pytest-flakemetry`](https://akogut.github.io/flakemetry/guide/reporters#pytest), installed from this repository until it is on PyPI
 - **Anything else**: Allure, XCUITest and JUnit XML through [`@flakemetry/cli`](https://akogut.github.io/flakemetry/guide/junit)
 
-In GitHub Actions, the reporter writes a results file and the upload runs whatever the tests did. The [GitHub Action guide](https://akogut.github.io/flakemetry/guide/github-action) adds the PR comment and the gate.
+In GitHub Actions, the reporter writes a results file, and the upload sends it with the screenshots, videos and traces whatever the tests did. The [GitHub Action guide](https://akogut.github.io/flakemetry/guide/github-action) adds the PR comment and the gate.
 
 ```yaml
 - name: Run tests
