@@ -12,11 +12,18 @@ The self-hosted platform (api, worker, web), the published `@flakemetry/*` packa
 
 ## Supported versions
 
-Pre-1.0: only the latest published version of each package receives security fixes.
+| What | Gets security fixes |
+| --- | --- |
+| `@flakemetry/*` packages | The latest 1.x version of each package |
+| The platform (api, worker, web), its images and the GitHub Action | `main` and the latest release |
+| Any 0.x version of a package | No |
+
+A fix ships in a new version and is not backported to an older one. [Versions and compatibility](https://akogut.github.io/flakemetry/reference/versioning) says what moving to it can change.
 
 ## Dependency advisories
 
-Dependency updates are proposed weekly by Dependabot, and a scheduled `audit`
+Dependency updates are proposed weekly by Dependabot, and the minor and patch ones merge on
+their own once every check is green ([how](CONTRIBUTING.md#dependency-updates)). A scheduled `audit`
 workflow fails on any **high-severity advisory reachable from production
 dependencies**. The scheduled run matters because Dependabot cannot raise a pull
 request for an advisory that sits behind a transitive pin — those are cleared

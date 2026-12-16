@@ -148,18 +148,11 @@ deploy/               compose, Helm chart, Terraform, backups, observability, ru
 examples/             public demo, sample suite, reporter smoke tests, plugin examples
 ```
 
-## Roadmap
+## Project status
 
-- **M0 · Foundation & DevEx**: done
-- **M1 · MVP**, ingestion to dashboard with flaky scoring and AI RCA: done
-- **M2 · Deep observability**: done
-- **M3 · Test intelligence**: done
-- **M4 · Platform & extensibility**: done
-- **M5 · SaaS & scale**: done apart from [usage metering](https://github.com/AKogut/flakemetry/issues/51)
-- **M6 · Community, docs & launch**: in progress
-- **M7 · Actionability & advocacy**: done
+The planned milestones are built, and the project is maintained. That means bug fixes, security and dependency updates, and support for new versions of the test runners. New features start as a [discussion](https://github.com/AKogut/flakemetry/discussions/categories/ideas). [SUPPORT.md](SUPPORT.md) says where to ask and what is covered, and [Versions and compatibility](https://akogut.github.io/flakemetry/reference/versioning) says what a version number promises.
 
-Tracked issue by issue on the [roadmap board](https://github.com/users/AKogut/projects/14).
+Still open are [usage metering](https://github.com/AKogut/flakemetry/issues/51), which is not decided yet, [the public launch](https://github.com/AKogut/flakemetry/issues/77) and [the pytest plugin on PyPI](https://github.com/AKogut/flakemetry/issues/245). The rest is on the [board](https://github.com/users/AKogut/projects/14) and in the [issues](https://github.com/AKogut/flakemetry/issues).
 
 ## Documentation
 

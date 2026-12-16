@@ -7,6 +7,7 @@ on:
     paths:
       - 'Dockerfile'
       - '.github/workflows/images.yml'
+  workflow_dispatch:
 
 # Every commit on main gets its images, since any of them can become a release. The
 # default queue keeps one waiting run and cancels the rest.
@@ -38,7 +39,7 @@ jobs:
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Log in to the registry
-        if: github.event_name == 'push'
+        if: github.ref == 'refs/heads/main'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
@@ -56,7 +57,7 @@ jobs:
           provenance: mode=max
           cache-from: type=gha,scope=images-${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=images-${{ matrix.arch }},ignore-error=true
-          outputs: type=image,name=ghcr.io/akogut/flakemetry-web,push-by-digest=true,name-canonical=true,push=${{ github.event_name == 'push' }}
+          outputs: type=image,name=ghcr.io/akogut/flakemetry-web,push-by-digest=true,name-canonical=true,push=${{ github.ref == 'refs/heads/main' }}
 
       - name: Build api
         id: api
@@ -68,7 +69,7 @@ jobs:
           sbom: true
           provenance: mode=max
           cache-from: type=gha,scope=images-${{ matrix.arch }}
-          outputs: type=image,name=ghcr.io/akogut/flakemetry-api,push-by-digest=true,name-canonical=true,push=${{ github.event_name == 'push' }}
+          outputs: type=image,name=ghcr.io/akogut/flakemetry-api,push-by-digest=true,name-canonical=true,push=${{ github.ref == 'refs/heads/main' }}
 
       - name: Build worker
         id: worker
@@ -80,7 +81,7 @@ jobs:
           sbom: true
           provenance: mode=max
           cache-from: type=gha,scope=images-${{ matrix.arch }}
-          outputs: type=image,name=ghcr.io/akogut/flakemetry-worker,push-by-digest=true,name-canonical=true,push=${{ github.event_name == 'push' }}
+          outputs: type=image,name=ghcr.io/akogut/flakemetry-worker,push-by-digest=true,name-canonical=true,push=${{ github.ref == 'refs/heads/main' }}
 
       - name: Build migrate
         id: migrate
@@ -92,10 +93,10 @@ jobs:
           sbom: true
           provenance: mode=max
           cache-from: type=gha,scope=images-${{ matrix.arch }}
-          outputs: type=image,name=ghcr.io/akogut/flakemetry-migrate,push-by-digest=true,name-canonical=true,push=${{ github.event_name == 'push' }}
+          outputs: type=image,name=ghcr.io/akogut/flakemetry-migrate,push-by-digest=true,name-canonical=true,push=${{ github.ref == 'refs/heads/main' }}
 
       - name: Record the digests
-        if: github.event_name == 'push'
+        if: github.ref == 'refs/heads/main'
         env:
           ARCH: ${{ matrix.arch }}
           WEB: ${{ steps.web.outputs.digest }}
@@ -110,7 +111,7 @@ jobs:
           echo "$MIGRATE" > "$RUNNER_TEMP/digests/migrate-$ARCH"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.event_name == 'push'
+        if: github.ref == 'refs/heads/main'
         with:
           name: digests-${{ matrix.arch }}
           path: ${{ runner.temp }}/digests
@@ -119,7 +120,7 @@ jobs:
 
   publish:
     name: publish ${{ matrix.target }}
-    if: github.event_name == 'push'
+    if: github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10

@@ -25,7 +25,7 @@ pnpm build
 docker compose up -d postgres
 ```
 
-Building the repository needs Node 22.18 or later and pnpm 10+ (the `packageManager` pin resolves the exact pnpm version through corepack). The published packages need Node 22.15 or later: the reporter smoke job runs every reporter on exactly that version.
+Building the repository needs Node 22.18 or later and pnpm 10+ (the `packageManager` pin resolves the exact pnpm version through corepack). The published packages need Node 22.15 or later: the reporter smoke job runs the Playwright, Vitest and Jest reporters on exactly that version.
 
 ## Workflow
 
@@ -91,7 +91,7 @@ actually published.
 pnpm changeset
 ```
 
-Pick the affected packages, choose the semver bump, and describe the change from a consumer's perspective. Internal packages (`db`, apps, shared configs) do not need changesets.
+Pick the affected packages, choose the semver bump, and describe the change from a consumer's perspective. [Versions and compatibility](https://akogut.github.io/flakemetry/reference/versioning) lists what counts as breaking and so needs a `major`. Internal packages (`db`, apps, shared configs) do not need changesets.
 
 Merged changesets accumulate on `main` until someone cuts a release:
 
@@ -112,6 +112,23 @@ A new package lands at `0.0.0` with a changeset and is held back from publishing
 version pull request gives it a real version. npm trusts a workflow only for a package that
 already exists, so a maintainer publishes that first version once by hand from the version
 branch and adds the package's trusted publisher before the pull request merges.
+
+## Dependency updates
+
+Dependabot proposes updates weekly, each release at least five days after it came out. Security
+updates do not wait. The [`dependency-updates`](.github/workflows/dependency-updates.yml) workflow
+runs daily and squash-merges a Dependabot pull request when all of these hold:
+
+- every update in it is minor or patch, or moves only the digest of an image;
+- every check on its last commit has finished and none failed;
+- every commit in it is Dependabot's own;
+- it changes nothing under `.github/workflows/` or `.github/actions/`.
+
+Everything else waits for a person, and the run's summary says why. Convert a pull request to a
+draft to hold it back. Start the workflow by hand to see the verdicts without merging anything. A
+merge made with the workflow's token starts no `push` workflow, so the run then starts the ones
+`main` needs. The rules are in `scripts/dependency-updates.mjs`, and CI runs their tests with
+`node --test 'scripts/**/*.test.mjs'`.
 
 ## Code style
 
