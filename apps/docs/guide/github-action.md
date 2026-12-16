@@ -16,26 +16,39 @@ Let the test step write the results file, then upload it:
 
 - name: Upload to Flakemetry
   if: always()
-  uses: AKogut/flakemetry/.github/actions/flakemetry@main
+  uses: AKogut/flakemetry/.github/actions/flakemetry@v1
   with:
     token: ${{ secrets.FLAKEMETRY_TOKEN }}
     endpoint: ${{ secrets.FLAKEMETRY_ENDPOINT }}
 
 - name: Comment flaky summary on the PR
   if: always()
-  uses: AKogut/flakemetry/.github/actions/flakemetry-pr-comment@main
+  uses: AKogut/flakemetry/.github/actions/flakemetry-pr-comment@v1
   with:
     token: ${{ secrets.FLAKEMETRY_TOKEN }}
     endpoint: ${{ secrets.FLAKEMETRY_ENDPOINT }}
 
 - name: Quality gate — block only new failures
   if: always()
-  uses: AKogut/flakemetry/.github/actions/flakemetry-gate@main
+  uses: AKogut/flakemetry/.github/actions/flakemetry-gate@v1
   with:
     token: ${{ secrets.FLAKEMETRY_TOKEN }}
     endpoint: ${{ secrets.FLAKEMETRY_ENDPOINT }}
     strictness: new
 ```
+
+## Pin a version
+
+`v1` is a tag that moves to each [product release](https://github.com/AKogut/flakemetry/releases), so
+fixes reach your workflow without a change in it. To choose when the actions change, name a
+release, such as `@v2026.12.15`, in place of `@v1`. A full commit sha is the strictest pin, since
+a tag can be moved and a commit cannot:
+
+```yaml
+uses: AKogut/flakemetry/.github/actions/flakemetry@abef5e1430040d4782eebef98551d87f46c06cfb # v2026.12.15
+```
+
+Give all three actions the same version.
 
 ## The sticky comment
 

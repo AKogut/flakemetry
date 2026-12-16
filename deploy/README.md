@@ -30,7 +30,14 @@ The chart references four images (`flakemetry-api`, `flakemetry-worker`, `flakem
 push to `main` publishes them to `ghcr.io/akogut` for `linux/amd64` and `linux/arm64`, tagged
 `latest` and with the full commit sha, each with a signed build provenance attestation
 ([verify an image](https://akogut.github.io/flakemetry/guide/self-hosting#verify-an-image-before-you-run-it)).
-The chart pulls `latest` by default. Set `image.tag` to the commit sha you deploy to pin it.
+A [product release](https://github.com/AKogut/flakemetry/releases) adds its own name to the images of
+the commit it released, starting with `v2026.12.15`, and that tag never moves.
+
+Set `image.tag` to a release. An upgrade and a rollback are then a move between two releases
+([runbook](RUNBOOK.md#common-operations)). The chart's default, `latest`, follows `main` and is
+there for a first try. Every pod pulls it again when it starts, so two pods can run different
+builds, and a rollback cannot bring the old image back. `image.pullPolicy` is empty by default,
+which means `Always` for `latest` and `IfNotPresent` for any other tag.
 
 To run your own build instead, push the targets to your registry, then set `image.registry` /
 `image.repository` / `image.tag`:

@@ -83,6 +83,38 @@ jobs:
             > /tmp/without-ca.yaml
           test "$(grep -c 'NODE_EXTRA_CA_CERTS' /tmp/without-ca.yaml)" -eq 0
 
+      - name: latest is pulled every time, a release only when the node lacks it
+        run: |
+          policies() {
+            helm template ci deploy/helm/flakemetry \
+              --set database.url='postgresql://u:p@db:5432/flakemetry?schema=public' \
+              --set auth.secret='ci-placeholder-secret-value-0001' \
+              "$@" | awk '/imagePullPolicy:/ { print $2 }' | sort | uniq -c | xargs
+          }
+          test "$(policies)" = '4 Always'
+          test "$(policies --set image.tag=v2026.12.15)" = '4 IfNotPresent'
+          test "$(policies --set image.tag=v2026.12.15 --set api.image.tag=latest)" = '1 Always 3 IfNotPresent'
+          test "$(policies --set image.pullPolicy=IfNotPresent)" = '4 IfNotPresent'
+
+      - name: The example values name an existing product release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          helm template ci deploy/helm/flakemetry -f deploy/helm/example-values.yaml > /tmp/example.yaml
+          tags=$(sed -n 's|.*image: ghcr.io/akogut/flakemetry-[a-z]*:||p' /tmp/example.yaml)
+          test "$(echo "$tags" | wc -l)" -eq 4
+          for tag in $(echo "$tags" | sort -u); do
+            if ! [[ "$tag" =~ ^v[0-9]{4}\.[0-9]{2}\.[0-9]{2}(\.[0-9]+)?$ ]]; then
+              echo "::error file=deploy/helm/example-values.yaml::'$tag' is not the name of a product release, vYYYY.MM.DD"
+              exit 1
+            fi
+            if ! gh release view "$tag" --json tagName > /dev/null; then
+              echo "::error file=deploy/helm/example-values.yaml::there is no release $tag"
+              exit 1
+            fi
+          done
+
   install:
     name: installs and upgrades on a real cluster
     runs-on: ubuntu-latest

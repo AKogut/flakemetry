@@ -8,9 +8,11 @@ on:
       - 'Dockerfile'
       - '.github/workflows/images.yml'
 
+# Every commit on main gets its images, since any of them can become a release. The
+# default queue keeps one waiting run and cancels the rest.
 concurrency:
   group: images-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  queue: max
 
 permissions: {}
 

@@ -33,7 +33,7 @@ spec:
       containers:
         - name: web
           image: {{ include "flakemetry.image" (dict "root" $ "name" .Values.web.image.name "tag" .Values.web.image.tag) }}
-          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          imagePullPolicy: {{ include "flakemetry.imagePullPolicy" (dict "root" $ "tag" .Values.web.image.tag) }}
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
           ports:

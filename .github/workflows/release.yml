@@ -17,6 +17,8 @@ jobs:
     permissions:
       contents: write
       id-token: write
+    outputs:
+      product-release: ${{ steps.product-release.outputs.tag }}
     # Only main may deploy to this environment, and each package's trusted publisher
     # on npm names it, so no workflow on any other branch can publish, whoever pushed it.
     environment: release
@@ -67,6 +69,7 @@ jobs:
           NPM_CONFIG_PROVENANCE: 'true'
 
       - name: The published commit gets a product release
+        id: product-release
         if: steps.changesets.outputs.published == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -93,7 +96,7 @@ jobs:
             echo
             echo "## Images"
             echo
-            echo "\`ghcr.io/akogut/flakemetry-{api,worker,web,migrate}:$GITHUB_SHA\`"
+            echo "\`ghcr.io/akogut/flakemetry-{api,worker,web,migrate}:$tag\`, built from $GITHUB_SHA."
             echo
           } > "$RUNNER_TEMP/product-release.md"
           gh release create "$tag" \
@@ -103,6 +106,47 @@ jobs:
             --generate-notes \
             ${previous:+--notes-start-tag "$previous"} \
             --latest
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  image-version:
+    needs: release
+    if: needs.release.outputs.product-release != ''
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/image-version.yml
+    with:
+      tag: ${{ needs.release.outputs.product-release }}
+
+  action-version:
+    name: move v1
+    needs: release
+    if: needs.release.outputs.product-release != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: The actions at v1 are the ones in the newest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          current=$(gh api "repos/$GH_REPO/git/matching-refs/tags/v1" \
+            --jq '.[] | select(.ref == "refs/tags/v1") | .object.sha')
+          if [ -z "$current" ]; then
+            gh api "repos/$GH_REPO/git/refs" -f ref=refs/tags/v1 -f sha="$GITHUB_SHA" --silent
+            exit 0
+          fi
+          position=$(gh api "repos/$GH_REPO/compare/$current...$GITHUB_SHA" --jq .status)
+          case "$position" in
+            ahead) gh api -X PATCH "repos/$GH_REPO/git/refs/tags/v1" -f sha="$GITHUB_SHA" -F force=true --silent ;;
+            identical | behind) echo "v1 is already at $current, which includes this release." ;;
+            *)
+              echo "::error::v1 is at $current, which is not on the way to $GITHUB_SHA"
+              exit 1
+              ;;
+          esac
 
   docs-snapshot:
     needs: release

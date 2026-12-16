@@ -78,21 +78,43 @@ Ingestion and processing scale independently:
 
 ### Deploy / upgrade
 
+Set `image.tag` in your values, a copy of
+[`example-values.yaml`](helm/example-values.yaml), to the [release](https://github.com/AKogut/flakemetry/releases)
+you are moving to, and install the chart from the same release:
+
 ```bash
+git fetch origin tag v2026.12.15
+git checkout v2026.12.15
 helm upgrade --install flakemetry deploy/helm/flakemetry \
   -n flakemetry --create-namespace \
-  -f deploy/helm/example-values.yaml
+  -f my-values.yaml
 ```
 
 Migrations run as a **pre-install/pre-upgrade hook** (`prisma migrate deploy`) before the
 new pods roll. Migrations are additive by design, so a rolling upgrade never requires
 downtime. The hook never seeds — production data is untouched.
 
+With `latest` the tag in the Deployments never changes, so the same command migrates the
+database and leaves the pods on the old image until you restart them:
+
+```bash
+kubectl rollout restart deployment -n flakemetry -l app.kubernetes.io/instance=flakemetry
+```
+
 ### Roll back
 
 ```bash
-helm rollback flakemetry -n flakemetry
+helm history flakemetry -n flakemetry
+helm rollback flakemetry <revision> -n flakemetry
 ```
+
+A revision keeps the image tag it was installed with, so this returns to the release that
+revision ran. `helm get values flakemetry -n flakemetry --revision <revision>` shows which one.
+Without a revision, `helm rollback` goes back one.
+
+This works only between two release tags. With `latest` every revision names the same tag, and
+that tag already holds the newer image, so a rollback cannot bring the old one back. Set
+`image.tag` to the release you want and upgrade to it instead.
 
 Because migrations are additive and backward-compatible, rolling the app back one release
 is safe without a schema rollback.

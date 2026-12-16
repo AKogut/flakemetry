@@ -10,7 +10,7 @@
 image:
   registry: ghcr.io
   repository: akogut
-  tag: v0.1.0
+  tag: v2026.12.15
 
 database:
   url: postgresql://flakemetry:CHANGE_ME@db.internal:5432/flakemetry?schema=public

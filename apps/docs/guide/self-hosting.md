@@ -177,15 +177,19 @@ values it takes and the limits themselves.
 
 Every push to `main` publishes `ghcr.io/akogut/flakemetry-api`, `-worker`, `-web` and
 `-migrate` for `linux/amd64` and `linux/arm64`, tagged `latest` and with the full commit sha.
+A [product release](https://github.com/AKogut/flakemetry/releases) adds its own name to the images of
+the commit it released, starting with `v2026.12.15`. Deploy a release: its tag never moves, while
+`latest` follows `main` and cannot be rolled back.
+
 Each image is built by the [`images`](https://github.com/AKogut/flakemetry/blob/main/.github/workflows/images.yml)
 workflow and carries a signed build provenance attestation, so you can check that the image
 you pull was built from this repository by that workflow:
 
 ```bash
-gh attestation verify oci://ghcr.io/akogut/flakemetry-api:latest --owner AKogut
+gh attestation verify oci://ghcr.io/akogut/flakemetry-api:v2026.12.15 --owner AKogut
 ```
 
-Use the tag you deploy in place of `latest`, and repeat for `worker`, `web` and `migrate`.
+Use the tag you deploy in place of `v2026.12.15`, and repeat for `worker`, `web` and `migrate`.
 The command exits non-zero when the image has no attestation from a workflow in an `AKogut`
 repository. To accept only this repository's image workflow, add
 `--signer-workflow AKogut/flakemetry/.github/workflows/images.yml`.
@@ -194,8 +198,8 @@ Each image also carries an SPDX SBOM and BuildKit's own SLSA provenance for each
 architecture:
 
 ```bash
-docker buildx imagetools inspect ghcr.io/akogut/flakemetry-api:latest --format '{{ json .SBOM }}'
-docker buildx imagetools inspect ghcr.io/akogut/flakemetry-api:latest --format '{{ json .Provenance }}'
+docker buildx imagetools inspect ghcr.io/akogut/flakemetry-api:v2026.12.15 --format '{{ json .SBOM }}'
+docker buildx imagetools inspect ghcr.io/akogut/flakemetry-api:v2026.12.15 --format '{{ json .Provenance }}'
 ```
 
 ### Many hosts
