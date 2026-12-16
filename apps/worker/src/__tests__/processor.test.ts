@@ -96,6 +96,29 @@ describe.skipIf(!hasDb)('processJob', () => {
     await prisma.$disconnect()
   })
 
+  it('stores no credential from a job that was queued with one', async () => {
+    const raw = batch()
+    const error = { message: 'GET https://ci:s3cret@example.com failed for a@example.com' }
+    raw.executions[0]!.error = error
+    raw.executions[0]!.spans = [
+      {
+        spanId: 's1',
+        name: 'GET /',
+        kind: 'http',
+        status: 'error',
+        startedAt: new Date('2026-07-16T10:00:01Z'),
+        durationMs: 10,
+        error,
+      },
+    ]
+    await processJob(prisma, raw, { ...(await seedProject()), now: NOW })
+
+    const stored = await prisma.testExecution.findFirstOrThrow({ where: { attempt: 1 } })
+    const scrubbed = 'GET https://[REDACTED]@example.com failed for a@example.com'
+    expect(stored.errorMessage).toBe(scrubbed)
+    expect(stored.spans).toMatchObject([{ error: { message: scrubbed } }])
+  })
+
   it('materializes a run, executions, one identity and a flaky score', async () => {
     const ctx = { ...(await seedProject()), now: NOW }
     const result = await processJob(prisma, batch(), ctx)

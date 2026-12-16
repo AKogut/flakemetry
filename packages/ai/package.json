@@ -43,6 +43,7 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",
     "@flakemetry/contracts": "workspace:*",
+    "@flakemetry/core": "workspace:*",
     "zod": "^4.6.7"
   },
   "private": true

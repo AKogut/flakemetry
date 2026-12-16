@@ -4,6 +4,7 @@ import { PrismaClient } from '@prisma/client'
 export * from './otlp-staging'
 export * from './queue'
 export * from './run-counts'
+export * from './scrub'
 export * from './token'
 export * from '@prisma/client'
 
