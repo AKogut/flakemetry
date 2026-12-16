@@ -64,8 +64,11 @@ and `linux/arm64`, so the machine never runs the Next.js and TypeScript build, w
 on 2 vCPU and can run out of memory on 4 GB. The clone is still what provides this compose
 file, the Caddyfile and the backup scripts.
 
-Each image is tagged `latest` and with its full commit sha. Set `FLAKEMETRY_IMAGE_TAG` in
-`.env` to a sha to stay on that build.
+Each image is tagged `latest`, which follows `main`, and with its full commit sha. A
+[product release](https://github.com/AKogut/flakemetry/releases) adds its own name, starting with
+`v2026.12.15`. Set `FLAKEMETRY_IMAGE_TAG` in `.env` to a release to stay on it. To upgrade,
+change it to a newer release and run the two commands above. To roll back, put the previous
+release there and run them again. With `latest` there is no older image to go back to.
 
 To build from source instead, add `--build`. A later `pull` replaces what you built.
 
@@ -116,7 +119,7 @@ jobs:
 
       - name: Upload to Flakemetry
         if: always()
-        uses: AKogut/flakemetry/.github/actions/flakemetry@main
+        uses: AKogut/flakemetry/.github/actions/flakemetry@v1
         with:
           token: ${{ secrets.FLAKEMETRY_TOKEN }}
           endpoint: ${{ secrets.FLAKEMETRY_ENDPOINT }}

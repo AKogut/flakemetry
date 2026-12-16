@@ -32,7 +32,7 @@ spec:
       containers:
         - name: migrate
           image: {{ include "flakemetry.image" (dict "root" $ "name" .Values.migrateImage.name "tag" .Values.migrateImage.tag) }}
-          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          imagePullPolicy: {{ include "flakemetry.imagePullPolicy" (dict "root" $ "tag" .Values.migrateImage.tag) }}
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
           command: ['sh', '-c', 'corepack pnpm exec prisma migrate deploy']

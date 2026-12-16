@@ -106,11 +106,13 @@ In GitHub Actions, the reporter writes a results file and the upload runs whatev
 
 - name: Upload to Flakemetry
   if: always()
-  uses: AKogut/flakemetry/.github/actions/flakemetry@main
+  uses: AKogut/flakemetry/.github/actions/flakemetry@v1
   with:
     token: ${{ secrets.FLAKEMETRY_TOKEN }}
     endpoint: ${{ secrets.FLAKEMETRY_ENDPOINT }}
 ```
+
+`@v1` moves with each release. To choose when the action changes, [pin a release tag or a commit sha](https://akogut.github.io/flakemetry/guide/github-action#pin-a-version).
 
 ## How it works
 
