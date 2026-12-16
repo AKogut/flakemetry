@@ -204,4 +204,29 @@ describe('renderOverview', () => {
   it('does not count the suites in its description', async () => {
     expect(await renderOverview(fakePrisma(), PROJECTS)).not.toContain('three public')
   })
+
+  it('lists the analysed failures with the model that wrote them', async () => {
+    const entry = {
+      project: PROJECTS[2],
+      test: { id: 'login', title: 'logs <in>', fingerprint: 'sha256:0123456789abcdefff' },
+      tests: 3,
+      likelyCause: 'A dialog <b>covered</b> the form',
+      confidence: 0.62,
+      model: 'stand-in-1',
+    }
+    const html = await renderOverview(fakePrisma(), PROJECTS, [entry])
+    expect(html).toContain('<a href="mobile/tests/0123456789abcdef.html">logs &lt;in&gt;</a>')
+    expect(html).toContain('A dialog &lt;b&gt;covered&lt;/b&gt; the form')
+    expect(html).toContain('<code>stand-in-1</code>')
+    expect(text(html)).toContain('1 different failure on these pages carries')
+    expect(text(html)).toContain('and 2 more')
+    expect(text(html)).toContain('62%')
+    expect(html).not.toContain('needs a model key')
+  })
+
+  it('says a key is missing when nothing was analysed', async () => {
+    const html = await renderOverview(fakePrisma(), PROJECTS)
+    expect(html).toContain('needs a model key')
+    expect(html).not.toContain('why-it-failed')
+  })
 })

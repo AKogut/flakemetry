@@ -8,6 +8,7 @@ import {
 } from '@flakemetry/db'
 import { afterAll, describe, expect, it } from 'vitest'
 
+import { shownFailures } from '../history'
 import { analysedExecutionIds, getExecutionRca, getRca, shownReportIds } from '../rca'
 import { getRun } from '../runs'
 import { getTest } from '../tests'
@@ -429,5 +430,39 @@ describe.skipIf(!hasDb)('root-cause analysis by error signature', () => {
       expect(shown.get(id) ?? null).toBe(panel?.report.id ?? null)
     }
     expect(fromElsewhere.size).toBe(0)
+  })
+
+  it('finds the failure each test page opens on', async () => {
+    const { projectId, test, signature, execution } = await seedProject()
+    const [old, recent] = [await signature('old'), await signature('recent')]
+    const [checkout, steady, healed] = [
+      await test('checkout'),
+      await test('steady'),
+      await test('healed'),
+    ]
+    await execution(checkout, old, 1)
+    const newest = await execution(checkout, recent, 2)
+    await execution(checkout, null, 3, 'pass')
+    await execution(steady, null, 1, 'pass')
+    await execution(healed, old, 1)
+    await execution(healed, null, 2, 'pass')
+
+    expect(await shownFailures(prisma, projectId, 2)).toEqual(
+      [
+        {
+          executionId: newest.id,
+          testIdentityId: checkout,
+          errorSignatureId: recent,
+          startedAt: newest.startedAt,
+        },
+        expect.objectContaining({ testIdentityId: healed, errorSignatureId: old }),
+      ].sort((a, b) => String(a.testIdentityId).localeCompare(String(b.testIdentityId))),
+    )
+    const lastOnly = await shownFailures(prisma, projectId, 1)
+    expect(lastOnly).toEqual([])
+
+    const page = await getTest(prisma, projectId, checkout, HISTORY)
+    const opensOn = [...page!.history].reverse().find((point) => point.status === 'fail')
+    expect(opensOn?.executionId).toBe(newest.id)
   })
 })

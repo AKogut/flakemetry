@@ -1,5 +1,7 @@
 import type { Prisma, PrismaClient } from '@flakemetry/db'
 
+export const TEST_HISTORY_LIMIT = 60
+
 export const TEST_HISTORY_ORDER: Prisma.TestExecutionOrderByWithRelationInput[] = [
   { startedAt: 'desc' },
   { attempt: 'desc' },
@@ -35,3 +37,34 @@ export const inTestHistory = async (
   `
   return new Set(rows.map((row) => row.id))
 }
+
+export interface ShownFailure {
+  executionId: string
+  testIdentityId: string
+  errorSignatureId: string | null
+  startedAt: Date
+}
+
+export const shownFailures = async (
+  prisma: PrismaClient,
+  projectId: string,
+  historyLimit: number = TEST_HISTORY_LIMIT,
+): Promise<ShownFailure[]> =>
+  prisma.$queryRaw<ShownFailure[]>`
+    SELECT DISTINCT ON (recent.test_identity_id)
+      recent.id::text AS "executionId",
+      recent.test_identity_id::text AS "testIdentityId",
+      recent.error_signature_id::text AS "errorSignatureId",
+      recent.started_at AS "startedAt"
+    FROM (
+      SELECT id, test_identity_id, error_signature_id, started_at, status,
+        row_number() OVER (
+          PARTITION BY test_identity_id
+          ORDER BY started_at DESC, attempt DESC, id DESC
+        ) AS place
+      FROM test_execution
+      WHERE project_id = ${projectId}::uuid
+    ) recent
+    WHERE recent.place <= ${historyLimit} AND recent.status = 'fail'
+    ORDER BY recent.test_identity_id, recent.place
+  `

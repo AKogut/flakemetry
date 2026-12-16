@@ -3,6 +3,7 @@ import {
   type LlmProvider,
   type PriorAnalysis,
   type RcaInput,
+  type RcaOutcome,
   scrubText,
 } from '@flakemetry/ai'
 import { KNOWN_ISSUE_MODEL } from '@flakemetry/contracts'
@@ -75,12 +76,19 @@ const abortAt = (deadline: Date): AbortSignal => {
 const startOfUtcDay = (now: Date): Date =>
   new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
 
-interface SignatureGroup {
+export interface AnalysisSubject {
   signatureId: string
   representative: FailureRecord
   representativeStartedAt: Date | null
   testIdentityId: string | null
   clusterId: string | null
+}
+
+export interface SimilarAnalysis extends PriorAnalysis {
+  signatureId: string
+}
+
+interface SignatureGroup extends AnalysisSubject {
   isNew: boolean
 }
 
@@ -145,6 +153,80 @@ const explainFromKnownIssue = async (
 
   workerMetrics.rcaSkipped.add(1)
   return true
+}
+
+export const priorAnalysesOf = async (
+  prisma: PrismaClient,
+  projectId: string,
+  subject: AnalysisSubject,
+): Promise<SimilarAnalysis[]> => {
+  const sameTest = subject.testIdentityId
+    ? await prisma.rcaReport.findMany({
+        where: {
+          projectId,
+          signatureId: { not: subject.signatureId },
+          execution: { testIdentityId: subject.testIdentityId },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 3,
+        select: { signatureId: true, summary: true, suggestedAction: true },
+      })
+    : []
+  const clusterSiblings = subject.clusterId
+    ? await prisma.rcaReport.findMany({
+        where: {
+          projectId,
+          signatureId: { not: subject.signatureId },
+          signature: { clusterId: subject.clusterId },
+          ...(subject.testIdentityId
+            ? { execution: { testIdentityId: { not: subject.testIdentityId } } }
+            : {}),
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 3,
+        select: { signatureId: true, summary: true, suggestedAction: true },
+      })
+    : []
+
+  const seenSignatures = new Set<string>()
+  return [...sameTest, ...clusterSiblings]
+    .filter((prior) => {
+      if (seenSignatures.has(prior.signatureId)) return false
+      seenSignatures.add(prior.signatureId)
+      return true
+    })
+    .slice(0, 4)
+    .map((prior) => ({
+      signatureId: prior.signatureId,
+      summary: prior.summary,
+      resolution: prior.suggestedAction,
+    }))
+}
+
+export const saveAnalysis = async (
+  prisma: PrismaClient,
+  ctx: Pick<RcaContext, 'orgId' | 'projectId'>,
+  subject: AnalysisSubject,
+  similarPast: SimilarAnalysis[],
+  outcome: RcaOutcome,
+): Promise<void> => {
+  await prisma.rcaReport.create({
+    data: {
+      orgId: ctx.orgId,
+      projectId: ctx.projectId,
+      executionId: subject.representative.executionId,
+      executionStartedAt: subject.representativeStartedAt,
+      signatureId: subject.signatureId,
+      summary: outcome.analysis.summary,
+      likelyCause: outcome.analysis.likelyCause,
+      suggestedAction: outcome.analysis.suggestedAction,
+      confidence: outcome.analysis.confidence,
+      similarPast: similarPast.map((prior) => ({ ...prior })),
+      llmModel: outcome.model,
+      promptVersion: outcome.promptVersion,
+      tokenCost: outcome.tokenCost,
+    },
+  })
 }
 
 export const processFailures = async (
@@ -279,48 +361,7 @@ export const processFailures = async (
     })
     if (alreadyReported) continue
 
-    const sameTest = group.testIdentityId
-      ? await prisma.rcaReport.findMany({
-          where: {
-            projectId: ctx.projectId,
-            signatureId: { not: group.signatureId },
-            execution: { testIdentityId: group.testIdentityId },
-          },
-          orderBy: { createdAt: 'desc' },
-          take: 3,
-          select: { signatureId: true, summary: true, suggestedAction: true },
-        })
-      : []
-    const clusterSiblings = group.clusterId
-      ? await prisma.rcaReport.findMany({
-          where: {
-            projectId: ctx.projectId,
-            signatureId: { not: group.signatureId },
-            signature: { clusterId: group.clusterId },
-            ...(group.testIdentityId
-              ? { execution: { testIdentityId: { not: group.testIdentityId } } }
-              : {}),
-          },
-          orderBy: { createdAt: 'desc' },
-          take: 3,
-          select: { signatureId: true, summary: true, suggestedAction: true },
-        })
-      : []
-
-    const seenSignatures = new Set<string>()
-    const similarPast = [...sameTest, ...clusterSiblings]
-      .filter((prior) => {
-        if (seenSignatures.has(prior.signatureId)) return false
-        seenSignatures.add(prior.signatureId)
-        return true
-      })
-      .slice(0, 4)
-      .map((prior) => ({
-        signatureId: prior.signatureId,
-        summary: prior.summary,
-        resolution: prior.suggestedAction,
-      }))
-
+    const similarPast = await priorAnalysesOf(prisma, ctx.projectId, group)
     let outcome
     try {
       outcome = await analyzeFailure(
@@ -340,23 +381,7 @@ export const processFailures = async (
       continue
     }
 
-    await prisma.rcaReport.create({
-      data: {
-        orgId: ctx.orgId,
-        projectId: ctx.projectId,
-        executionId: group.representative.executionId,
-        executionStartedAt: group.representativeStartedAt,
-        signatureId: group.signatureId,
-        summary: outcome.analysis.summary,
-        likelyCause: outcome.analysis.likelyCause,
-        suggestedAction: outcome.analysis.suggestedAction,
-        confidence: outcome.analysis.confidence,
-        similarPast,
-        llmModel: outcome.model,
-        promptVersion: outcome.promptVersion,
-        tokenCost: outcome.tokenCost,
-      },
-    })
+    await saveAnalysis(prisma, ctx, group, similarPast, outcome)
 
     spent += outcome.tokenCost
     workerMetrics.rcaGenerated.add(1)
