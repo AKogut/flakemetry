@@ -1,9 +1,8 @@
 import { formatDiscord } from './discord'
 import { type EmailSender, formatEmail } from './email'
 import type { NotificationEvent, NotificationType } from './message'
-import { deliverWebhook, type Lookup } from './outbound'
+import { deliverWebhook, type Lookup, postToPublicUrl, type WebhookDelivery } from './outbound'
 import { formatSlack } from './slack'
-import { assertSafeWebhookUrl, WEBHOOK_TIMEOUT_MS } from './webhook'
 
 export type ChannelKind = 'slack' | 'discord' | 'email' | 'webhook'
 
@@ -19,6 +18,7 @@ export interface Channel {
 export interface SendResult {
   ok: boolean
   status: number
+  error?: string
 }
 
 export type NotificationSender = (url: string, payload: unknown) => Promise<SendResult>
@@ -39,16 +39,16 @@ export interface Dispatcher {
   dispatch: (event: NotificationEvent) => Promise<void>
 }
 
-const defaultSender: NotificationSender = async (url, payload) => {
-  assertSafeWebhookUrl(url)
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(WEBHOOK_TIMEOUT_MS),
-  })
-  return { ok: response.ok, status: response.status }
-}
+const toSendResult = ({ ok, status, error }: WebhookDelivery): SendResult => ({
+  ok,
+  status: status ?? 0,
+  ...(status === undefined && error ? { error } : {}),
+})
+
+const failureOf = (channel: Channel, result: SendResult): string =>
+  result.error
+    ? `notify: ${channel.kind} channel ${channel.id} got nothing: ${result.error}`
+    : `notify: ${channel.kind} channel ${channel.id} returned ${result.status}`
 
 const format = (channel: Channel, event: NotificationEvent): unknown =>
   channel.kind === 'slack' ? formatSlack(event) : formatDiscord(event)
@@ -58,7 +58,13 @@ const defaultEmailSender: EmailSender = async () => {
 }
 
 export const createDispatcher = (options: DispatcherOptions): Dispatcher => {
-  const send = options.send ?? defaultSender
+  const { fetchImpl, lookup } = options
+  const send: NotificationSender =
+    options.send ??
+    (async (url, payload) =>
+      toSendResult(
+        await postToPublicUrl({ url, body: JSON.stringify(payload), fetchImpl, lookup }),
+      ))
   const sendEmail = options.sendEmail ?? defaultEmailSender
   const now = options.now ?? (() => Date.now())
   const window = options.dedupeWindowMs ?? 6 * 60 * 60 * 1000
@@ -85,9 +91,9 @@ export const createDispatcher = (options: DispatcherOptions): Dispatcher => {
   }
 
   /**
-   * A webhook channel goes out signed and through the stricter outbound path: unlike a Slack
-   * or Discord URL, the address here is arbitrary and typed by a user, so it gets DNS
-   * verification, no redirects and an HMAC the receiver can check.
+   * A webhook channel also goes out signed, with an HMAC the receiver can check. Every URL
+   * here is typed by a user or synced by a CI job, so Slack and Discord take the same path of
+   * DNS verification and no redirects.
    */
   async function deliver(channel: Channel, event: NotificationEvent): Promise<SendResult> {
     if (channel.kind === 'email') return sendEmail(channel.webhookUrl, formatEmail(event))
@@ -96,17 +102,18 @@ export const createDispatcher = (options: DispatcherOptions): Dispatcher => {
     if (!channel.secret) {
       throw new Error(`notify: webhook channel ${channel.id} has no signing secret`)
     }
-    const outcome = await deliverWebhook({
-      url: channel.webhookUrl,
-      secret: channel.secret,
-      event: event.type,
-      payload: { event: event.type, ...event },
-      deliveryId: `${channel.id}:${event.dedupeKey}`,
-      now: options.now,
-      fetchImpl: options.fetchImpl,
-      lookup: options.lookup,
-    })
-    return { ok: outcome.ok, status: outcome.status ?? 0 }
+    return toSendResult(
+      await deliverWebhook({
+        url: channel.webhookUrl,
+        secret: channel.secret,
+        event: event.type,
+        payload: { event: event.type, ...event },
+        deliveryId: `${channel.id}:${event.dedupeKey}`,
+        now: options.now,
+        fetchImpl,
+        lookup,
+      }),
+    )
   }
 
   async function dispatchOrThrow(event: NotificationEvent): Promise<void> {
@@ -124,9 +131,7 @@ export const createDispatcher = (options: DispatcherOptions): Dispatcher => {
         const result = await deliver(channel, event)
         if (!result.ok) {
           suppressedUntil.delete(key)
-          onError(
-            new Error(`notify: ${channel.kind} channel ${channel.id} returned ${result.status}`),
-          )
+          onError(new Error(failureOf(channel, result)))
         }
       } catch (error) {
         suppressedUntil.delete(key)

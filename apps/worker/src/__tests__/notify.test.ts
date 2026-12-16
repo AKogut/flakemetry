@@ -3,6 +3,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createEventBus } from '../events'
 import { startNotifications } from '../notify'
 
+const PUBLIC_HOST = 'https://8.8.8.8'
+const SLACK = `${PUBLIC_HOST}/slack`
+const DISCORD = `${PUBLIC_HOST}/discord`
+
 describe('startNotifications', () => {
   const realFetch = global.fetch
 
@@ -20,7 +24,7 @@ describe('startNotifications', () => {
 
     const events = createEventBus()
     const enabled = startNotifications(events, {
-      FLAKEMETRY_SLACK_WEBHOOK: 'https://hooks.slack.test/abc',
+      FLAKEMETRY_SLACK_WEBHOOK: SLACK,
       FLAKEMETRY_DASHBOARD_URL: 'https://flakemetry.example.com',
     })
     expect(enabled).toBe(true)
@@ -33,10 +37,9 @@ describe('startNotifications', () => {
       filePath: 'e2e/login.spec.ts',
       score: 0.82,
     })
-    await new Promise((resolve) => setImmediate(resolve))
+    await vi.waitFor(() => expect(calls).toHaveLength(1))
 
-    expect(calls).toHaveLength(1)
-    expect(calls[0]?.url).toBe('https://hooks.slack.test/abc')
+    expect(calls[0]?.url).toBe(SLACK)
     const json = JSON.stringify(calls[0]?.body)
     expect(json).toContain('logs in')
     expect(json).toContain('https://flakemetry.example.com/projects/p1/tests/t1')
@@ -51,8 +54,8 @@ describe('startNotifications', () => {
 
     const events = createEventBus()
     startNotifications(events, {
-      FLAKEMETRY_SLACK_WEBHOOK: 'https://slack.test',
-      FLAKEMETRY_DISCORD_WEBHOOK: 'https://discord.test',
+      FLAKEMETRY_SLACK_WEBHOOK: SLACK,
+      FLAKEMETRY_DISCORD_WEBHOOK: DISCORD,
       FLAKEMETRY_NOTIFY_EVENTS: 'quarantine_changed',
     })
 
@@ -72,10 +75,10 @@ describe('startNotifications', () => {
       quarantined: true,
       reason: 'auto',
     })
-    await new Promise((resolve) => setImmediate(resolve))
+    await vi.waitFor(() => expect(urls).toHaveLength(2))
+    await new Promise((resolve) => setTimeout(resolve, 50))
 
-    expect(urls.filter((url) => url === 'https://slack.test')).toHaveLength(1)
-    expect(urls.filter((url) => url === 'https://discord.test')).toHaveLength(1)
+    expect([...urls].sort()).toEqual([DISCORD, SLACK])
   })
 
   it('names a test with no suite properly and sends Discord no empty field', async () => {
@@ -88,7 +91,7 @@ describe('startNotifications', () => {
 
     const events = createEventBus()
     startNotifications(events, {
-      FLAKEMETRY_DISCORD_WEBHOOK: 'https://discord.test/api/webhooks/1',
+      FLAKEMETRY_DISCORD_WEBHOOK: DISCORD,
     })
     events.emit('flaky.detected', {
       testIdentityId: 't1',

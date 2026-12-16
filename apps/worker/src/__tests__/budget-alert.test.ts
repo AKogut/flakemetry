@@ -17,7 +17,7 @@ describe('the AI budget alert reaches a channel', () => {
     const enabled = startNotifications(
       events,
       {
-        FLAKEMETRY_SLACK_WEBHOOK: 'https://hooks.slack.com/services/probe',
+        FLAKEMETRY_SLACK_WEBHOOK: 'https://8.8.8.8/services/probe',
         FLAKEMETRY_NOTIFY_EVENTS: 'ai_budget_spent',
       },
       () => Promise.resolve([]),
@@ -49,7 +49,7 @@ describe('the AI budget alert reaches a channel', () => {
     startNotifications(
       events,
       {
-        FLAKEMETRY_SLACK_WEBHOOK: 'https://hooks.slack.com/services/probe',
+        FLAKEMETRY_SLACK_WEBHOOK: 'https://8.8.8.8/services/probe',
         FLAKEMETRY_NOTIFY_EVENTS: 'ai_budget_spent',
       },
       () => Promise.resolve([]),

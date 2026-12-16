@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { assertSafeWebhookUrl, isSafeWebhookUrl } from '../webhook'
+import { isSafeWebhookUrl } from '../webhook'
 
 describe('isSafeWebhookUrl', () => {
   it('accepts public https webhooks', () => {
@@ -30,10 +30,5 @@ describe('isSafeWebhookUrl', () => {
   it('rejects malformed input', () => {
     expect(isSafeWebhookUrl('not-a-url')).toBe(false)
     expect(isSafeWebhookUrl('')).toBe(false)
-  })
-
-  it('assertSafeWebhookUrl throws on unsafe urls', () => {
-    expect(() => assertSafeWebhookUrl('http://10.0.0.1/x')).toThrow()
-    expect(() => assertSafeWebhookUrl('https://hooks.slack.com/x')).not.toThrow()
   })
 })
