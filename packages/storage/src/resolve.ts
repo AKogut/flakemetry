@@ -21,6 +21,7 @@ export const resolveObjectStore = (
     bucket,
     region: env.FLAKEMETRY_S3_REGION || undefined,
     endpoint: env.FLAKEMETRY_S3_ENDPOINT || undefined,
+    publicEndpoint: env.FLAKEMETRY_S3_PUBLIC_ENDPOINT || undefined,
     accessKeyId: env.FLAKEMETRY_S3_ACCESS_KEY_ID || env.AWS_ACCESS_KEY_ID || undefined,
     secretAccessKey: env.FLAKEMETRY_S3_SECRET_ACCESS_KEY || env.AWS_SECRET_ACCESS_KEY || undefined,
     ...(forcePathStyle !== undefined ? { forcePathStyle } : {}),

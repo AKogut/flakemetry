@@ -63,7 +63,7 @@ const app = buildApp({
   pluginTimeoutMs: resolvePluginTimeout(process.env),
   store: resolveObjectStore(process.env),
   logger: {
-    level: process.env.LOG_LEVEL ?? 'info',
+    level: process.env.LOG_LEVEL || 'info',
     redact: ['req.headers.authorization'],
   },
   maxQueueDepth,

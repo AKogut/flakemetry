@@ -89,6 +89,10 @@ spec:
                 secretKeyRef:
                   name: {{ include "flakemetry.secretName" . }}
                   key: s3-secret-access-key
+            - name: FLAKEMETRY_ARTIFACT_RETENTION_DAYS
+              value: {{ .Values.worker.retention.artifactDays | quote }}
+            - name: FLAKEMETRY_EXECUTION_RETENTION_DAYS
+              value: {{ .Values.worker.retention.executionDays | quote }}
             {{- if .Values.ai.enabled }}
             - name: FLAKEMETRY_AI_RCA
               value: 'true'

@@ -1,4 +1,4 @@
-Flakemetry {{ .Chart.AppVersion }} is installed as release "{{ .Release.Name }}".
+Flakemetry {{ .Values.image.tag }} is installed as release "{{ .Release.Name }}".
 
 Components:
   api     — ingestion API   ({{ if .Values.api.autoscaling.enabled }}HPA {{ .Values.api.autoscaling.minReplicas }}–{{ .Values.api.autoscaling.maxReplicas }}{{ else }}{{ .Values.api.replicaCount }} replicas{{ end }})

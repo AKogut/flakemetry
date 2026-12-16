@@ -99,9 +99,9 @@ reporters at the ingest host, and runs start flowing.
 
 ## What scales, and how
 
-`api` and `worker` are stateless and ship with CPU-target HorizontalPodAutoscalers, so
-ingestion and processing scale independently with load. The durable Postgres queue lets the
-worker fleet lag under a spike and catch up without dropping data. See
+`api`, `worker` and `web` are stateless and ship with CPU-target HorizontalPodAutoscalers, so
+ingestion, processing and the dashboard scale independently with load. The durable Postgres
+queue lets the worker fleet lag under a spike and catch up without dropping data. See
 [`RUNBOOK.md`](RUNBOOK.md) for scaling guidance and SLOs.
 
 ## Watching it
