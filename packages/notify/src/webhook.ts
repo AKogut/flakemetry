@@ -23,7 +23,15 @@ const isBlockedHost = (hostname: string): boolean => {
     return true
   }
   if (host === '::1' || host === '::') return true
-  if (host.startsWith('fc') || host.startsWith('fd') || host.startsWith('fe80')) return true
+  // The fc/fd/fe80 prefixes name private IPv6 ranges, so they count only when the
+  // host is an IPv6 address (it contains a colon) — a DNS name such as
+  // fd.acme.com or fcbarcelona.com is a public host, not a private address.
+  if (
+    host.includes(':') &&
+    (host.startsWith('fc') || host.startsWith('fd') || host.startsWith('fe80'))
+  ) {
+    return true
+  }
   if (host.startsWith('::ffff:')) return isBlockedHost(host.slice('::ffff:'.length))
   return PRIVATE_V4.some((range) => range.test(host))
 }
