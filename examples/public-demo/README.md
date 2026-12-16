@@ -50,7 +50,7 @@ The worker's own code writes these analyses, so the prompt, the scrubbing of sec
 and the evidence it carries are the ones an instance has. Three things differ, because the
 database is new every night and the key is paid for:
 
-- An analysis is saved in `analyses.json` on the `demo-history` branch, under its project and the hash of the failure's signature, and put back the next night. A failure is paid for once.
+- An analysis is saved in `analyses.json` on the `demo-history` branch, under its project and the hash of the failure's signature, and put back the next night. A failure is paid for once. When the worker computes signatures differently, the entry moves to the new hash of the failure it was written for.
 - Only failures a visitor can see are analysed: the newest failure of each test, which is the one its page opens on. Those shared by the most tests go first, and the projects take turns.
 - A failure whose log named no error is skipped, because there is nothing to analyse.
 
