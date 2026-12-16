@@ -1,5 +1,17 @@
 # @flakemetry/worker
 
+## 0.1.2
+
+### Patch Changes
+
+- Updated dependencies [d3f1991]
+  - @flakemetry/contracts@1.0.0
+  - @flakemetry/core@1.0.0
+  - @flakemetry/ai@0.0.11
+  - @flakemetry/plugin-host@0.0.8
+  - @flakemetry/queries@0.0.11
+  - @flakemetry/storage@0.0.11
+
 ## 0.1.1
 
 ### Patch Changes
