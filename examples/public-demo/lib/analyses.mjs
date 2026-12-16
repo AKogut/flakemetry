@@ -29,20 +29,48 @@ export const shortCause = (cause) => {
   return `${cut.slice(0, cut.lastIndexOf(' ')).replace(/[\s,;:(]+$/, '')}…`
 }
 
+const errorOf = (message) =>
+  (sentencesOf((message ?? '').replace(/\s+/g, ' ').trim())[0] ?? '').trimEnd()
+
+export const oneRowPerEvent = (analysed) => {
+  const events = new Map()
+  for (const entry of analysed) {
+    const event = `${entry.runId} ${entry.error}`
+    if (!events.has(event)) events.set(event, entry)
+  }
+  const runs = new Set()
+  const first = []
+  const rest = []
+  for (const entry of events.values()) {
+    ;(runs.has(entry.runId) ? rest : first).push(entry)
+    runs.add(entry.runId)
+  }
+  return [...first, ...rest]
+}
+
+const withRunAndError = async (prisma, failures) => {
+  const executions = await prisma.testExecution.findMany({
+    where: { id: { in: failures.map((failure) => failure.executionId) } },
+    select: { id: true, runId: true, errorMessage: true },
+  })
+  const byId = new Map(executions.map((execution) => [execution.id, execution]))
+  return failures.map((failure) => {
+    const { runId, errorMessage } = byId.get(failure.executionId)
+    return { ...failure, runId, error: errorOf(errorMessage) }
+  })
+}
+
 export const analysedFailuresOf = async (prisma, projects) => {
   const analysed = []
   for (const project of projects) {
-    const bySignature = new Map()
-    for (const failure of await shownFailures(prisma, project.projectId)) {
-      if (!failure.errorSignatureId) continue
-      const same = bySignature.get(failure.errorSignatureId) ?? []
-      bySignature.set(failure.errorSignatureId, [...same, failure])
-    }
-
+    const shown = (await shownFailures(prisma, project.projectId)).filter(
+      (failure) => failure.errorSignatureId,
+    )
+    const failures = await withRunAndError(prisma, shown)
     const reports = await prisma.rcaReport.findMany({
       where: {
         projectId: project.projectId,
-        signatureId: { in: [...bySignature.keys()] },
+        signatureId: { in: [...new Set(failures.map((failure) => failure.errorSignatureId))] },
         llmModel: { not: KNOWN_ISSUE_MODEL },
       },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -54,12 +82,16 @@ export const analysedFailuresOf = async (prisma, projects) => {
         llmModel: true,
       },
     })
+
+    const seen = new Set()
     for (const report of reports) {
-      const failures = bySignature.get(report.signatureId)
-      if (!failures) continue
-      bySignature.delete(report.signatureId)
+      if (seen.has(report.signatureId)) continue
+      seen.add(report.signatureId)
+      const alike = failures.filter((failure) => failure.errorSignatureId === report.signatureId)
       const writtenFor =
-        failures.find((failure) => failure.executionId === report.executionId) ?? failures[0]
+        alike.find((failure) => failure.executionId === report.executionId) ?? alike[0]
+      const sameEvent = (failure) =>
+        failure.runId === writtenFor.runId && failure.error === writtenFor.error
       const test = await prisma.testIdentity.findUniqueOrThrow({
         where: { id: writtenFor.testIdentityId },
         select: { id: true, title: true, fingerprint: true },
@@ -67,12 +99,17 @@ export const analysedFailuresOf = async (prisma, projects) => {
       analysed.push({
         project,
         test,
-        tests: failures.length,
+        runId: writtenFor.runId,
+        error: writtenFor.error,
+        tests: failures.filter(sameEvent).length,
+        alike: alike.filter(sameEvent).length,
         likelyCause: report.likelyCause,
         confidence: report.confidence,
         model: report.llmModel,
       })
     }
   }
-  return analysed.sort((a, b) => b.tests - a.tests || a.test.title.localeCompare(b.test.title))
+  return analysed.sort(
+    (a, b) => b.tests - a.tests || b.alike - a.alike || a.test.title.localeCompare(b.test.title),
+  )
 }

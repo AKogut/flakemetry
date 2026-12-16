@@ -54,6 +54,10 @@ database is new every night and the key is paid for:
 - Only failures a visitor can see are analysed: the newest failure of each test, which is the one its page opens on. Those shared by the most tests go first, and the projects take turns.
 - A failure whose log named no error is skipped, because there is nothing to analyse.
 
+The table on the first page has a row for each event: the tests that failed with the same error in
+the same run. It shows the analysis that fits the most of them, and runs take turns, so one bad night
+does not fill the table. Every analysed test still has its own page.
+
 The key is the repository secret `DEMO_AI_API_KEY`. Without it the build still works: saved analyses
 stay, and nothing new is written. `demo.yml` sets the model and the number of analyses a night, and
 the run's summary prints each new one with its tokens. To have a failure analysed again, delete its
