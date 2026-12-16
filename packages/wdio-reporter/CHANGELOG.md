@@ -1,5 +1,12 @@
 # @flakemetry/wdio-reporter
 
+## 1.0.2
+
+### Patch Changes
+
+- Updated dependencies [3424a7c]
+  - @flakemetry/sdk@1.1.0
+
 ## 1.0.1
 
 ### Patch Changes
