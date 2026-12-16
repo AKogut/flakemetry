@@ -114,6 +114,7 @@ export default defineConfigWithTheme<ThemeConfig>({
           items: [
             { text: 'Configuration', link: '/reference/configuration' },
             { text: 'API reference', link: '/reference/api' },
+            { text: 'Versions and compatibility', link: '/reference/versioning' },
             { text: 'Data governance', link: '/reference/data-governance' },
             { text: 'Threat model', link: '/reference/threat-model' },
           ],

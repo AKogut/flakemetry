@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -69,6 +70,8 @@ jobs:
           done
 
       - run: pnpm format:check
+
+      - run: node --test 'scripts/**/*.test.mjs'
 
       - run: pnpm turbo run build lint typecheck ${{ github.event_name == 'pull_request' && '--affected' || '' }}
         env:
