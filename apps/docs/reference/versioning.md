@@ -142,7 +142,7 @@ sections above say about `/v1`, the conventions and the migrations.
 
 Package versions and release dates move separately. A package that did not change keeps its
 version through any number of releases, and the release notes are where the two meet. Each release
-also keeps [a copy of this documentation](/versions) as it was that day.
+also keeps [a copy of this documentation](https://akogut.github.io/flakemetry/versions) as it was that day.
 
 ## Which versions get fixes
 
