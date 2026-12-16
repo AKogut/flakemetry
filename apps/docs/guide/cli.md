@@ -5,7 +5,8 @@ shell. Run it with `npx @flakemetry/cli <command>`, or install it as a dev depen
 the `flakemetry` command to the scripts in your `package.json`.
 
 All commands read `FLAKEMETRY_ENDPOINT` and `FLAKEMETRY_TOKEN` from the environment;
-`--endpoint` and `--token` override them.
+`--endpoint` and `--token` override them. `flakemetry discord` is the exception: it talks to no
+Flakemetry server.
 
 ## `flakemetry run -- <command>`
 
@@ -134,6 +135,51 @@ e2e:
     - npx @flakemetry/cli run -- npx playwright test || true
     - npx @flakemetry/cli gate --base "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
 ```
+
+## `flakemetry discord [files...]`
+
+Reads the result files of one run and posts one message about it to Discord. It needs no
+Flakemetry server, only a [webhook](/guide/notifications#discord) in `FLAKEMETRY_DISCORD_WEBHOOK`.
+
+```bash
+flakemetry discord results/run.json
+flakemetry discord --title "Nightly regression" \
+  --suite "Web=results/web" --suite "API=junit.xml" --suite "iOS=results/ios/*.json"
+flakemetry discord --suite "Web=results/web" --dry-run   # print the message, send nothing
+```
+
+It tells three formats apart by their content: the files the Flakemetry reporters write, JUnit XML,
+and the output of `xcrun xcresulttool get test-results tests`.
+
+| Option | Meaning |
+| --- | --- |
+| `--suite "<name>=<path>"` | A suite and its file, folder or quoted glob. Repeat it for more suites, or repeat a name to give one suite several paths |
+| `--title <text>` | What ran. `Test run` by default |
+| `--history-url <url>` | A link to the history of the tests |
+| `--only-failures` | Post only when a test failed or was flaky, or when results are missing |
+| `--dry-run` | Print the message and send nothing. Needs no webhook |
+| `--fail-on-error` | Exit `1` when the message could not be sent |
+
+The message has a line per suite, the failed tests grouped by the first line of their error, the
+flaky tests, and links to the GitHub Actions run and the commit. It turns red when a test failed,
+and also when a suite has no results, a file cannot be read, or a run did not pass although no test
+failed, which is what a global timeout looks like.
+
+- **The last attempt decides.** A test that failed and then passed is flaky. WebdriverIO writes a
+  second try of a spec file to its own `…-retry1.json`, and those files are read as one.
+- **A folder or a glob** reads the `.json` and `.xml` files it finds. When some of them come from a
+  Flakemetry reporter, the others are left out, because they usually hold the same run, and stderr
+  names them. Give a suite of its own to results that are not a copy.
+- **Secrets and personal data** are scrubbed from test names and errors before anything is cut to
+  Discord's limits. Nothing in a message can ping anyone.
+- **The webhook** must be a `https://discord.com/api/webhooks/…` or
+  `https://discordapp.com/api/webhooks/…` URL. It is never printed and has no option, because an
+  option ends up in logs.
+
+Without the variable, as in a run from a fork or by Dependabot, the command says so in one line and
+exits `0`. It also exits `0` when Discord refuses the message, unless you pass `--fail-on-error`. A
+wrong option exits `1`. When Discord asks it to slow down, the command waits up to a minute and
+tries once more.
 
 ## `flakemetry doctor`
 

@@ -2,6 +2,7 @@ import { Command } from 'commander'
 
 import { allureCommand } from './commands/allure'
 import { configCommand } from './commands/config'
+import { discordCommand } from './commands/discord'
 import { doctorCommand } from './commands/doctor'
 import { flakyCommand } from './commands/flaky'
 import { gateCommand } from './commands/gate'
@@ -31,7 +32,15 @@ export * from './commands/run'
 export * from './commands/upload'
 export * from './config-loader'
 export * from './registry'
-export { allureCommand, configCommand, importCommand, junitCommand, uploadCommand, xcresultCommand }
+export {
+  allureCommand,
+  configCommand,
+  discordCommand,
+  importCommand,
+  junitCommand,
+  uploadCommand,
+  xcresultCommand,
+}
 
 declare const __CLI_VERSION__: string | undefined
 
@@ -49,6 +58,7 @@ export const createDefaultRegistry = (): CommandRegistry =>
     .add(flakyCommand)
     .add(quarantineCommand)
     .add(gateCommand)
+    .add(discordCommand)
     .add(doctorCommand)
 
 export const buildProgram = (

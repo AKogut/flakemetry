@@ -57,6 +57,7 @@
   },
   "dependencies": {
     "@flakemetry/contracts": "workspace:*",
+    "@flakemetry/core": "workspace:*",
     "@flakemetry/sdk": "workspace:*",
     "commander": "^15.1.0",
     "yaml": "^2.9.1"
