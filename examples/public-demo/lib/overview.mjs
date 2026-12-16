@@ -7,7 +7,7 @@ import {
 import { findSharedFailures, isMassFailureRun } from '@flakemetry/core'
 
 import { MOBILE_RUNNERS } from '../projects.mjs'
-import { ANALYSES_SHOWN, shortCause } from './analyses.mjs'
+import { ANALYSES_SHOWN, oneRowPerEvent, shortCause } from './analyses.mjs'
 import { escapeHtml, testCaseIdOf } from './site.mjs'
 
 const number = (value) => new Intl.NumberFormat('en').format(value)
@@ -169,7 +169,7 @@ const browserTestsParagraph = (project, tests) =>
 const analysesSection = (analysed) => {
   if (analysed.length === 0) return ''
   const models = [...new Set(analysed.map((entry) => entry.model))].sort()
-  const rows = analysed
+  const rows = oneRowPerEvent(analysed)
     .slice(0, ANALYSES_SHOWN)
     .map(
       ({ project, test, tests, likelyCause, confidence }) => `<tr>
@@ -186,8 +186,9 @@ const analysesSection = (analysed) => {
     ${models.map((model) => `<code>${escapeHtml(model)}</code>`).join(' and ')}. It saw the name of
     the test, the error with secrets and addresses removed, how the test did in the runs before,
     and analyses of similar failures, but not the code. So read an analysis as a first guess that
-    can be wrong, and its confidence as the model's own. The table gives the start of each cause.
-    Open the test for the rest of it and what to do next.
+    can be wrong, and its confidence as the model's own. Tests that failed with the same error in one
+    run share a row. The table gives the start of each cause. Open the test for the rest of it and
+    what to do next.
   </p>
   <div class="card"><table><thead><tr><th>Test</th><th>Likely cause</th><th class="numeric">Confidence</th></tr></thead><tbody>${rows}</tbody></table></div>`
 }
