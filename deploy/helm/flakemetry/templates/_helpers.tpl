@@ -22,9 +22,7 @@
 {{- define "flakemetry.labels" -}}
 helm.sh/chart: {{ include "flakemetry.chart" . }}
 {{ include "flakemetry.selectorLabels" . }}
-{{- if .Chart.AppVersion }}
-app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
-{{- end }}
+app.kubernetes.io/version: {{ .Values.image.tag | toString | quote }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end -}}
 
@@ -73,6 +71,8 @@ app.kubernetes.io/instance: {{ .Release.Name }}
   value: {{ .Values.storage.bucket | quote }}
 - name: FLAKEMETRY_S3_ENDPOINT
   value: {{ .Values.storage.endpoint | quote }}
+- name: FLAKEMETRY_S3_PUBLIC_ENDPOINT
+  value: {{ .Values.storage.publicEndpoint | quote }}
 - name: FLAKEMETRY_S3_REGION
   value: {{ .Values.storage.region | quote }}
 - name: FLAKEMETRY_S3_FORCE_PATH_STYLE

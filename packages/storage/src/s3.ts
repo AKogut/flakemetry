@@ -18,25 +18,29 @@ export interface S3ObjectStoreOptions {
   bucket: string
   region?: string
   endpoint?: string
+  publicEndpoint?: string
   accessKeyId?: string
   secretAccessKey?: string
   forcePathStyle?: boolean
 }
 
 export const createS3ObjectStore = (options: S3ObjectStoreOptions): ObjectStore => {
-  const client = new S3Client({
-    region: options.region ?? 'us-east-1',
-    ...(options.endpoint ? { endpoint: options.endpoint } : {}),
-    forcePathStyle: options.forcePathStyle ?? Boolean(options.endpoint),
-    ...(options.accessKeyId && options.secretAccessKey
-      ? {
-          credentials: {
-            accessKeyId: options.accessKeyId,
-            secretAccessKey: options.secretAccessKey,
-          },
-        }
-      : {}),
-  })
+  const clientFor = (endpoint: string | undefined): S3Client =>
+    new S3Client({
+      region: options.region ?? 'us-east-1',
+      ...(endpoint ? { endpoint } : {}),
+      forcePathStyle: options.forcePathStyle ?? Boolean(endpoint),
+      ...(options.accessKeyId && options.secretAccessKey
+        ? {
+            credentials: {
+              accessKeyId: options.accessKeyId,
+              secretAccessKey: options.secretAccessKey,
+            },
+          }
+        : {}),
+    })
+  const client = clientFor(options.endpoint)
+  const signer = options.publicEndpoint ? clientFor(options.publicEndpoint) : client
   const bucket = options.bucket
 
   return {
@@ -44,7 +48,7 @@ export const createS3ObjectStore = (options: S3ObjectStoreOptions): ObjectStore 
 
     presignUpload(key, contentType, options = {}) {
       return getSignedUrl(
-        client,
+        signer,
         new PutObjectCommand({
           Bucket: bucket,
           Key: key,
@@ -56,7 +60,7 @@ export const createS3ObjectStore = (options: S3ObjectStoreOptions): ObjectStore 
     },
 
     presignDownload(key, ttlSeconds = DEFAULT_DOWNLOAD_TTL_SECONDS) {
-      return getSignedUrl(client, new GetObjectCommand({ Bucket: bucket, Key: key }), {
+      return getSignedUrl(signer, new GetObjectCommand({ Bucket: bucket, Key: key }), {
         expiresIn: ttlSeconds,
       })
     },
