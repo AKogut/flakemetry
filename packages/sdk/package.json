@@ -1,6 +1,6 @@
 {
   "name": "@flakemetry/sdk",
-  "version": "0.5.1",
+  "version": "1.0.0",
   "description": "OpenTelemetry test instrumentation and ingest client",
   "license": "MIT",
   "engines": {
