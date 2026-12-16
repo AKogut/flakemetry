@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 import type { LlmProvider } from './provider'
-import { type ScrubbableError, scrubError } from './scrub'
+import { type ScrubbableError, scrubError, scrubText } from './scrub'
 
 export const rcaAnalysisSchema = z.object({
   summary: z.string().min(1),
@@ -188,8 +188,22 @@ const undatedLines = (input: RcaInput): string[] => {
   ]
 }
 
-export const buildRcaPrompt = (input: RcaInput): string => {
-  const error = scrubError(input.error)
+const scrubInput = (input: RcaInput): RcaInput => ({
+  ...input,
+  testTitle: scrubText(input.testTitle),
+  suite: scrubText(input.suite),
+  filePath: scrubText(input.filePath),
+  error: scrubError(input.error),
+  similarPast: input.similarPast?.map((prior) => ({
+    ...prior,
+    summary: scrubText(prior.summary),
+    resolution: scrubText(prior.resolution),
+  })),
+})
+
+export const buildRcaPrompt = (raw: RcaInput): string => {
+  const input = scrubInput(raw)
+  const { error } = input
   const lines = [`Test: ${input.suite} › ${input.testTitle}`, `File: ${input.filePath}`]
   if (input.flakyScore != null) lines.push(`Current flaky score: ${input.flakyScore.toFixed(2)}`)
   lines.push(`Error type: ${error.type ?? 'unknown'}`, `Error message: ${error.message}`)
