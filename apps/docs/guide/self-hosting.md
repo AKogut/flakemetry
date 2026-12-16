@@ -41,7 +41,8 @@ pnpm demo   # resets the database and seeds the demo dataset in one command
 
 Then walk the story in the dashboard:
 
-1. **Flaky board** — every test ranked by a transparent score, worst first.
+1. **Flaky board** — the tests that have flaked or failed, ranked by a transparent score, worst
+   first.
 2. **Test detail** — that score broken into reason codes (same commit different result ·
    pass-on-rerun · …).
 3. **RCA panel** — the `orders` regression, explained with a likely cause and a suggested

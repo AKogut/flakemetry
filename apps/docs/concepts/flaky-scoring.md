@@ -25,12 +25,22 @@ non-determinism from genuine regressions.
 Every score is explainable. It ships with **reason codes** — the human-readable evidence
 behind the number:
 
-- **same commit, different result** — flip-flopped outcomes with no code change.
-- **pass-on-rerun** — failed, then passed on a retry inside the same run. A failure one night and
-  a pass the next is not a rerun, so a report with no retry data never shows this. A JUnit report
-  has it only from a runner that writes its reruns ([Retries](/guide/junit#retries)).
-- **intermittent across branches** — fails on some branches and not others for no code
-  reason.
+| Code | Shown when |
+| --- | --- |
+| `SAME_SHA_VARIANCE` | The test passed and failed on the same commit |
+| `RECENT_INSTABILITY` | Recent failures, weighted by age, are more than 35% of the evidence |
+| `HIGH_FLIP_RATE` | The verdict changed in more than 30% of consecutive executions |
+| `PASS_ON_RERUN` | More than 20% of the retried runs failed first and passed on a retry |
+| `MIXED_OUTCOMES` | Passes and failures are mixed, with an entropy above 0.5 of 1 |
+| `FAIL_ISOLATION` | The test failed at least twice, and was the only failure in more than half of those runs |
+| `MASS_FAILURES_SET_ASIDE` | Failures were left out because [most of a suite failed at once](#when-most-of-a-suite-fails-at-once) |
+| `SHARED_FAILURES_SET_ASIDE` | Failures were left out because [many tests failed the same way](#when-many-tests-fail-the-same-way) |
+| `STABLE` | None of the above |
+| `NEVER_EXECUTED` | The test was skipped in every run, so there is nothing to score |
+
+A rerun is a retry inside the same run. A failure one night and a pass the next is not one, so a
+report with no retry data never shows `PASS_ON_RERUN`. A JUnit report has it only from a runner that
+writes its reruns ([Retries](/guide/junit#retries)).
 
 Because the reasons travel with the score, you can trust it or challenge it — you are never
 handed a black-box number.

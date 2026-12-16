@@ -61,21 +61,42 @@ Each export writes a row to the audit log with who asked, when, and how much was
 a dashboard download records the user's email, an API call records the token id. The
 history is on the **Data** page.
 
+## What is stored
+
+Credentials that a test prints in an error, such as tokens, keys, passwords and logins in URLs, are
+taken out before the message and the stack are stored. They are found by their shape, so a secret
+that looks like an ordinary word stays. Email addresses, IP addresses and user names in home
+paths are kept, because they often say why a test failed. Test titles and file paths are stored as they are.
+What a model is sent has all of these removed, as
+[AI root-cause analysis](/concepts/ai-rca#what-the-model-is-sent) describes.
+
+This applies to what arrives from release `v2026.12.16.2` on. Errors stored by an earlier release
+stay as they were until retention or a deletion removes them.
+
 ## Retention
 
-Two windows, both optional, set per project on the **Policy** page or globally by the
-operator:
+Two windows and two caps, all optional, set per project on the **Policy** page or globally by
+the operator:
 
 | Setting | Environment default | What it prunes |
 | --- | --- | --- |
 | `executionRetentionDays` | `FLAKEMETRY_EXECUTION_RETENTION_DAYS` | Raw executions and their spans |
 | `artifactRetentionDays` | `FLAKEMETRY_ARTIFACT_RETENTION_DAYS` | Objects in the artifact bucket |
+| `storageMaxExecutions` | `FLAKEMETRY_STORAGE_MAX_EXECUTIONS` | The oldest raw executions beyond the count |
+| `storageMaxArtifactMb` | `FLAKEMETRY_STORAGE_MAX_ARTIFACT_MB` | The oldest artifacts beyond the size |
 
-Unset means kept forever. The worker sweeps every six hours.
+With neither a window nor a cap, data is kept forever. The worker sweeps when it starts and every
+six hours after that.
 
-Artifacts are never pruned before the executions that point at them: an execution linking
-to a screenshot that no longer exists is worse than either keeping both or dropping both.
-If you set an artifact window shorter than the execution window, the execution window wins.
+The ways to install Flakemetry set the windows for you. The quickstart's `.env.example`, the
+production compose stack and the Helm chart all keep executions and artifacts for 90 days until you
+change it.
+
+The artifact window never removes an object before the executions that point at it: an execution
+linking to a screenshot that no longer exists is worse than either keeping both or dropping both.
+If you set an artifact window shorter than the execution window, the execution window wins. With
+an artifact window and no execution window, nothing is removed. The artifact **cap** is different:
+it goes by age and size alone, so it can remove a screenshot whose execution is still there.
 
 Daily rollups outlive the raw executions they were computed from. That is deliberate —
 they carry no error text, no artifact keys and no identifiers beyond the test itself, which
