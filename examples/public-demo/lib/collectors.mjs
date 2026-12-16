@@ -1,6 +1,7 @@
 import { globSync, readFileSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 
+import { MOBILE_JOBS } from '../projects.mjs'
 import {
   allureBatch,
   junitBatch,
@@ -118,6 +119,26 @@ export const COLLECTORS = {
       },
     },
   ],
+}
+
+export const JOBS = {
+  'restful-booker': {
+    workflow: 'report.yml',
+    variantOf: (job) => (job.name.startsWith('Test and ') ? 'live' : null),
+    passesWhenTestsFail: true,
+    alreadyHas: (known, runId) => known.has(`r${runId}-live`) || known.has(`r${runId}-local`),
+  },
+  mobile: {
+    workflow: 'nightly-e2e.yml',
+    variantOf: (job) =>
+      MOBILE_JOBS.find((candidate) => job.name.startsWith(candidate.match))?.variant ?? null,
+    alreadyHas: (known, runId, variant) => known.has(`r${runId}-${variant}`),
+  },
+}
+
+export const conclusionOf = (rule, jobs, variant) => {
+  const conclusion = jobs.find((job) => rule.variantOf(job) === variant)?.conclusion
+  return rule.passesWhenTestsFail && conclusion === 'success' ? undefined : conclusion
 }
 
 export const isCollectable = (artifact) =>
