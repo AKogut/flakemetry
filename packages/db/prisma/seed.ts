@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto'
 
 import type { Prisma, RunStatus, TestStatus } from '@prisma/client'
 
-import { createPrismaClient, refreshRunCounts } from '../src/index'
+// Not from '../src/index': that loads workspace packages, and the seed also runs before a build.
+import { createPrismaClient } from '../src/client'
+import { refreshRunCounts } from '../src/run-counts'
 
 const prisma = createPrismaClient()
 
