@@ -11,6 +11,7 @@ import {
   parseTemperature,
   resolveOllamaHost,
   resolveProvider,
+  THINKING_TOKENS,
 } from '../providers'
 import { analyzeFailure } from '../rca'
 
@@ -222,6 +223,22 @@ describe('createClaudeProvider', () => {
     expect(body).not.toHaveProperty('top_p')
     expect(body).not.toHaveProperty('top_k')
     expect(options).toEqual({ timeout: 5_000, signal: caller.signal })
+  })
+
+  it('leaves room to think on top of the answer, since one limit covers both', async () => {
+    const create = vi.fn(async () => ({
+      content: [{ type: 'text', text: '{"ok":true}' }],
+      usage: { input_tokens: 7, output_tokens: 3 },
+    }))
+    const client = { messages: { create } } as unknown as Anthropic
+
+    await createClaudeProvider({ client }).complete({ system: 's', prompt: 'p', maxTokens: 300 })
+    await createClaudeProvider({ client }).complete({ system: 's', prompt: 'p' })
+
+    const limits = (create.mock.calls as unknown as [{ max_tokens: number }][]).map(
+      ([body]) => body.max_tokens,
+    )
+    expect(limits).toEqual([300 + THINKING_TOKENS, 1024 + THINKING_TOKENS])
   })
 })
 
