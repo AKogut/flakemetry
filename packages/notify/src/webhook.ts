@@ -38,9 +38,3 @@ export const isSafeWebhookUrl = (raw: string): boolean => {
   if (url.protocol !== 'https:') return false
   return !isBlockedHost(url.hostname)
 }
-
-export const assertSafeWebhookUrl = (raw: string): void => {
-  if (!isSafeWebhookUrl(raw)) {
-    throw new Error('webhook url must be https and must not target a private or loopback address')
-  }
-}
