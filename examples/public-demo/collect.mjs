@@ -4,9 +4,15 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { noTestsBatch, withJobConclusion } from './lib/batches.mjs'
-import { candidatesOf, COLLECTORS, takeFirstPerSource } from './lib/collectors.mjs'
+import {
+  candidatesOf,
+  COLLECTORS,
+  conclusionOf,
+  JOBS,
+  takeFirstPerSource,
+} from './lib/collectors.mjs'
 import { knownSources, writeBatch } from './lib/history.mjs'
-import { MOBILE_JOBS, PROJECTS } from './projects.mjs'
+import { PROJECTS } from './projects.mjs'
 
 const [history] = process.argv.slice(2)
 if (!history) {
@@ -32,20 +38,6 @@ const downloadArtifact = (artifact) => {
   return directory
 }
 
-const NO_TEST_RUNS = {
-  'restful-booker': {
-    workflow: 'report.yml',
-    variantOf: (job) => (job.name.startsWith('Test and publish') ? 'live' : null),
-    alreadyHas: (known, runId) => known.has(`r${runId}-live`) || known.has(`r${runId}-local`),
-  },
-  mobile: {
-    workflow: 'nightly-e2e.yml',
-    variantOf: (job) =>
-      MOBILE_JOBS.find((candidate) => job.name.startsWith(candidate.match))?.variant ?? null,
-    alreadyHas: (known, runId, variant) => known.has(`r${runId}-${variant}`),
-  },
-}
-
 const metaFrom = (slug, run) => ({
   slug,
   runId: run.id,
@@ -69,7 +61,7 @@ const listArtifacts = (project) => {
 }
 
 const collectArtifacts = (project, known) => {
-  const rule = NO_TEST_RUNS[project.slug]
+  const rule = JOBS[project.slug]
   const runs = new Map()
   const jobs = new Map()
   const jobsOf = (runId) => {
@@ -88,9 +80,7 @@ const collectArtifacts = (project, known) => {
       const variant = collector.variant(match)
       const batch = collector.build(directory, meta, variant, source)
       if (!batch) return false
-      const conclusion = rule
-        ? jobsOf(runId).find((job) => rule.variantOf(job) === variant)?.conclusion
-        : undefined
+      const conclusion = rule ? conclusionOf(rule, jobsOf(runId), variant) : undefined
       writeBatch(history, project.slug, withJobConclusion(batch, conclusion), source)
       return true
     } catch (error) {
@@ -109,7 +99,7 @@ const collectArtifacts = (project, known) => {
 }
 
 const collectRunsWithoutTests = (project, known) => {
-  const rule = NO_TEST_RUNS[project.slug]
+  const rule = JOBS[project.slug]
   if (!rule) return
   const { workflow_runs: runs } = api(
     `repos/${project.repo}/actions/workflows/${rule.workflow}/runs?branch=main&status=completed&per_page=${LOOKBACK_RUNS}`,

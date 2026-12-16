@@ -4,7 +4,13 @@ import { join } from 'node:path'
 
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { candidatesOf, COLLECTORS, takeFirstPerSource } from '../lib/collectors.mjs'
+import {
+  candidatesOf,
+  COLLECTORS,
+  conclusionOf,
+  JOBS,
+  takeFirstPerSource,
+} from '../lib/collectors.mjs'
 
 const artifact = (id, name, runId, overrides = {}) => ({
   id,
@@ -197,5 +203,32 @@ describe('the Appium collectors', () => {
 
       expect(collector.collector.build(directory, meta, 'appium-ios', collector.source)).toBeNull()
     })
+  })
+})
+
+describe('the jobs the suites run in', () => {
+  const api = JOBS['restful-booker']
+
+  it('finds the job that tests the API under each name it has had', () => {
+    expect(api.variantOf({ name: 'Test and publish Allure report' })).toBe('live')
+    expect(api.variantOf({ name: 'Test and build Allure report' })).toBe('live')
+    expect(api.variantOf({ name: 'Publish Allure report' })).toBeNull()
+  })
+
+  it('leaves a red night of the API suite red when its job passed', () => {
+    const jobs = (conclusion) => [{ name: 'Test and build Allure report', conclusion }]
+    expect(conclusionOf(api, jobs('success'), 'live')).toBeUndefined()
+    expect(conclusionOf(api, jobs('failure'), 'live')).toBe('failure')
+    expect(conclusionOf(api, jobs('failure'), 'local')).toBeUndefined()
+  })
+
+  it('takes the word of a mobile job either way', () => {
+    const jobs = [
+      { name: 'Appium / iOS tests (iPhone 16)', conclusion: 'success' },
+      { name: 'Espresso / Espresso (Android Emulator)', conclusion: 'failure' },
+    ]
+    expect(conclusionOf(JOBS.mobile, jobs, 'appium-ios')).toBe('success')
+    expect(conclusionOf(JOBS.mobile, jobs, 'espresso')).toBe('failure')
+    expect(conclusionOf(JOBS.mobile, jobs, 'xcuitest')).toBeUndefined()
   })
 })
