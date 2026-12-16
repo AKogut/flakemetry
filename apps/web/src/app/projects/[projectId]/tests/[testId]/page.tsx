@@ -12,6 +12,7 @@ import {
   getTest,
   listPluginSignals,
   teamsByHandle,
+  TEST_HISTORY_LIMIT,
 } from '@flakemetry/queries'
 import { notFound } from 'next/navigation'
 
@@ -24,7 +25,6 @@ import { setTestQuarantine } from '@/lib/actions/quarantine'
 import { updateClusterKnownIssue } from '@/lib/actions/rca'
 import { formatExecutionDuration, formatPercent, formatWhen, testLocation } from '@/lib/format'
 import { describeRelatedFailures } from '@/lib/related-failures'
-import { TEST_HISTORY_LIMIT } from '@/lib/test-history'
 import { requireProjectViewer } from '@/lib/viewer'
 
 const prisma = getPrismaClient()

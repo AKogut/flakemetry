@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path'
 import { getPrismaClient } from '@flakemetry/db'
 import * as cheerio from 'cheerio'
 
+import { analysedFailuresOf } from './lib/analyses.mjs'
 import { browserTestsOf, renderOverview } from './lib/overview.mjs'
 import { pageFileFor, relativeLink, selectedExecutionOf } from './lib/site.mjs'
 
@@ -17,6 +18,7 @@ const web = (process.env.DEMO_WEB_URL ?? 'http://localhost:3000').replace(/\/+$/
 const api = (process.env.FLAKEMETRY_ENDPOINT ?? 'http://localhost:4000').replace(/\/+$/, '')
 const prisma = getPrismaClient()
 const projects = JSON.parse(readFileSync(provisionedFile, 'utf8'))
+const analysed = await analysedFailuresOf(prisma, projects)
 
 const STYLESHEET = 'assets/style.css'
 const ICON = 'assets/icon.svg'
@@ -76,6 +78,9 @@ const snapshotProject = async (project) => {
     enqueue(`${base}/${page}`)
   }
   for (const test of await browserTestsOf(prisma, project)) enqueue(`${base}/tests/${test.id}`)
+  for (const entry of analysed) {
+    if (entry.project === project) enqueue(`${base}/tests/${entry.test.id}`)
+  }
 
   const done = new Set()
   const tracesByTest = new Map()
@@ -191,7 +196,7 @@ if (/url\(\/_next\//.test(css)) {
 }
 const extra = readFileSync(new URL('./lib/overview.css', import.meta.url), 'utf8')
 writeFileSync(join(output, STYLESHEET), `${css}\n${extra}`)
-writeFileSync(join(output, 'index.html'), await renderOverview(prisma, projects))
+writeFileSync(join(output, 'index.html'), await renderOverview(prisma, projects, analysed))
 await prisma.$disconnect()
 
 const problems = []

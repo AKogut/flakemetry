@@ -69,22 +69,7 @@ jobs:
 
       - name: Keep them
         continue-on-error: true
-        working-directory: ${{ runner.temp }}/history
-        run: |
-          git add -A
-          if git diff --cached --quiet; then
-            echo 'nothing new'
-            exit 0
-          fi
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git commit --quiet -m "data: add the results of $(date -u +%F)"
-          for attempt in 1 2 3; do
-            git push --quiet origin HEAD:demo-history && exit 0
-            sleep 30
-          done
-          echo '::warning::Could not keep the new results. They stay in the artifacts, so the next night collects them again.'
-          exit 1
+        run: examples/public-demo/keep.sh "$RUNNER_TEMP/history" "add the results of $(date -u +%F)"
 
       - name: Start the API, the worker and the dashboard
         env:
@@ -107,6 +92,22 @@ jobs:
 
       - name: Replay the history
         run: pnpm --filter flakemetry-public-demo load "$RUNNER_TEMP/history" "$RUNNER_TEMP/provisioned.json"
+
+      - name: Analyse the failures it shows
+        env:
+          FLAKEMETRY_AI_PROVIDER: anthropic
+          FLAKEMETRY_AI_API_KEY: ${{ secrets.DEMO_AI_API_KEY }}
+          FLAKEMETRY_AI_MODEL: claude-opus-5-5
+          FLAKEMETRY_AI_TIMEOUT_MS: '120000'
+        run: >-
+          pnpm --filter @flakemetry/worker demo-rca
+          --history "$RUNNER_TEMP/history"
+          --limit 10
+          --summary "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the analyses
+        continue-on-error: true
+        run: examples/public-demo/keep.sh "$RUNNER_TEMP/history" "add the analyses of $(date -u +%F)"
 
       - name: Write the static site
         run: pnpm --filter flakemetry-public-demo snapshot "$RUNNER_TEMP/provisioned.json" "$RUNNER_TEMP/site"

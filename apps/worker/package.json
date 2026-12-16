@@ -16,7 +16,8 @@
     "test": "vitest run",
     "restitch": "tsx src/restitch.ts",
     "eval": "tsx src/eval.ts",
-    "rca-trial": "tsx src/rca-trial.ts"
+    "rca-trial": "tsx src/rca-trial.ts",
+    "demo-rca": "tsx src/demo-rca.ts"
   },
   "devDependencies": {
     "@flakemetry/api": "workspace:*",
