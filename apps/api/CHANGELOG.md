@@ -1,5 +1,22 @@
 # @flakemetry/api
 
+## 0.3.3
+
+### Patch Changes
+
+- 4e997e7: `POST /v1/ingest/junit` checks the report before it answers, so a `202` means the worker can store it. What cannot be stored gets `400` with the list of `issues`. A report of more than 5,000 executions is stored in parts of one CI run, as `flakemetry junit` sends it.
+- Updated dependencies [5e69149]
+- Updated dependencies [4e997e7]
+- Updated dependencies [9dc9c98]
+- Updated dependencies [9dc9c98]
+- Updated dependencies [5e69149]
+  - @flakemetry/sdk@1.2.0
+  - @flakemetry/contracts@1.1.0
+  - @flakemetry/db@0.0.2
+  - @flakemetry/plugin-host@0.0.9
+  - @flakemetry/queries@0.0.13
+  - @flakemetry/storage@0.0.12
+
 ## 0.3.2
 
 ### Patch Changes

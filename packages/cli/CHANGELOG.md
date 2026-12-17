@@ -1,5 +1,23 @@
 # @flakemetry/cli
 
+## 1.2.1
+
+### Patch Changes
+
+- 4e997e7: `flakemetry junit` uploads pytest reports with a collection error and PHPUnit reports, which nest their suites. A report that cannot be stored is one line on stderr instead of a stack trace. The command then exits `0`, or `1` with `--fail-on-error`. `allure` and `xcresult` do the same.
+  
+  `flakemetry import` sends the good reports when one of them is bad and names each bad one in one line. A missing directory or a broken manifest is one line too.
+- 54abcb3: `flakemetry run` says why a command did not start, such as `could not start "no-such-cmd" — command not found`. A file that may not be executed now ends with exit code 126. On Windows the command can be `npx`, `pnpm` or any other `.cmd` file.
+- 5e69149: `flakemetry upload`, `junit`, `allure`, `xcresult` and `import` send a run of more than 5,000 executions in parts of one CI run instead of refusing it, and `flakemetry discord` reads such a results file. For `junit`, `allure` and `xcresult` a commit that is not a SHA counts as missing, with one line on stderr, and no longer stops the upload.
+- Updated dependencies [5e69149]
+- Updated dependencies [4e997e7]
+- Updated dependencies [9dc9c98]
+- Updated dependencies [9dc9c98]
+- Updated dependencies [5e69149]
+  - @flakemetry/sdk@1.2.0
+  - @flakemetry/contracts@1.1.0
+  - @flakemetry/core@1.1.1
+
 ## 1.2.0
 
 ### Minor Changes
