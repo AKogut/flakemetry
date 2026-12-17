@@ -1,6 +1,6 @@
 {
   "name": "@flakemetry/core",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "description": "Pure domain logic: test identity and flaky scoring",
   "license": "MIT",
   "engines": {

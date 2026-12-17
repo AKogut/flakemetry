@@ -1,5 +1,27 @@
 # @flakemetry/vitest-reporter
 
+## 1.2.0
+
+### Minor Changes
+
+- e4eb87d: The stored status of a run is the one the runner gave it. A Playwright or WebdriverIO run that went green on a retry is no longer failed, and a run that failed with every test green is no longer passed, or missing in WebdriverIO.
+  
+  A failure outside the tests is now visible in the run, with its error: a file that does not load, a hook that throws, an unhandled error, a Playwright global setup or teardown. It is a failed execution called `(failed to load)` or `(error outside the tests)`, under the file it came from. For a spec file that does not load WebdriverIO gives reporters no error, so the execution points to the output of the worker.
+  
+  A Playwright test that `maxFailures` or Ctrl+C cut short is skipped and not failed.
+
+### Patch Changes
+
+- dd6d7b2: Every attachment keeps its own file. When a test had two attachments with one name, the first was uploaded twice and the second never. They are stored apart now, and both still show the name you gave them. This works with the server you already run.
+  
+  Jobs with the same shard number no longer overwrite each other's attachments, such as shard 1 in Chromium and shard 1 in WebKit. The idempotency key of a sharded run in CI now ends with a digest of its results: `github_actions-9000001-1-shard1` becomes `github_actions-9000001-1-shard1-3f9a1c0b7d42`. If something of yours reads that key, expect the longer form. A key from `FLAKEMETRY_IDEMPOTENCY_KEY` stays as you set it.
+- Updated dependencies [dd6d7b2]
+- Updated dependencies [dd6d7b2]
+- Updated dependencies [e4eb87d]
+- Updated dependencies [e4eb87d]
+  - @flakemetry/contracts@1.2.0
+  - @flakemetry/sdk@1.3.0
+
 ## 1.1.0
 
 ### Minor Changes

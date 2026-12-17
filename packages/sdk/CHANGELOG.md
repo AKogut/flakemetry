@@ -1,5 +1,24 @@
 # @flakemetry/sdk
 
+## 1.3.0
+
+### Minor Changes
+
+- e4eb87d: The SDK sends the status `finishRun` was given, over OTLP as over JSON. Before, one failed attempt made an OTLP run failed, even when the test passed on a retry. In a run sent in parts, only a part with a test that never passed is failed.
+  
+  `failuresOutsideTests` turns errors outside the tests into failed executions, under the titles `FAILED_TO_LOAD` and `OUTSIDE_THE_TESTS`. `lastingFailures` gives the tests whose last attempt failed.
+
+### Patch Changes
+
+- dd6d7b2: `uploadArtifacts` asks for a separate name for each attachment of an execution, so two with one name, or with names the server stores as one, no longer end up as one file. The first keeps its name, the next ones get a number before the extension, `shot-2.png`. The `name` in the results does not change.
+  
+  `deliverRun` adds a digest of the results to the key of a sharded run too, so `…-shard1` becomes `…-shard1-<digest>` and two jobs with the same shard number have different keys. The same results still give the same key, a run with no tests keeps the key it had, and `FLAKEMETRY_IDEMPOTENCY_KEY` is used as given.
+- Updated dependencies [dd6d7b2]
+- Updated dependencies [e4eb87d]
+- Updated dependencies [403ede2]
+  - @flakemetry/contracts@1.2.0
+  - @flakemetry/core@1.2.0
+
 ## 1.2.0
 
 ### Minor Changes
