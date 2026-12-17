@@ -1,4 +1,4 @@
-import type { PrismaClient } from '@flakemetry/db'
+import type { Prisma, PrismaClient } from '@flakemetry/db'
 
 import {
   type KnownIssueSource,
@@ -6,6 +6,7 @@ import {
   shownReportIds,
   type SignedFailure,
 } from './rca'
+import type { TrackerIssuesBeforeMerge } from './undo-record'
 
 export interface TrackerPolicy {
   afterDays: number
@@ -355,5 +356,80 @@ export const collectTrackerCandidates = async (
           }
         : null,
     }
+  })
+}
+
+export const mergeTrackerIssues = async (
+  tx: Prisma.TransactionClient,
+  sourceIdentityId: string,
+  targetIdentityId: string,
+): Promise<TrackerIssuesBeforeMerge> => {
+  const issues = await tx.trackerIssue.findMany({
+    where: { testIdentityId: { in: [sourceIdentityId, targetIdentityId] } },
+    select: { id: true, testIdentityId: true, state: true },
+  })
+  const source = issues.find((issue) => issue.testIdentityId === sourceIdentityId)
+  const target = issues.find((issue) => issue.testIdentityId === targetIdentityId)
+  if (source) {
+    const sourceContinues = !target || (source.state === 'open' && target.state !== 'open')
+    const [continued, superseded] = sourceContinues ? [source, target] : [target, source]
+    if (superseded) {
+      await tx.trackerIssue.update({
+        where: { id: superseded.id },
+        data: { testIdentityId: null, supersededById: continued.id },
+      })
+    }
+    if (sourceContinues) {
+      await tx.trackerIssue.update({
+        where: { id: source.id },
+        data: { testIdentityId: targetIdentityId, lastScore: null },
+      })
+    }
+  }
+  return { source: source?.id ?? null, target: target?.id ?? null }
+}
+
+export const giveBackTrackerIssues = async (
+  tx: Prisma.TransactionClient,
+  issues: TrackerIssuesBeforeMerge,
+  targetIdentityId: string,
+  restoredIdentityId: string,
+): Promise<void> => {
+  if (!issues.source) return
+  await tx.trackerIssue.updateMany({
+    where: { id: issues.source },
+    data: { testIdentityId: restoredIdentityId, supersededById: null, lastScore: null },
+  })
+  if (!issues.target) return
+  await tx.trackerIssue.updateMany({
+    where: { id: issues.target },
+    data: { testIdentityId: targetIdentityId, supersededById: null },
+  })
+}
+
+export interface SupersededIssue {
+  id: string
+  externalId: string
+  continuedBy: { externalId: string; url: string }
+}
+
+export const collectSupersededIssues = async (
+  prisma: PrismaClient,
+  projectId: string,
+  provider: string,
+): Promise<SupersededIssue[]> => {
+  const superseded = await prisma.trackerIssue.findMany({
+    where: { projectId, provider, state: 'open', supersededById: { not: null } },
+    orderBy: { openedAt: 'asc' },
+    select: { id: true, externalId: true, supersededById: true },
+  })
+  const continued = await prisma.trackerIssue.findMany({
+    where: { id: { in: superseded.map((issue) => issue.supersededById!) } },
+    select: { id: true, externalId: true, url: true },
+  })
+  const byId = new Map(continued.map((issue) => [issue.id, issue]))
+  return superseded.flatMap(({ id, externalId, supersededById }) => {
+    const continuedBy = byId.get(supersededById!)
+    return continuedBy ? [{ id, externalId, continuedBy }] : []
   })
 }

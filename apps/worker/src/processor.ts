@@ -16,13 +16,13 @@ import {
   scrubBatch,
 } from '@flakemetry/db'
 import { DEFAULT_PLUGIN_TIMEOUT_MS } from '@flakemetry/plugin-host'
-import { computeIdentityScores } from '@flakemetry/queries'
+import { computeIdentityScores, divideDailyStats } from '@flakemetry/queries'
 
 import type { EventBus } from './events'
 import { runAnalyzers } from './plugins'
 import { type FailureRecord, processFailures } from './rca'
 import { detectSuiteDurationRegressions, detectSuiteRegressions } from './regressions'
-import { rollupIdentityDays, updateRollups } from './rollups'
+import { updateRollups } from './rollups'
 import { applyScores, planScoreWrites } from './scoring'
 import { separateSameNameTests } from './separation'
 
@@ -198,7 +198,7 @@ export const processJob = async (
       paramsHash,
       filePath: execution.filePath,
     }))
-    const { existing, seenIdentityIds, separated, rescoredIdentityIds, rollupDays } =
+    const { existing, seenIdentityIds, separated, rescoredIdentityIds, movedDays } =
       await separateSameNameTests(
         tx,
         tenant,
@@ -391,7 +391,7 @@ export const processJob = async (
       },
     })
 
-    await rollupIdentityDays(tx, tenant, rollupDays)
+    await divideDailyStats(tx, tenant, movedDays)
 
     return run.id
   }, TRANSACTION_LIMITS)

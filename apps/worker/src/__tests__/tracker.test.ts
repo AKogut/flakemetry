@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { KNOWN_ISSUE_MODEL } from '@flakemetry/contracts'
 import { createPrismaClient } from '@flakemetry/db'
 import type { TrackerProvider } from '@flakemetry/notify'
+import { mergeIdentities, unmergeIdentity } from '@flakemetry/queries'
 import { afterAll, describe, expect, it } from 'vitest'
 
 import { syncProjectTracker } from '../tracker'
@@ -18,12 +19,19 @@ const ENV = { FLAKEMETRY_TRACKER_TOKEN: 'test-token' }
 interface Recorded {
   created: { title: string; body: string }[]
   closed: string[]
+  closingComments: string[]
   reopened: string[]
   updated: { externalId: string; body: string }[]
 }
 
 const fakeProvider = (): { provider: TrackerProvider; log: Recorded } => {
-  const log: Recorded = { created: [], closed: [], reopened: [], updated: [] }
+  const log: Recorded = {
+    created: [],
+    closed: [],
+    closingComments: [],
+    reopened: [],
+    updated: [],
+  }
   let next = 100
   return {
     log,
@@ -38,8 +46,9 @@ const fakeProvider = (): { provider: TrackerProvider; log: Recorded } => {
         log.updated.push({ externalId, body })
       },
       comment: async () => {},
-      close: async (externalId) => {
+      close: async (externalId, comment) => {
         log.closed.push(externalId)
+        log.closingComments.push(comment)
       },
       reopen: async (externalId) => {
         log.reopened.push(externalId)
@@ -462,5 +471,241 @@ describe.skipIf(!hasDb)('tracker sync', () => {
     expect(
       await prisma.trackerIssue.findUnique({ where: { testIdentityId: identityId } }),
     ).toBeNull()
+  })
+
+  describe('when two tests are merged', () => {
+    const TARGET_ISSUE = '11'
+    const SOURCE_ISSUE = '22'
+    type State = 'open' | 'closed' | null
+
+    const seedPair = async (states: { target: State; source: State }) => {
+      const { orgId, projectId, identityId: target } = await seed({ flaky: true, flakedDaysAgo: 5 })
+      const tenant = { orgId, projectId }
+      const { id: source } = await prisma.testIdentity.create({
+        data: {
+          ...tenant,
+          fingerprint: randomUUID(),
+          filePath: 'e2e/sign-in.spec.ts',
+          suite: 'auth',
+          title: 'signs in',
+        },
+      })
+      const issue = (testIdentityId: string, externalId: string, state: State) =>
+        state
+          ? prisma.trackerIssue.create({
+              data: {
+                ...tenant,
+                testIdentityId,
+                externalId,
+                url: `https://github.com/acme/web/issues/${externalId}`,
+                state,
+                lastScore: 0.8,
+              },
+            })
+          : null
+      await issue(target, TARGET_ISSUE, states.target)
+      await issue(source, SOURCE_ISSUE, states.source)
+      return { ...tenant, target, source }
+    }
+    type Pair = Awaited<ReturnType<typeof seedPair>>
+
+    const merge = async ({ orgId, projectId, target, source }: Pair) => {
+      const outcome = await mergeIdentities(prisma, {
+        orgId,
+        projectId,
+        targetIdentityId: target,
+        sourceIdentityId: source,
+      })
+      expect(outcome.status).toBe('merged')
+    }
+
+    const undo = async ({ orgId, projectId, target }: Pair): Promise<string> => {
+      const outcome = await unmergeIdentity(prisma, {
+        orgId,
+        projectId,
+        targetIdentityId: target,
+      })
+      if (outcome.status !== 'unmerged') throw new Error(outcome.reason)
+      return outcome.restoredIdentityId
+    }
+
+    const isFlaky = (testIdentityId: string) =>
+      prisma.flakyScore.update({
+        where: { testIdentityId },
+        data: { quarantineCandidate: true, score: 0.8 },
+      })
+
+    const sync = (pair: Pair, provider: TrackerProvider, maxActions?: number) =>
+      syncProjectTracker(prisma, pair.projectId, { provider, env: ENV, now: NOW, maxActions })
+
+    const issueOf = (testIdentityId: string) =>
+      prisma.trackerIssue.findUnique({
+        where: { testIdentityId },
+        select: { externalId: true, state: true, supersededById: true },
+      })
+
+    it('closes the second open issue once, and says where it continues', async () => {
+      const pair = await seedPair({ target: 'open', source: 'open' })
+      await merge(pair)
+      const { provider, log } = fakeProvider()
+
+      const result = await sync(pair, provider)
+      await sync(pair, provider)
+
+      expect(result).toMatchObject({ closed: 1, failed: 0 })
+      expect(log.closed).toEqual([SOURCE_ISSUE])
+      expect(log.closingComments[0]).toContain('https://github.com/acme/web/issues/11')
+      expect(await issueOf(pair.target)).toMatchObject({ externalId: TARGET_ISSUE, state: 'open' })
+    })
+
+    it('tries again at the next sync when closing fails, and within the limit of one sync', async () => {
+      const pair = await seedPair({ target: 'open', source: 'open' })
+      await merge(pair)
+      await isFlaky(pair.target)
+      await prisma.trackerIssue.updateMany({
+        where: { testIdentityId: pair.target },
+        data: { lastScore: 0.1 },
+      })
+      const { provider, log } = fakeProvider()
+      const failing: TrackerProvider = {
+        ...provider,
+        close: async () => {
+          throw new Error('502 from the tracker')
+        },
+      }
+
+      expect(await sync(pair, failing, 1)).toMatchObject({ failed: 1, closed: 0, updated: 0 })
+      expect(await sync(pair, provider, 1)).toMatchObject({ failed: 0, closed: 1, updated: 0 })
+      expect(await sync(pair, provider, 1)).toMatchObject({ failed: 0, closed: 0, updated: 1 })
+      expect(log.closed).toEqual([SOURCE_ISSUE])
+    })
+
+    it('waits while the tracker is off', async () => {
+      const pair = await seedPair({ target: 'open', source: 'open' })
+      await merge(pair)
+      const { provider, log } = fakeProvider()
+      const setTracker = (trackerEnabled: boolean) =>
+        prisma.projectPolicy.update({
+          where: { projectId: pair.projectId },
+          data: { trackerEnabled },
+        })
+
+      await setTracker(false)
+      await sync(pair, provider)
+      expect(log.closed).toEqual([])
+
+      await setTracker(true)
+      await sync(pair, provider)
+      expect(log.closed).toEqual([SOURCE_ISSUE])
+    })
+
+    it('leaves an issue of another provider alone', async () => {
+      const pair = await seedPair({ target: 'open', source: 'open' })
+      await merge(pair)
+      const { provider, log } = fakeProvider()
+
+      await sync(pair, { ...provider, name: 'gitlab' })
+
+      expect(log.closed).toEqual([])
+    })
+
+    it('goes on with the only issue, and brings its text up to date', async () => {
+      const pair = await seedPair({ target: null, source: 'open' })
+      await merge(pair)
+      await isFlaky(pair.target)
+      const { provider, log } = fakeProvider()
+
+      const result = await sync(pair, provider)
+
+      expect(result).toMatchObject({ opened: 0, updated: 1, closed: 0 })
+      expect(log.updated[0]).toMatchObject({
+        externalId: SOURCE_ISSUE,
+        body: expect.stringContaining('**logs in** in `e2e/login.spec.ts`'),
+      })
+    })
+
+    it('goes on with the open issue when the one of the remaining test is closed', async () => {
+      const pair = await seedPair({ target: 'closed', source: 'open' })
+      await merge(pair)
+      const { provider, log } = fakeProvider()
+
+      await sync(pair, provider)
+
+      expect(await issueOf(pair.target)).toMatchObject({ externalId: SOURCE_ISSUE, state: 'open' })
+      expect(log).toMatchObject({ closed: [], reopened: [] })
+
+      const restored = await undo(pair)
+
+      expect(await issueOf(pair.target)).toEqual({
+        externalId: TARGET_ISSUE,
+        state: 'closed',
+        supersededById: null,
+      })
+      expect(await issueOf(restored)).toMatchObject({ externalId: SOURCE_ISSUE, state: 'open' })
+    })
+
+    it('keeps the issue of the remaining test when both are closed', async () => {
+      const pair = await seedPair({ target: 'closed', source: 'closed' })
+      await merge(pair)
+      const { provider, log } = fakeProvider()
+
+      await sync(pair, provider)
+
+      expect(await issueOf(pair.target)).toMatchObject({ externalId: TARGET_ISSUE })
+      expect(log.closed).toEqual([])
+    })
+
+    it('closes nothing when the merge is undone before the next sync', async () => {
+      const pair = await seedPair({ target: 'open', source: 'open' })
+      await merge(pair)
+      const restored = await undo(pair)
+      const { provider, log } = fakeProvider()
+
+      await sync(pair, provider)
+
+      expect(log.closed).toEqual([])
+      expect(await issueOf(restored)).toEqual({
+        externalId: SOURCE_ISSUE,
+        state: 'open',
+        supersededById: null,
+      })
+      expect(await issueOf(pair.target)).toMatchObject({ externalId: TARGET_ISSUE, state: 'open' })
+    })
+
+    it('reopens the issue it closed when the merge is undone and the test is still flaky', async () => {
+      const pair = await seedPair({ target: 'open', source: 'open' })
+      await prisma.testHealthEvent.create({
+        data: {
+          orgId: pair.orgId,
+          projectId: pair.projectId,
+          testIdentityId: pair.source,
+          kind: 'flaked',
+          createdAt: daysAgo(5),
+        },
+      })
+      await merge(pair)
+      const { provider, log } = fakeProvider()
+      await sync(pair, provider)
+
+      const restored = await undo(pair)
+      await isFlaky(restored)
+      await sync(pair, provider)
+
+      expect(log.reopened).toEqual([SOURCE_ISSUE])
+      expect(log.created).toEqual([])
+    })
+
+    it('keeps an issue that was opened for the merged test with that test', async () => {
+      const pair = await seedPair({ target: null, source: null })
+      await merge(pair)
+      await isFlaky(pair.target)
+      const { provider } = fakeProvider()
+      expect(await sync(pair, provider)).toMatchObject({ opened: 1 })
+
+      const restored = await undo(pair)
+
+      expect(await issueOf(pair.target)).toMatchObject({ state: 'open' })
+      expect(await issueOf(restored)).toBeNull()
+    })
   })
 })

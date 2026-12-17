@@ -77,6 +77,17 @@ After **Days stable before closing it** (default 7) the issue is closed with a c
 If the test flakes again, the **same issue reopens** rather than a new one being filed, so
 the history of a recurring flake stays in one place.
 
+## When tests are merged
+
+When you [merge two tests](/concepts/test-identity#confidence-and-history-re-stitching), one issue
+goes on for both. If only one of them had an issue, the remaining test takes it over. If both had
+one, the issue of the remaining test goes on, and the next sweep closes the other with a comment that
+links to it. The exception is a remaining test whose issue is closed while the other one is open:
+then the open issue goes on, so the people who follow it keep getting the news.
+
+Undoing the merge gives each test its own issue back. One that was closed because of the merge
+reopens when its test is flaky again, under the same rules as any other issue.
+
 ## Other trackers
 
 The provider is behind an interface with two implementations, GitHub and GitLab, so another one,

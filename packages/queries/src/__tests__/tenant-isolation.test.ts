@@ -32,7 +32,7 @@ import { getRunSummaryByCommit } from '../summary'
 import { getTestCaseMatrix, hasTestCaseComparison } from '../test-cases'
 import { getTest } from '../tests'
 import { getExecutionTrace } from '../trace'
-import { collectTrackerCandidates } from '../tracker'
+import { collectSupersededIssues, collectTrackerCandidates } from '../tracker'
 import {
   getDailyTrend,
   getFlakyTrend,
@@ -247,12 +247,20 @@ const seedTenant = async (label: string): Promise<Tenant> => {
       toTitle: 'logs in',
     },
   })
-  await prisma.trackerIssue.create({
+  const trackerIssue = await prisma.trackerIssue.create({
     data: {
       ...tenant,
       testIdentityId: identity.id,
       externalId: '1',
       url: 'https://github.com/a/b/issues/1',
+    },
+  })
+  const supersededIssue = await prisma.trackerIssue.create({
+    data: {
+      ...tenant,
+      supersededById: trackerIssue.id,
+      externalId: '2',
+      url: 'https://github.com/a/b/issues/2',
     },
   })
   await prisma.pluginSignal.create({
@@ -291,6 +299,8 @@ const seedTenant = async (label: string): Promise<Tenant> => {
       report.id,
       deadJob.id,
       expiredTrace.id,
+      trackerIssue.id,
+      supersededIssue.id,
     ],
   }
 }
@@ -347,6 +357,7 @@ describe.skipIf(!hasDb)('tenant isolation', { timeout: 180_000 }, () => {
       ['listPolicyChanges', () => listPolicyChanges(prisma, a.projectId)],
       ['getEffectiveProjectPolicy', () => getEffectiveProjectPolicy(prisma, a.projectId, {})],
       ['collectTrackerCandidates', () => collectTrackerCandidates(prisma, a.projectId)],
+      ['collectSupersededIssues', () => collectSupersededIssues(prisma, a.projectId, 'github')],
       ['getSuiteHealth', () => getSuiteHealth(prisma, a.projectId)],
       ['getFlakyTrend', () => getFlakyTrend(prisma, a.projectId)],
       ['getProjectHealthKpis', () => getProjectHealthKpis(prisma, a.projectId)],

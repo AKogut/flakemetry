@@ -101,6 +101,8 @@ it goes by age and size alone, so it can remove a screenshot whose execution is 
 Daily rollups outlive the raw executions they were computed from. That is deliberate —
 they carry no error text, no artifact keys and no identifiers beyond the test itself, which
 is what makes long-range trends possible on a short retention window.
+[Merging or splitting tests](/concepts/test-identity#confidence-and-history-re-stitching) keeps
+them too.
 
 Error signatures and their root-cause analyses outlive the executions too. An analysis is
 written once per signature, on the first failure that has it, and every later failure with the

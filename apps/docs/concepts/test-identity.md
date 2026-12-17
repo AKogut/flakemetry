@@ -73,6 +73,21 @@ stitch, and undoing a merge gives back the runs of the merged test, also those t
 merge. For runs stored before this was kept, a split goes by date and takes everything since the
 stitch.
 
+The daily history moves with the test, also for the days whose runs
+[retention](/reference/data-governance#retention) has already removed. A merge adds the days of the
+two tests together. Undoing it gives both tests the days they had before, and what arrived since goes
+to the test it belongs to. When those newer runs are already pruned, nothing says which of the two
+tests they were, so their counts stay with the test that remained.
+
+A split can only divide the days whose runs are still stored. On a day that is partly pruned, the new
+test gets what its stored runs show and the original test keeps the rest. Older days stay whole with
+the original test. The same holds when the worker separates two tests by itself.
+
+Earlier versions built the history again from the stored runs alone, so a merge, a split or an undo
+removed every older day. Those days cannot be brought back. A merge made by such a version can still
+be undone: the days it has now stay with the remaining test, and the restored test gets what its
+stored runs show.
+
 To look for missed stitches in history that is already stored, the worker has a command. It only
 prints what it would join until `--apply` is added:
 

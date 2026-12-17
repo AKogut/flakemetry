@@ -2,11 +2,13 @@ import { matchCodeowners, parseCodeowners } from '@flakemetry/core'
 import type { PrismaClient } from '@flakemetry/db'
 import { createTrackerFor, resolveTrackerToken, type TrackerProvider } from '@flakemetry/notify'
 import {
+  collectSupersededIssues,
   collectTrackerCandidates,
   getEffectiveProjectPolicy,
   getExecutionRca,
   planTrackerSync,
   renderTrackerIssue,
+  type SupersededIssue,
   type TrackerAction,
   type TrackerCandidate,
   type TrackerEvidence,
@@ -166,6 +168,22 @@ const apply = async (
   return 'updated'
 }
 
+const closeSuperseded = async (
+  prisma: PrismaClient,
+  provider: TrackerProvider,
+  { id, externalId, continuedBy }: SupersededIssue,
+): Promise<keyof TrackerSyncResult> => {
+  await provider.close(
+    externalId,
+    `This test was merged into another one in Flakemetry, so this issue is closed. It continues in ${continuedBy.url || `#${continuedBy.externalId}`}.`,
+  )
+  await prisma.trackerIssue.update({
+    where: { id },
+    data: { state: 'closed', closedAt: new Date(), lastSyncedAt: new Date() },
+  })
+  return 'closed'
+}
+
 export interface TrackerSyncOptions {
   provider?: TrackerProvider
   env?: Record<string, string | undefined>
@@ -214,27 +232,36 @@ export const syncProjectTracker = async (
   )
 
   const dashboard = env.FLAKEMETRY_DASHBOARD_URL?.replace(/\/$/, '') ?? null
-  const limited = actions.slice(0, options.maxActions ?? 20)
+  const superseded = await collectSupersededIssues(prisma, projectId, provider.name)
+  const tasks = [
+    ...superseded.map((issue) => ({
+      subject: `superseded issue ${issue.externalId}`,
+      run: () => closeSuperseded(prisma, provider, issue),
+    })),
+    ...actions.map((action) => ({
+      subject: action.candidate.testIdentityId,
+      run: async () => {
+        const evidence = await gatherEvidence(
+          prisma,
+          projectId,
+          action.candidate,
+          dashboard
+            ? `${dashboard}/projects/${projectId}/tests/${action.candidate.testIdentityId}`
+            : null,
+        )
+        return apply(prisma, provider, projectId, project.orgId, action, evidence)
+      },
+    })),
+  ].slice(0, options.maxActions ?? 20)
 
-  for (const action of limited) {
+  for (const { subject, run } of tasks) {
     try {
-      const evidence = await gatherEvidence(
-        prisma,
-        projectId,
-        action.candidate,
-        dashboard
-          ? `${dashboard}/projects/${projectId}/tests/${action.candidate.testIdentityId}`
-          : null,
-      )
-      const outcome = await apply(prisma, provider, projectId, project.orgId, action, evidence)
-      result[outcome] += 1
+      result[await run()] += 1
     } catch (error) {
       // One repository being misconfigured must not stop the rest of the sweep, and a
       // failure here must never leave a row claiming an issue exists when it does not.
       result.failed += 1
-      process.stderr.write(
-        `worker: tracker sync failed for ${action.candidate.testIdentityId}: ${String(error)}\n`,
-      )
+      process.stderr.write(`worker: tracker sync failed for ${subject}: ${String(error)}\n`)
     }
   }
 

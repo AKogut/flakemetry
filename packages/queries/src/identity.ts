@@ -1,6 +1,18 @@
-import type { Prisma, PrismaClient } from '@flakemetry/db'
+import { Prisma, type PrismaClient } from '@flakemetry/db'
 
+import {
+  ARRIVED_AFTER_MERGE,
+  COUNTED_COLUMNS,
+  divideDailyStats,
+  type ExecutionDay,
+  MERGED,
+  mergeDailyStats,
+  readExecutionDays,
+  undoMergedDailyStats,
+} from './daily-stats'
 import { computeIdentityScore, type ScoringOptions } from './scoring'
+import { giveBackTrackerIssues, mergeTrackerIssues } from './tracker'
+import { parseUndoRecord, toUndoRecord } from './undo-record'
 
 export interface SplitIdentityParams {
   orgId: string
@@ -15,94 +27,17 @@ export type SplitIdentityOutcome =
   | { status: 'split'; targetIdentityId: string; movedExecutions: number }
   | { status: 'rejected'; reason: string }
 
-const dayStart = (date: Date): Date => {
-  const day = new Date(date)
-  day.setUTCHours(0, 0, 0, 0)
-  return day
-}
+const executionCount = (days: readonly ExecutionDay[]): number =>
+  days.reduce((count, { total }) => count + total, 0)
 
-const rebuildDailyStats = async (
+const lockTests = async (
   tx: Prisma.TransactionClient,
-  orgId: string,
-  projectId: string,
-  identityId: string,
+  testIdentityIds: readonly string[],
 ): Promise<void> => {
-  await tx.dailyTestStats.deleteMany({ where: { testIdentityId: identityId } })
-
-  const executions = await tx.testExecution.findMany({
-    where: { projectId, testIdentityId: identityId },
-    select: { runId: true, status: true, attempt: true, durationMs: true, startedAt: true },
-  })
-  if (executions.length === 0) return
-
-  const runIds = [...new Set(executions.map((execution) => execution.runId))]
-  const timedRunDays = await tx.$queryRaw<{ run_id: string; day: Date }[]>`
-    SELECT DISTINCT run_id::text AS run_id, date_trunc('day', started_at) AS day
-    FROM test_execution
-    WHERE run_id = ANY(${runIds}::uuid[]) AND status <> 'skip' AND duration_ms > 0
+  await tx.$queryRaw`
+    SELECT id FROM test_identity WHERE id = ANY(${[...testIdentityIds]}::uuid[])
+    ORDER BY id FOR UPDATE
   `
-  const timed = new Set(timedRunDays.map((row) => `${row.run_id}:${row.day.getTime()}`))
-
-  const byDay = new Map<
-    number,
-    {
-      total: number
-      passed: number
-      failed: number
-      flaky: number
-      skipped: number
-      samples: number
-      ms: number
-      firstAttemptRuns: Set<string>
-      firstAttemptFailedRuns: Set<string>
-    }
-  >()
-  for (const execution of executions) {
-    const key = dayStart(execution.startedAt).getTime()
-    const bucket = byDay.get(key) ?? {
-      total: 0,
-      passed: 0,
-      failed: 0,
-      flaky: 0,
-      skipped: 0,
-      samples: 0,
-      ms: 0,
-      firstAttemptRuns: new Set<string>(),
-      firstAttemptFailedRuns: new Set<string>(),
-    }
-    bucket.total += 1
-    if (execution.status !== 'skip' && timed.has(`${execution.runId}:${key}`)) {
-      bucket.samples += 1
-      bucket.ms += execution.durationMs
-    }
-    if (execution.attempt === 1 && execution.status !== 'skip') {
-      bucket.firstAttemptRuns.add(execution.runId)
-      if (execution.status !== 'pass') bucket.firstAttemptFailedRuns.add(execution.runId)
-    }
-    if (execution.status === 'pass') bucket.passed += 1
-    else if (execution.status === 'fail') bucket.failed += 1
-    else if (execution.status === 'flaky') bucket.flaky += 1
-    else if (execution.status === 'skip') bucket.skipped += 1
-    byDay.set(key, bucket)
-  }
-
-  await tx.dailyTestStats.createMany({
-    data: [...byDay.entries()].map(([day, bucket]) => ({
-      orgId,
-      projectId,
-      testIdentityId: identityId,
-      day: new Date(day),
-      total: bucket.total,
-      passed: bucket.passed,
-      failed: bucket.failed,
-      flaky: bucket.flaky,
-      skipped: bucket.skipped,
-      avgDurationMs: bucket.samples > 0 ? Math.round(bucket.ms / bucket.samples) : 0,
-      durationSamples: bucket.samples,
-      firstAttemptRuns: bucket.firstAttemptRuns.size,
-      firstAttemptFailedRuns: bucket.firstAttemptFailedRuns.size,
-    })),
-  })
 }
 
 export const splitIdentity = async (
@@ -167,6 +102,7 @@ export const splitIdentity = async (
   const boundary = stitch.runStartedAt ?? stitch.createdAt
 
   const result = await prisma.$transaction(async (tx) => {
+    await lockTests(tx, [sourceIdentityId])
     const target = await tx.testIdentity.create({
       data: {
         orgId,
@@ -182,19 +118,22 @@ export const splitIdentity = async (
       select: { id: true },
     })
 
-    const matchedThroughAlias = await tx.testExecution.updateMany({
-      where: { projectId, testIdentityId: sourceIdentityId, matchedAlias: fingerprint },
-      data: { testIdentityId: target.id, matchedAlias: '' },
-    })
-    const unmatchedSinceStitch = await tx.testExecution.updateMany({
-      where: {
-        projectId,
-        testIdentityId: sourceIdentityId,
-        matchedAlias: null,
-        startedAt: { gte: boundary },
-      },
-      data: { testIdentityId: target.id },
-    })
+    const moved = await readExecutionDays(
+      tx,
+      Prisma.sql`
+        UPDATE test_execution AS e
+        SET test_identity_id = ${target.id}::uuid,
+            matched_alias = CASE e.matched_alias WHEN ${fingerprint} THEN '' END
+        WHERE e.project_id = ${projectId}::uuid AND e.test_identity_id = ${sourceIdentityId}::uuid
+          AND (
+            e.matched_alias = ${fingerprint}
+            OR (e.matched_alias IS NULL AND e.started_at >= ${boundary}::timestamp(3))
+          )
+        RETURNING ${sourceIdentityId}::uuid AS test_identity_id, ${target.id}::text AS portion,
+                  CASE e.matched_alias WHEN '' THEN ${fingerprint} END AS matched_alias,
+                  ${COUNTED_COLUMNS}
+      `,
+    )
 
     await tx.testHealthEvent.updateMany({
       where: { projectId, testIdentityId: sourceIdentityId, createdAt: { gte: boundary } },
@@ -212,8 +151,7 @@ export const splitIdentity = async (
 
     await tx.identityStitch.delete({ where: { id: stitch.id } })
 
-    await rebuildDailyStats(tx, orgId, projectId, sourceIdentityId)
-    await rebuildDailyStats(tx, orgId, projectId, target.id)
+    await divideDailyStats(tx, { orgId, projectId }, moved)
 
     await tx.identityChange.create({
       data: {
@@ -228,10 +166,7 @@ export const splitIdentity = async (
       },
     })
 
-    return {
-      targetIdentityId: target.id,
-      movedExecutions: matchedThroughAlias.count + unmatchedSinceStitch.count,
-    }
+    return { targetIdentityId: target.id, movedExecutions: executionCount(moved) }
   })
 
   const scoring = params.scoring ?? { now: new Date() }
@@ -325,13 +260,30 @@ export const mergeIdentities = async (
     }
 
   const movedExecutions = await prisma.$transaction(async (tx) => {
-    const moved = await tx.$executeRaw`
-      UPDATE test_execution
-      SET test_identity_id = ${targetIdentityId}::uuid,
-          merged_from_identity_id = ${sourceIdentityId}::uuid,
-          matched_alias = CASE matched_alias WHEN '' THEN ${source.fingerprint} ELSE matched_alias END
-      WHERE project_id = ${projectId}::uuid AND test_identity_id = ${sourceIdentityId}::uuid
-    `
+    await lockTests(tx, [targetIdentityId, sourceIdentityId])
+    const moved = await readExecutionDays(
+      tx,
+      Prisma.sql`
+        UPDATE test_execution AS e
+        SET test_identity_id = ${targetIdentityId}::uuid,
+            merged_from_identity_id = ${sourceIdentityId}::uuid,
+            matched_alias =
+              CASE e.matched_alias WHEN '' THEN ${source.fingerprint} ELSE e.matched_alias END
+        WHERE e.project_id = ${projectId}::uuid AND e.test_identity_id = ${sourceIdentityId}::uuid
+        RETURNING ${sourceIdentityId}::uuid AS test_identity_id, '' AS portion,
+                  CASE e.matched_alias WHEN ${source.fingerprint} THEN '' ELSE e.matched_alias END
+                    AS matched_alias,
+                  ${COUNTED_COLUMNS}
+      `,
+    )
+    const trackerIssues = await mergeTrackerIssues(tx, sourceIdentityId, targetIdentityId)
+    const history = await mergeDailyStats(
+      tx,
+      { orgId, projectId },
+      sourceIdentityId,
+      targetIdentityId,
+      moved,
+    )
     await tx.testHealthEvent.updateMany({
       where: { projectId, testIdentityId: sourceIdentityId },
       data: { testIdentityId: targetIdentityId, mergedFromIdentityId: sourceIdentityId },
@@ -375,6 +327,7 @@ export const mergeIdentities = async (
         sourceAliases: source.aliases,
         sourceFirstSeenAt: source.firstSeenAt,
         sourceLastSeenAt: source.lastSeenAt,
+        undoRecord: toUndoRecord({ history, trackerIssues }),
       },
     })
 
@@ -390,8 +343,6 @@ export const mergeIdentities = async (
 
     await tx.testIdentity.delete({ where: { id: sourceIdentityId } })
 
-    await rebuildDailyStats(tx, orgId, projectId, targetIdentityId)
-
     await tx.identityChange.create({
       data: {
         orgId,
@@ -405,7 +356,7 @@ export const mergeIdentities = async (
       },
     })
 
-    return moved
+    return executionCount(moved)
   })
 
   const scoring = params.scoring ?? { now: new Date() }
@@ -494,6 +445,7 @@ export const unmergeIdentity = async (
     }
 
   const result = await prisma.$transaction(async (tx) => {
+    await lockTests(tx, [targetIdentityId])
     const restored = await tx.testIdentity.create({
       data: {
         orgId,
@@ -511,21 +463,32 @@ export const unmergeIdentity = async (
       select: { id: true },
     })
 
-    const movedBack = await tx.testExecution.updateMany({
-      where: {
-        projectId,
-        testIdentityId: targetIdentityId,
-        OR: [
-          { mergedFromIdentityId: merge.sourceIdentityId },
-          { matchedAlias: { in: [merge.sourceFingerprint, ...merge.sourceAliases] } },
-        ],
-      },
-      data: { testIdentityId: restored.id, mergedFromIdentityId: null },
-    })
-    await tx.testExecution.updateMany({
-      where: { projectId, testIdentityId: restored.id, matchedAlias: merge.sourceFingerprint },
-      data: { matchedAlias: '' },
-    })
+    const undoRecord = parseUndoRecord(merge.undoRecord)
+    const portion = undoRecord
+      ? Prisma.sql`
+          CASE WHEN given.merged_from_identity_id = ${merge.sourceIdentityId}::uuid
+          THEN ${MERGED} ELSE ${ARRIVED_AFTER_MERGE} END
+        `
+      : Prisma.sql`${restored.id}`
+    const movedBack = await readExecutionDays(
+      tx,
+      Prisma.sql`
+        UPDATE test_execution AS e
+        SET test_identity_id = ${restored.id}::uuid,
+            merged_from_identity_id = NULL,
+            matched_alias =
+              CASE e.matched_alias WHEN ${merge.sourceFingerprint} THEN '' ELSE e.matched_alias END
+        FROM test_execution AS given
+        WHERE given.id = e.id
+          AND e.project_id = ${projectId}::uuid AND e.test_identity_id = ${targetIdentityId}::uuid
+          AND (
+            e.merged_from_identity_id = ${merge.sourceIdentityId}::uuid
+            OR e.matched_alias = ANY(${[merge.sourceFingerprint, ...merge.sourceAliases]}::text[])
+          )
+        RETURNING ${targetIdentityId}::uuid AS test_identity_id, (${portion})::text AS portion,
+                  given.matched_alias, ${COUNTED_COLUMNS}
+      `,
+    )
     await tx.testHealthEvent.updateMany({
       where: {
         projectId,
@@ -570,12 +533,23 @@ export const unmergeIdentity = async (
       data: { aliases: target.aliases.filter((alias) => !givenBack.has(alias)) },
     })
 
-    await rebuildDailyStats(tx, orgId, projectId, targetIdentityId)
-    await rebuildDailyStats(tx, orgId, projectId, restored.id)
+    if (undoRecord) {
+      await giveBackTrackerIssues(tx, undoRecord.trackerIssues, targetIdentityId, restored.id)
+      await undoMergedDailyStats(
+        tx,
+        { orgId, projectId },
+        targetIdentityId,
+        restored.id,
+        movedBack,
+        undoRecord.history,
+      )
+    } else {
+      await divideDailyStats(tx, { orgId, projectId }, movedBack)
+    }
 
     await tx.identityMerge.update({
       where: { id: merge.id },
-      data: { undoneAt: new Date() },
+      data: { undoneAt: new Date(), undoRecord: Prisma.DbNull },
     })
 
     await tx.identityChange.create({
@@ -591,7 +565,7 @@ export const unmergeIdentity = async (
       },
     })
 
-    return { restoredIdentityId: restored.id, restoredExecutions: movedBack.count }
+    return { restoredIdentityId: restored.id, restoredExecutions: executionCount(movedBack) }
   })
 
   const scoring = params.scoring ?? { now: new Date() }
