@@ -23,7 +23,7 @@ Required: `flakemetry.project`, `ci.provider`, `vcs.commit_sha`, `vcs.branch` an
 | `service.name` | `flakemetry-reporter` | standard OTel service identity |
 | `flakemetry.project` | `acme/web` | project the results belong to |
 | `ci.provider` | `github_actions` | CI provider |
-| `ci.run_id` | `9000001` | provider run id — correlates parallel shards, and the parts of a run over 5,000 executions, into one logical run. Outside CI the parts carry the key of the run here |
+| `ci.run_id` | `9000001` | provider run id — correlates parallel shards, and the parts of a run too large to be stored as one, into one logical run. Outside CI the parts carry the key of the run here |
 | `test.shard.index` | `2` | shard number (1-based), when the run is sharded across parallel jobs |
 | `test.shard.total` | `4` | total shard count, when sharded |
 | `test.variant` | `ios` | the browser, platform or target the whole run covers, when it has one |
@@ -31,7 +31,7 @@ Required: `flakemetry.project`, `ci.provider`, `vcs.commit_sha`, `vcs.branch` an
 | `vcs.branch` | `main` | branch |
 | `vcs.pr_number` | `42` | pull request, when applicable |
 | `flakemetry.trigger` | `push` | run trigger (`push`/`pull_request`/`schedule`/`manual`/`other`) |
-| `flakemetry.idempotency_key` | `gh-9000001-1` | one per ingested run; makes re-delivery safe (falls back to the run span trace id). A sharded run sends one key per shard (`-shard<index>`), jobs of a matrix get a digest of their results appended (`-<digest>`), and a run of more than 5,000 executions sends one key per part (`-part<number>`). The server treats a repeated key with different results as a new run |
+| `flakemetry.idempotency_key` | `gh-9000001-1` | one per ingested run; makes re-delivery safe (falls back to the run span trace id). A sharded run sends one key per shard (`-shard<index>`), jobs of a matrix get a digest of their results appended (`-<digest>`), and a run over 5,000 executions, 100,000 spans or 24 MB of results sends one key per part (`-part<number>`). The server treats a repeated key with different results as a new run |
 | `flakemetry.contract_version` | `0.1.0` | conventions/contract version stamp |
 
 ## Run span attributes

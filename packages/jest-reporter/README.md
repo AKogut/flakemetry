@@ -52,6 +52,8 @@ Upload is fail-open: if the endpoint is unreachable, your test run still succeed
 | `FLAKEMETRY_TRANSPORT` | `transport` | `otlp` | `otlp` or `json`. An OTLP export that fails is sent again as JSON |
 | `FLAKEMETRY_COMPRESSION` | none | off | `gzip` to compress the OTLP export |
 | `FLAKEMETRY_BUFFER_DIR` | `bufferDir` | off | Buffer runs here when delivery fails; replayed on the next run |
+| `FLAKEMETRY_REQUEST_TIMEOUT_MS` | `timeoutMs` | `30000` | How long one request may go without an answer |
+| `FLAKEMETRY_DELIVERY_BUDGET_MS` | `budgetMs` | `300000` | How long everything sent after the tests may take together. What does not fit is skipped, with one line on stderr |
 | `FLAKEMETRY_SAMPLE_RATE` | `sampleRate` | `1` | Fraction (0–1) of *passing* runs to upload; runs with a failure or flake always upload |
 | `FLAKEMETRY_OUTPUT_FILE` | `outputFile` | none | Also write the batch to this file, whether or not it is uploaded |
 | `FLAKEMETRY_VARIANT` | none | none | A variant for the whole run, in front of the project's |

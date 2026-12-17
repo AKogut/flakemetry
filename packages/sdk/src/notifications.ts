@@ -5,6 +5,7 @@ import { flakemetryConfigSchema, type NotificationRouting } from '@flakemetry/co
 import { parse } from 'yaml'
 
 import { trimTrailingSlashes } from './endpoint'
+import { Requests } from './requests'
 
 const CONFIG_FILENAMES = ['flakemetry.yml', 'flakemetry.yaml']
 
@@ -41,18 +42,21 @@ export interface UploadRoutingParams {
   token: string
   routing: NotificationRouting
   fetchImpl?: typeof fetch
+  timeoutMs?: number
+  requests?: Requests
 }
 
 export const uploadNotificationRouting = async (params: UploadRoutingParams): Promise<boolean> => {
-  const fetchImpl = params.fetchImpl ?? fetch
+  const { timeoutMs, fetchImpl } = params
+  const requests = params.requests ?? new Requests({ timeoutMs, fetchImpl })
   const endpoint = trimTrailingSlashes(params.endpoint)
-  const response = await fetchImpl(`${endpoint}/v1/notifications/routing`, {
-    method: 'PUT',
-    headers: {
-      authorization: `Bearer ${params.token}`,
-      'content-type': 'application/json',
-    },
-    body: JSON.stringify(params.routing),
-  })
-  return response.ok
+  const headers = {
+    authorization: `Bearer ${params.token}`,
+    'content-type': 'application/json',
+  }
+  return requests.send(
+    `${endpoint}/v1/notifications/routing`,
+    { method: 'PUT', headers, body: JSON.stringify(params.routing) },
+    (response) => response.ok,
+  )
 }

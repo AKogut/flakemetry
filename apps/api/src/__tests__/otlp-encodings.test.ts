@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { AddressInfo } from 'node:net'
 import { gzipSync } from 'node:zlib'
 
-import { OTLP_CONTENT_TYPES } from '@flakemetry/contracts'
+import { MAX_REQUEST_BYTES, OTLP_CONTENT_TYPES } from '@flakemetry/contracts'
 import { createPrismaClient, generateToken, hashToken, type PrismaClient } from '@flakemetry/db'
 import { OTLPTraceExporter as JsonExporter } from '@opentelemetry/exporter-trace-otlp-http'
 import { OTLPTraceExporter as ProtobufExporter } from '@opentelemetry/exporter-trace-otlp-proto'
@@ -177,6 +177,23 @@ describe('the size of a /v1/traces body, in either encoding', () => {
     expect(json.statusCode).toBe(413)
     expect(protobuf.statusCode).toBe(413)
     expect(statusOf(protobuf).code).toBe(GRPC_RESOURCE_EXHAUSTED)
+    await app.close()
+  })
+
+  it('counts a gzip body unpacked, by the limit the SDK cuts a run by', async () => {
+    const app = inert()
+    const padded = (bytes: number) => Buffer.from('{"resourceSpans":[]}'.padEnd(bytes))
+    const status = async (body: Buffer, headers: Record<string, string> = {}) =>
+      (await send(app, body, { 'content-type': JSON_TYPE, ...headers })).statusCode
+    const gzip = { 'content-encoding': 'gzip' }
+
+    const largest = padded(MAX_REQUEST_BYTES)
+    const tooLarge = padded(MAX_REQUEST_BYTES + 1)
+
+    expect(await status(largest)).toBe(401)
+    expect(await status(gzipSync(largest), gzip)).toBe(401)
+    expect(await status(tooLarge)).toBe(413)
+    expect(await status(gzipSync(tooLarge), gzip)).toBe(413)
     await app.close()
   })
 

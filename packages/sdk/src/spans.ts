@@ -3,6 +3,8 @@ import { type Context, context, SpanStatusCode, trace, type Tracer } from '@open
 import { CONVENTIONS_VERSION, RESOURCE_ATTR, SPAN_ATTR, SPAN_NAMES } from './conventions'
 import type { RecordedStep, TestRunRecorder } from './recorder'
 
+export type RecordedRun = Pick<TestRunRecorder, 'context' | 'recorded'>
+
 const spanStatusFor = (status: string): SpanStatusCode => {
   if (status === 'fail') return SpanStatusCode.ERROR
   if (status === 'skip') return SpanStatusCode.UNSET
@@ -55,11 +57,12 @@ const emitStepSpans = (
 
 export interface EmitRunSpansOptions {
   idempotencyKey?: string
+  failed?: boolean
 }
 
 export const emitRunSpans = (
   tracer: Tracer,
-  recorder: TestRunRecorder,
+  recorder: RecordedRun,
   options: EmitRunSpansOptions = {},
 ): void => {
   const { context: runContext, recorded } = recorder
@@ -134,8 +137,7 @@ export const emitRunSpans = (
   }
 
   runSpan.setAttribute(SPAN_ATTR.traceSpanCount, emitted)
-  runSpan.setStatus({
-    code: recorded.some((t) => t.status === 'fail') ? SpanStatusCode.ERROR : SpanStatusCode.OK,
-  })
+  const failed = options.failed || recorded.some((t) => t.status === 'fail')
+  runSpan.setStatus({ code: failed ? SpanStatusCode.ERROR : SpanStatusCode.OK })
   runSpan.end(new Date(lastEnd))
 }

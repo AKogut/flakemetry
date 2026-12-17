@@ -45,6 +45,8 @@ That is the whole setup. The reporter derives commit, branch, PR number and CI r
 | `FLAKEMETRY_TRANSPORT` | `otlp` (default) or `json` |
 | `FLAKEMETRY_COMPRESSION` | `gzip` to compress the OTLP export |
 | `FLAKEMETRY_BUFFER_DIR` | Buffer runs here when delivery fails; replayed on the next run |
+| `FLAKEMETRY_REQUEST_TIMEOUT_MS` | How long one request may go without an answer (default `30000`) |
+| `FLAKEMETRY_DELIVERY_BUDGET_MS` | How long everything sent after the tests may take together (default `300000`). What does not fit is skipped, with one line on stderr |
 | `FLAKEMETRY_SAMPLE_RATE` | Fraction (0–1) of *passing* runs to upload; runs with a failure or flake always upload |
 | `FLAKEMETRY_OUTPUT_FILE` | Also write the batch to a file (useful for debugging) |
 | `FLAKEMETRY_VARIANT` | A variant for the whole run, in front of the project's |

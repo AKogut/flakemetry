@@ -1,6 +1,7 @@
 import { buildApp } from '@flakemetry/api/app'
+import { MAX_REQUEST_BYTES } from '@flakemetry/contracts'
 import { createPrismaClient, generateToken, hashToken, IngestionQueue } from '@flakemetry/db'
-import { exportRunOverOtlp, TestRunRecorder } from '@flakemetry/sdk'
+import { exportRunOverOtlp, IngestClient, TestRunRecorder } from '@flakemetry/sdk'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createEventBus, type DomainEventMap } from '../events'
@@ -240,4 +241,55 @@ describe.skipIf(!hasDb)('full ingestion chain', () => {
     const scored = await prisma.flakyScore.findFirstOrThrow()
     expect(scored.quarantineCandidate).toBe(true)
   })
+
+  it('stores a run larger than one request as one run, and once when it is sent twice', async () => {
+    const tests = 200
+    const steps = 40
+    const body = 'x'.repeat(1_200)
+    const startedAt = new Date('2026-07-16T10:00:00Z')
+    const recorder = new TestRunRecorder({
+      project: 'acme/web',
+      commitSha: 'ccc3333',
+      branch: 'main',
+      ciProvider: 'github_actions',
+      trigger: 'push',
+      ciRunId: 'run-large',
+    })
+    recorder.startRun(startedAt)
+    for (let index = 0; index < tests; index += 1) {
+      recorder.record({
+        filePath: `e2e/checkout-${index % 50}.spec.ts`,
+        suite: 'checkout',
+        title: `checkout ${index}`,
+        status: 'pass',
+        startedAt,
+        durationMs: 90,
+        steps: Array.from({ length: steps }, (_, step) => ({
+          name: `locator.click(getByRole('button', { name: 'Save ${step}' }))`,
+          kind: 'step' as const,
+          startedAt,
+          durationMs: 1,
+          attributes: { body },
+        })),
+      })
+    }
+    recorder.finishRun('passed', startedAt)
+    const batch = recorder.toIngestBatch('e2e-run-large')
+    expect(Buffer.byteLength(JSON.stringify(batch))).toBeGreaterThan(MAX_REQUEST_BYTES)
+    const worker = createWorker(prisma, new IngestionQueue(prisma))
+
+    await exportRunOverOtlp(recorder, 'e2e-run-large', { endpoint, token })
+    await worker.tick()
+    await drain(worker)
+    const resent = await new IngestClient({ endpoint, token }).send(batch)
+    await worker.tick()
+    await drain(worker)
+
+    expect(resent.ok).toBe(true)
+    const runs = await prisma.run.findMany({ include: { executions: true } })
+    expect(runs).toHaveLength(1)
+    expect(runs[0]!.executions).toHaveLength(tests)
+    const stored = runs[0]!.executions.map(({ spans }) => (spans as unknown[]).length)
+    expect(new Set(stored)).toEqual(new Set([steps]))
+  }, 60_000)
 })

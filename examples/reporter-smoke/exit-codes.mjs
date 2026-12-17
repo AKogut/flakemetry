@@ -6,6 +6,9 @@ import { join } from 'node:path'
 
 const HERE = import.meta.dirname
 const LARGE_RUN = 5400
+const BUDGET_MS = 2_000
+const BUDGET_SLACK_MS = 10_000
+const HUNG_RUNNER_MS = 180_000
 const CI_VARIABLES = /^(FLAKEMETRY_|GITHUB_|GITLAB_|CI_|CIRCLE|JENKINS_)/
 
 const RUNNERS = {
@@ -41,6 +44,9 @@ const server = createServer((request, response) => {
   })
 })
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+
+const silent = createServer(() => {})
+await new Promise((resolve) => silent.listen(0, '127.0.0.1', resolve))
 
 const delivery = {
   FLAKEMETRY_ENDPOINT: `http://127.0.0.1:${server.address().port}`,
@@ -92,6 +98,20 @@ const CASES = [
     sent: 0,
     says: /upload skipped \(.+\)/,
   },
+  {
+    name: `a server that accepts and never answers, with ${BUDGET_MS} ms to spend`,
+    suite: 'passing',
+    exit: 0,
+    env: {
+      FLAKEMETRY_ENDPOINT: `http://127.0.0.1:${silent.address().port}`,
+      FLAKEMETRY_TOKEN: delivery.FLAKEMETRY_TOKEN,
+      FLAKEMETRY_DELIVERY_BUDGET_MS: String(BUDGET_MS),
+    },
+    written: 1,
+    sent: 0,
+    says: /upload skipped \(the delivery budget of 2 s is spent.*\)/,
+    extraMs: BUDGET_MS + BUDGET_SLACK_MS,
+  },
 ]
 
 const cleanEnv = Object.fromEntries(
@@ -100,11 +120,13 @@ const cleanEnv = Object.fromEntries(
 
 const run = (runner, suite, reporter, env) =>
   new Promise((resolve, reject) => {
+    const startedAt = performance.now()
     const [bin, ...args] = RUNNERS[runner].command
     const child = spawn(join(HERE, 'node_modules', '.bin', bin), [...args, suite, ...reporter], {
       cwd: HERE,
       env: { ...cleanEnv, ...env },
       stdio: ['ignore', 'pipe', 'pipe'],
+      timeout: HUNG_RUNNER_MS,
     })
     let output = ''
     let stderr = ''
@@ -114,7 +136,9 @@ const run = (runner, suite, reporter, env) =>
       stderr += chunk
     })
     child.on('error', reject)
-    child.on('close', (exit) => resolve({ exit, output, stderr }))
+    child.on('close', (exit) =>
+      resolve({ exit, output, stderr, tookMs: performance.now() - startedAt }),
+    )
   })
 
 const problemsOf = (wanted, { alone, reported, resultsFile }) => {
@@ -138,10 +162,16 @@ const problemsOf = (wanted, { alone, reported, resultsFile }) => {
 
   const lines = reported.stderr
     .split('\n')
-    .filter((line) => line.startsWith('flakemetry:') && !line.includes('CODEOWNERS'))
+    .filter(
+      (line) => line.startsWith('flakemetry:') && !/synced CODEOWNERS|CODEOWNERS sync/.test(line),
+    )
   expect('lines on stderr', lines.length, wanted.says ? 1 : 0)
   if (wanted.says && !wanted.says.test(lines[0] ?? '')) {
     problems.push(`stderr does not say why: ${JSON.stringify(lines)}`)
+  }
+  const extraMs = Math.round(reported.tookMs - alone.tookMs)
+  if (wanted.extraMs && extraMs > wanted.extraMs) {
+    problems.push(`the reporter held the runner for ${extraMs} ms, over ${wanted.extraMs}`)
   }
   if (reported.output.includes('ZodError')) problems.push('the output holds a ZodError')
   return problems
@@ -165,7 +195,8 @@ for (const runner of Object.keys(RUNNERS)) {
     const reported = await run(runner, wanted.suite, RUNNERS[runner].reporter, env)
 
     const problems = problemsOf(wanted, { alone, reported, resultsFile })
-    const verdict = `exit ${alone.exit} without the reporter, ${reported.exit} with it`
+    const seconds = ((reported.tookMs - alone.tookMs) / 1000).toFixed(1)
+    const verdict = `exit ${alone.exit} without the reporter, ${reported.exit} with it, ${seconds} s more`
     console.log(`${problems.length > 0 ? 'FAIL' : 'ok  '} ${runner}, ${wanted.name}: ${verdict}`)
     if (problems.length === 0) continue
     failed = true
@@ -175,5 +206,6 @@ for (const runner of Object.keys(RUNNERS)) {
 }
 
 server.close()
+silent.close()
 rmSync(directory, { recursive: true, force: true })
 if (failed) process.exit(1)

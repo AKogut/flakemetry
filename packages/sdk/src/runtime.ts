@@ -11,13 +11,13 @@ import {
 } from '@flakemetry/contracts'
 
 import { uploadArtifacts } from './artifacts'
-import { combineResults, IngestClient, type IngestResult } from './client'
+import { IngestClient, type IngestResult } from './client'
 import { findCodeowners, uploadCodeowners } from './codeowners'
-import { exportRunOverOtlp } from './exporter'
 import { deliverSafely, notice, reasonOf } from './guard'
 import { findNotificationRouting, uploadNotificationRouting } from './notifications'
 import { fitIdempotencyKey } from './parts'
-import type { RecorderPart, RunContext, TestRunRecorder } from './recorder'
+import type { RunContext, TestRunRecorder } from './recorder'
+import { DEFAULT_BUDGET_MS, DEFAULT_TIMEOUT_MS, OutOfTime, Requests } from './requests'
 import { writeResultsFile } from './results-file'
 import { shouldDeliverRun } from './sampling'
 
@@ -223,6 +223,8 @@ export interface FlakemetryDeliveryOptions {
   transport?: 'otlp' | 'json'
   bufferDir?: string | null
   sampleRate?: number
+  timeoutMs?: number
+  budgetMs?: number
   rng?: () => number
 }
 
@@ -235,22 +237,38 @@ const resolveSampleRate = (
   return Number.isFinite(parsed) ? parsed : 1
 }
 
+const resolveDuration = (
+  option: number | undefined,
+  variable: string | undefined,
+  fallback: number,
+): number => [option, Number(variable)].find((value) => value != null && value > 0) ?? fallback
+
+interface Target {
+  endpoint: string
+  token: string
+  requests: Requests
+}
+
+interface Skipped {
+  what: string
+  why: string
+}
+
 const deliverArtifacts = async (
   recorder: TestRunRecorder,
   idempotencyKey: string,
-  endpoint: string,
-  token: string,
+  target: Target,
   rootDir: string,
-): Promise<void> => {
+): Promise<Skipped[]> => {
   try {
-    const { uploaded, skipped } = await uploadArtifacts({
-      endpoint,
-      token,
+    const { uploaded, skipped, outOfTime } = await uploadArtifacts({
+      ...target,
       idempotencyKey,
       rootDir,
       executions: recorder.recorded,
     })
     if (uploaded > 0) notice(`uploaded ${uploaded} artifact(s)`)
+    if (outOfTime) return [{ what: `${skipped} artifact(s)`, why: outOfTime }]
     if (skipped > 0) {
       notice(
         `${skipped} artifact(s) not sent, missing or over ${MAX_ARTIFACT_BYTES / 1024 / 1024} MB`,
@@ -259,35 +277,40 @@ const deliverArtifacts = async (
   } catch (error) {
     notice(`artifact upload skipped (${reasonOf(error)})`)
   }
+  return []
 }
 
 const REFUSED = new Error('the server did not accept it')
 
+const syncOne = async (what: string, sync: () => Promise<string | null>): Promise<Skipped[]> => {
+  try {
+    const synced = await sync()
+    if (synced) notice(`synced ${synced}`)
+  } catch (error) {
+    if (error instanceof OutOfTime) return [{ what, why: error.message }]
+    notice(`${what} sync skipped (${reasonOf(error)})`)
+  }
+  return []
+}
+
 const syncReporterConfig = async (
-  endpoint: string,
-  token: string,
+  target: Target,
   rootDir: string,
   env: Record<string, string | undefined>,
-): Promise<void> => {
-  try {
+): Promise<Skipped[]> => {
+  const codeowners = await syncOne('CODEOWNERS', async () => {
     const content = findCodeowners(rootDir, env)
-    if (content) {
-      if (!(await uploadCodeowners({ endpoint, token, content }))) throw REFUSED
-      notice('synced CODEOWNERS')
-    }
-  } catch (error) {
-    notice(`CODEOWNERS sync skipped (${reasonOf(error)})`)
-  }
-
-  try {
+    if (!content) return null
+    if (!(await uploadCodeowners({ ...target, content }))) throw REFUSED
+    return 'CODEOWNERS'
+  })
+  const notifications = await syncOne('notification routing', async () => {
     const routing = findNotificationRouting(rootDir)
-    if (routing) {
-      if (!(await uploadNotificationRouting({ endpoint, token, routing }))) throw REFUSED
-      notice(`synced ${routing.channels.length} notification channel(s) from config`)
-    }
-  } catch (error) {
-    notice(`notification routing sync skipped (${reasonOf(error)})`)
-  }
+    if (!routing) return null
+    if (!(await uploadNotificationRouting({ ...target, routing }))) throw REFUSED
+    return `${routing.channels.length} notification channel(s) from config`
+  })
+  return [...codeowners, ...notifications]
 }
 
 const CONTENT_SUFFIX_LENGTH = 12
@@ -310,55 +333,40 @@ export const scopeKeyToContent = (
   return `${idempotencyKey.slice(0, MAX_IDEMPOTENCY_KEY_LENGTH - CONTENT_SUFFIX_LENGTH - 1)}-${suffix}`
 }
 
-const flushBuffer = async (client: IngestClient): Promise<void> => {
+const flushBuffer = async (client: IngestClient): Promise<Skipped[]> => {
   try {
-    const { flushed } = await client.flushBuffered()
+    const { flushed, remaining, outOfTime } = await client.flushBuffered()
     if (flushed > 0) notice(`flushed ${flushed} buffered run(s)`)
+    if (outOfTime) return [{ what: `${remaining} buffered run(s)`, why: outOfTime }]
   } catch (error) {
     notice(`buffered runs not sent (${reasonOf(error)})`)
   }
+  return []
 }
 
-interface SentRun {
-  outcome: IngestResult
-  otlpProblem: string | null
+const namesOf = (skipped: readonly Skipped[]): string => skipped.map(({ what }) => what).join(', ')
+
+const reportSkipped = (skipped: readonly Skipped[]): void => {
+  const [first] = skipped
+  if (first) notice(`${namesOf(skipped)} not sent (${first.why})`)
 }
 
-const sendParts = async (
-  parts: readonly RecorderPart[],
-  client: IngestClient,
-  exportPart: ((part: RecorderPart) => Promise<void>) | null,
-): Promise<SentRun> => {
-  const results: IngestResult[] = []
-  let otlpProblem: string | null = null
-  for (const part of parts) {
-    if (exportPart && !otlpProblem) {
-      try {
-        await exportPart(part)
-        results.push({ ok: true })
-        continue
-      } catch (error) {
-        otlpProblem = reasonOf(error)
-      }
-    }
-    results.push(await client.send(part.recorder.toIngestBatch(part.idempotencyKey)))
-  }
-  return { outcome: combineResults(results), otlpProblem }
-}
-
-const reportDelivery = ({ outcome, otlpProblem }: SentRun): void => {
+const reportDelivery = (outcome: IngestResult, skipped: readonly Skipped[]): void => {
+  const { otlpError } = outcome
   if (outcome.ok) {
-    if (otlpProblem) notice(`sent as json, because the otlp export failed (${otlpProblem})`)
+    if (otlpError) notice(`sent as json, because the otlp export failed (${otlpError})`)
     if (outcome.ack?.deduplicated) notice('this run was already received, nothing new was stored')
+    reportSkipped(skipped)
     return
   }
-  const otlp = otlpProblem ? `, over otlp: ${otlpProblem}` : ''
+  const otlp = otlpError ? `, over otlp: ${otlpError}` : ''
   const buffer = outcome.buffered
     ? ', buffered'
     : outcome.bufferError
       ? `, not buffered: ${outcome.bufferError}`
       : ''
-  notice(`upload skipped (${outcome.error ?? `status ${outcome.status}`}${otlp}${buffer})`)
+  const others = skipped.length > 0 ? `, also not sent: ${namesOf(skipped)}` : ''
+  notice(`upload skipped (${outcome.error ?? `status ${outcome.status}`}${otlp}${buffer}${others})`)
 }
 
 const deliver = async (
@@ -368,6 +376,18 @@ const deliver = async (
   env: Record<string, string | undefined>,
   rootDir: string,
 ): Promise<void> => {
+  const requests = new Requests({
+    timeoutMs: resolveDuration(
+      options.timeoutMs,
+      env.FLAKEMETRY_REQUEST_TIMEOUT_MS,
+      DEFAULT_TIMEOUT_MS,
+    ),
+    budgetMs: resolveDuration(
+      options.budgetMs,
+      env.FLAKEMETRY_DELIVERY_BUDGET_MS,
+      DEFAULT_BUDGET_MS,
+    ),
+  })
   const idempotencyKey = scopeKeyToContent(fitIdempotencyKey(baseIdempotencyKey), recorder, env)
   const outputFile = options.outputFile ?? env.FLAKEMETRY_OUTPUT_FILE
   const writeFile = (batch: IngestRunBatch): boolean => {
@@ -380,34 +400,38 @@ const deliver = async (
       return false
     }
   }
-  const batch = recorder.toIngestBatch(idempotencyKey)
-  const written = writeFile(batch)
+  const written = writeFile(recorder.toIngestBatch(idempotencyKey))
 
   const endpoint = options.endpoint ?? env.FLAKEMETRY_ENDPOINT
   const token = options.token ?? env.FLAKEMETRY_TOKEN
   if (!endpoint || !token) return
 
-  await deliverArtifacts(recorder, idempotencyKey, endpoint, token, rootDir)
-  if (written) writeFile(recorder.toIngestBatch(idempotencyKey))
-  await syncReporterConfig(endpoint, token, rootDir, env)
+  const early = { endpoint, token, requests: requests.half() }
+  const skipped = await deliverArtifacts(recorder, idempotencyKey, early, rootDir)
+  const batch = recorder.toIngestBatch(idempotencyKey)
+  if (written) writeFile(batch)
+  skipped.push(...(await syncReporterConfig(early, rootDir, env)))
 
-  const bufferDir = options.bufferDir ?? env.FLAKEMETRY_BUFFER_DIR ?? null
-  const client = new IngestClient({ endpoint, token, bufferDir })
-  if (bufferDir) await flushBuffer(client)
+  const transport = options.transport ?? (env.FLAKEMETRY_TRANSPORT === 'json' ? 'json' : 'otlp')
+  const clientOptions = {
+    endpoint,
+    token,
+    transport,
+    project: recorder.context.project,
+    compression: env.FLAKEMETRY_COMPRESSION === 'gzip',
+    bufferDir: options.bufferDir ?? env.FLAKEMETRY_BUFFER_DIR ?? null,
+  }
+  skipped.push(
+    ...(await flushBuffer(new IngestClient({ ...clientOptions, requests: early.requests }))),
+  )
 
   if (!shouldDeliverRun(batch, { sampleRate: resolveSampleRate(options, env), rng: options.rng })) {
+    reportSkipped(skipped)
     return
   }
 
-  const transport = options.transport ?? (env.FLAKEMETRY_TRANSPORT === 'json' ? 'json' : 'otlp')
-  const exportPart = (part: RecorderPart): Promise<void> =>
-    exportRunOverOtlp(part.recorder, part.idempotencyKey, {
-      endpoint,
-      token,
-      compression: env.FLAKEMETRY_COMPRESSION === 'gzip',
-    })
-  const parts = recorder.split(idempotencyKey)
-  reportDelivery(await sendParts(parts, client, transport === 'otlp' ? exportPart : null))
+  const client = new IngestClient({ ...clientOptions, requests })
+  reportDelivery(await client.send(batch), skipped)
 }
 
 export const deliverRun = (

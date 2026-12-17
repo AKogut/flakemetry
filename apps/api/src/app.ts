@@ -2,13 +2,12 @@ import { Transform } from 'node:stream'
 import { createGunzip } from 'node:zlib'
 
 import rateLimit from '@fastify/rate-limit'
-import type { FlakemetryPlugin } from '@flakemetry/contracts'
 import {
-  IngestionQueue,
-  MAX_STAGED_SPANS_PER_TRACE,
-  OtlpStaging,
-  type PrismaClient,
-} from '@flakemetry/db'
+  type FlakemetryPlugin,
+  MAX_REQUEST_BYTES,
+  MAX_SPANS_PER_TRACE,
+} from '@flakemetry/contracts'
+import { IngestionQueue, OtlpStaging, type PrismaClient } from '@flakemetry/db'
 import type { ObjectStore } from '@flakemetry/storage'
 import { fastifyTRPCPlugin } from '@trpc/server/adapters/fastify'
 import Fastify, {
@@ -83,9 +82,9 @@ const contentEncodingOf = (request: FastifyRequest): string => {
 export const buildApp = (options: AppOptions): FastifyInstance => {
   const { prisma } = options
   const queue = options.queue ?? new IngestionQueue(prisma)
-  const maxSpansPerTrace = options.maxSpansPerTrace ?? MAX_STAGED_SPANS_PER_TRACE
+  const maxSpansPerTrace = options.maxSpansPerTrace ?? MAX_SPANS_PER_TRACE
   const staging = options.staging ?? new OtlpStaging(prisma, { maxSpansPerTrace })
-  const bodyLimitBytes = options.bodyLimitBytes ?? 8 * 1024 * 1024
+  const bodyLimitBytes = options.bodyLimitBytes ?? MAX_REQUEST_BYTES
   const app = Fastify({
     logger: options.logger ?? false,
     bodyLimit: bodyLimitBytes,
