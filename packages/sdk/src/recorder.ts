@@ -3,10 +3,11 @@ import {
   type CiProvider,
   type IngestExecution,
   type IngestRunBatch,
-  ingestRunBatchSchema,
   type IngestSpan,
   type JsonRecord,
   MAX_SPANS_PER_EXECUTION,
+  MAX_VARIANT_LENGTH,
+  recordedRunSchema,
   type RunStatus,
   type RunTrigger,
   type SpanKind,
@@ -16,6 +17,7 @@ import {
 
 import { CONVENTIONS_VERSION } from './conventions'
 import { computeFingerprint, hashParams } from './fingerprint'
+import { type PartLimits, planParts, takeExecutions } from './parts'
 
 export interface RunContext {
   project: string
@@ -30,13 +32,19 @@ export interface RunContext {
   variant?: string | null
 }
 
+export interface RecordedError {
+  type?: string | null
+  message: string
+  stack?: string | null
+}
+
 export interface RecordedStep {
   name: string
   kind: SpanKind
   startedAt: Date
   durationMs: number
   status?: SpanStatus
-  error?: { type?: string | null; message: string; stack?: string | null } | null
+  error?: RecordedError | null
   attributes?: JsonRecord | null
   children?: RecordedStep[]
 }
@@ -52,7 +60,7 @@ export interface RecordedTest {
   retryOfIndex?: number | null
   startedAt: Date
   durationMs: number
-  error?: { type?: string | null; message: string; stack?: string | null } | null
+  error?: RecordedError | null
   artifacts?: ArtifactRef[] | null
   attributes?: JsonRecord | null
   steps?: RecordedStep[] | null
@@ -61,6 +69,65 @@ export interface RecordedTest {
 export interface RecordedTestWithIdentity extends RecordedTest {
   fingerprint: string
   paramsHash: string | null
+}
+
+export interface RecorderPart {
+  idempotencyKey: string
+  recorder: TestRunRecorder
+}
+
+const UNTITLED = '(no title)'
+
+const textOrNull = (value: unknown): string | null => (value == null ? null : String(value))
+
+const usableError = (
+  error: RecordedError | null | undefined,
+  fallback: string,
+): RecordedError | null => {
+  if (!error) return null
+  const message = textOrNull(error.message) ?? ''
+  return {
+    type: textOrNull(error.type),
+    message: message.trim().length > 0 ? message : fallback,
+    stack: textOrNull(error.stack),
+  }
+}
+
+const usableDuration = (durationMs: number): number =>
+  Number.isFinite(durationMs) ? Math.max(0, Math.round(durationMs)) : 0
+
+const usableDate = (date: Date, fallback: Date | null): Date =>
+  Number.isNaN(date.getTime()) ? (fallback ?? new Date()) : date
+
+const usableArtifact = (artifact: ArtifactRef): ArtifactRef => ({
+  ...artifact,
+  name: artifact.name || 'attachment',
+  contentType: artifact.contentType || 'application/octet-stream',
+})
+
+const usableStep = (step: RecordedStep, testStartedAt: Date): RecordedStep => {
+  const startedAt = usableDate(step.startedAt, testStartedAt)
+  return {
+    ...step,
+    name: step.name || UNTITLED,
+    startedAt,
+    durationMs: usableDuration(step.durationMs),
+    error: usableError(step.error, 'step failed'),
+    children: step.children?.map((child) => usableStep(child, startedAt)),
+  }
+}
+
+const usableTest = (test: RecordedTest, runStartedAt: Date | null): RecordedTest => {
+  const startedAt = usableDate(test.startedAt, runStartedAt)
+  return {
+    ...test,
+    title: test.title || UNTITLED,
+    startedAt,
+    durationMs: usableDuration(test.durationMs),
+    error: usableError(test.error, 'test failed'),
+    artifacts: test.artifacts?.map(usableArtifact),
+    steps: test.steps?.map((step) => usableStep(step, startedAt)),
+  }
 }
 
 export class TestRunRecorder {
@@ -75,7 +142,8 @@ export class TestRunRecorder {
     this.runStartedAt = startedAt
   }
 
-  record(test: RecordedTest): RecordedTestWithIdentity {
+  record(recorded: RecordedTest): RecordedTestWithIdentity {
+    const test = usableTest(recorded, this.runStartedAt)
     const variant = [this.context.variant, test.variant].filter(Boolean).join('/')
     const params = variant ? { ...test.params, variant } : test.params
     const paramsHash = hashParams(params)
@@ -97,6 +165,21 @@ export class TestRunRecorder {
 
   get recorded(): readonly RecordedTestWithIdentity[] {
     return this.tests
+  }
+
+  split(idempotencyKey: string, limits?: PartLimits): RecorderPart[] {
+    const { ciRunId } = this.context
+    const run = { idempotencyKey, ciRunId, status: this.runStatus, executions: this.tests }
+    const parts = planParts(run, limits)
+    if (parts.length === 1) return [{ idempotencyKey, recorder: this }]
+    return parts.map((part) => {
+      const recorder = new TestRunRecorder({ ...this.context, ciRunId: part.ciRunId })
+      recorder.runStartedAt = this.runStartedAt ?? this.tests[0]?.startedAt ?? null
+      recorder.runFinishedAt = this.runFinishedAt
+      recorder.runStatus = part.status
+      recorder.tests.push(...takeExecutions(this.tests, part.indices))
+      return { idempotencyKey: part.idempotencyKey, recorder }
+    })
   }
 
   private flattenSteps(
@@ -151,7 +234,7 @@ export class TestRunRecorder {
 
   toIngestBatch(idempotencyKey: string): IngestRunBatch {
     const startedAt = this.runStartedAt ?? this.tests[0]?.startedAt ?? new Date(0)
-    return ingestRunBatchSchema.parse({
+    return recordedRunSchema.parse({
       contractVersion: CONVENTIONS_VERSION,
       idempotencyKey,
       resource: {
@@ -163,7 +246,7 @@ export class TestRunRecorder {
         trigger: this.context.trigger,
         shardIndex: this.context.shardIndex ?? undefined,
         shardTotal: this.context.shardTotal ?? undefined,
-        variant: this.context.variant ?? undefined,
+        variant: this.context.variant?.slice(0, MAX_VARIANT_LENGTH) ?? undefined,
       },
       run: {
         status: this.runStatus,

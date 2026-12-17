@@ -1,6 +1,7 @@
 import {
   buildIdempotencyKey,
   deliverRun,
+  deliverSafely,
   type FlakemetryDeliveryOptions,
   resolveRunContext,
   type ShardInfo,
@@ -55,14 +56,16 @@ export default class FlakemetryVitestReporter {
    * package can have: the suite passes, and no data ever arrives.
    */
   async onTestRunEnd(testModules: readonly unknown[] = []): Promise<void> {
-    const files = testModules
-      .map((module) => (module as { task?: VitestFile }).task)
-      .filter((file): file is VitestFile => Boolean(file))
-    await this.report(files)
+    await deliverSafely(async () => {
+      const files = testModules
+        .map((module) => (module as { task?: VitestFile }).task)
+        .filter((file): file is VitestFile => Boolean(file))
+      await this.report(files)
+    })
   }
 
   async onFinished(files: VitestFile[] = []): Promise<void> {
-    await this.report(files)
+    await deliverSafely(() => this.report(files))
   }
 
   private async report(files: VitestFile[]): Promise<void> {

@@ -3,13 +3,21 @@ with the same shape as one reported by the Playwright, Vitest or Jest reporters.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import re
+import sys
 from dataclasses import dataclass
 from typing import Dict, Mapping, Optional
 
 CONTRACT_VERSION = "0.1.0"
 
+MIN_KEY_LENGTH = 8
+MAX_KEY_LENGTH = 128
+UNKNOWN_COMMIT = "0000000"
+
+_COMMIT_SHA = re.compile(r"[0-9a-fA-F]{7,40}")
 _PR_REF = re.compile(r"refs/pull/(\d+)/")
 _VARIANT_UNSAFE = re.compile(r"[^\w.-]+")
 
@@ -26,6 +34,25 @@ def _pr_number(ref: Optional[str]) -> Optional[int]:
         return None
     match = _PR_REF.search(ref)
     return int(match.group(1)) if match else None
+
+
+def _commit(*candidates: Optional[str]) -> str:
+    named = [candidate for candidate in candidates if candidate]
+    for candidate in named:
+        if _COMMIT_SHA.fullmatch(candidate):
+            return candidate
+    if named:
+        reason = f"{json.dumps(named[0])} is not a commit SHA"
+        print(f"flakemetry: the commit was left out of the run ({reason})", file=sys.stderr)
+    return UNKNOWN_COMMIT
+
+
+def fit_idempotency_key(key: str, suffix: str = "") -> str:
+    if MIN_KEY_LENGTH <= len(key) + len(suffix) <= MAX_KEY_LENGTH:
+        return f"{key}{suffix}"
+    digest = hashlib.sha256(key.encode("utf-8")).hexdigest()[:12]
+    room = MAX_KEY_LENGTH - len(suffix) - len(digest) - 1
+    return f"{key[:room]}-{digest}{suffix}"
 
 
 @dataclass(frozen=True)
@@ -70,9 +97,9 @@ def resolve_run_context(env: Optional[Mapping[str, str]] = None) -> RunContext:
 
     return RunContext(
         project=_pick(env.get("FLAKEMETRY_PROJECT")) or "local/project",
-        commit_sha=_pick(env.get("GITHUB_SHA"))
-        or _pick(env.get("FLAKEMETRY_COMMIT_SHA"))
-        or "0000000",
+        commit_sha=_commit(
+            _pick(env.get("GITHUB_SHA")), _pick(env.get("FLAKEMETRY_COMMIT_SHA"))
+        ),
         branch=_pick(env.get("GITHUB_REF_NAME")) or _pick(env.get("FLAKEMETRY_BRANCH")) or "local",
         ci_provider="github_actions" if on_github else "local",
         trigger=trigger,
@@ -89,14 +116,16 @@ def build_idempotency_key(
 
     explicit = _pick(env.get("FLAKEMETRY_IDEMPOTENCY_KEY"))
     if explicit:
-        return explicit
+        return fit_idempotency_key(explicit)
 
     if context.ci_run_id:
         attempt = env.get("GITHUB_RUN_ATTEMPT") or "1"
         shard = _pick(env.get("FLAKEMETRY_SHARD_INDEX"))
         suffix = f"-{shard}" if shard else ""
         variant = f"-{_VARIANT_UNSAFE.sub('-', context.variant)[:40]}" if context.variant else ""
-        return f"{context.ci_provider}-{context.ci_run_id}-{attempt}{suffix}{variant}"
+        return fit_idempotency_key(
+            f"{context.ci_provider}-{context.ci_run_id}-{attempt}{suffix}{variant}"
+        )
 
     # The contract requires at least eight characters, which a bare commit sha
     # prefix would not always satisfy.

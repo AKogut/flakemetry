@@ -2,18 +2,22 @@ import { createHash, randomUUID } from 'node:crypto'
 
 import {
   type CiProvider,
+  commitShaSchema,
   type IngestRunBatch,
   MAX_ARTIFACT_BYTES,
+  MAX_IDEMPOTENCY_KEY_LENGTH,
   type RunTrigger,
   type TestStatus,
 } from '@flakemetry/contracts'
 
 import { uploadArtifacts } from './artifacts'
-import { IngestClient } from './client'
+import { combineResults, IngestClient, type IngestResult } from './client'
 import { findCodeowners, uploadCodeowners } from './codeowners'
 import { exportRunOverOtlp } from './exporter'
+import { deliverSafely, notice, reasonOf } from './guard'
 import { findNotificationRouting, uploadNotificationRouting } from './notifications'
-import type { RunContext, TestRunRecorder } from './recorder'
+import { fitIdempotencyKey } from './parts'
+import type { RecorderPart, RunContext, TestRunRecorder } from './recorder'
 import { writeResultsFile } from './results-file'
 import { shouldDeliverRun } from './sampling'
 
@@ -150,6 +154,18 @@ const shardFromEnv = (env: Env): ShardInfo | null => {
 const usableShard = (shard: ShardInfo | null | undefined): ShardInfo | null =>
   shard && shard.total > 1 && shard.current >= 1 && shard.current <= shard.total ? shard : null
 
+const UNKNOWN_COMMIT = '0000000'
+
+const resolveCommit = (...candidates: (string | undefined)[]): string => {
+  const named = candidates.flatMap((candidate) => candidate?.trim() || [])
+  const commit = named.find((candidate) => commitShaSchema.safeParse(candidate).success)
+  if (commit) return commit
+  if (named[0]) {
+    notice(`the commit was left out of the run (${JSON.stringify(named[0])} is not a commit SHA)`)
+  }
+  return UNKNOWN_COMMIT
+}
+
 export const resolveRunContext = (
   env: Record<string, string | undefined>,
   shard?: ShardInfo | null,
@@ -160,7 +176,7 @@ export const resolveRunContext = (
   return {
     project: pick(env.FLAKEMETRY_PROJECT) ?? 'local/project',
     variant: pick(env.FLAKEMETRY_VARIANT) ?? null,
-    commitSha: ci?.commitSha ?? pick(env.FLAKEMETRY_COMMIT_SHA) ?? '0000000',
+    commitSha: resolveCommit(ci?.commitSha, env.FLAKEMETRY_COMMIT_SHA),
     branch: ci?.branch ?? pick(env.FLAKEMETRY_BRANCH) ?? 'local',
     ciProvider: ci?.provider ?? 'local',
     trigger: ci?.trigger ?? 'manual',
@@ -184,7 +200,7 @@ export const buildIdempotencyKey = (
   env: Record<string, string | undefined>,
 ): string => {
   const explicit = env.FLAKEMETRY_IDEMPOTENCY_KEY
-  if (explicit) return explicit
+  if (explicit) return fitIdempotencyKey(explicit)
   if (context.ciRunId) {
     // Fall back to the GitHub variable so a hand-built context keeps working when
     // detection finds nothing to go on.
@@ -193,7 +209,9 @@ export const buildIdempotencyKey = (
     const variant = context.variant
       ? `-${context.variant.replace(/[^\w.-]+/g, '-').slice(0, 40)}`
       : ''
-    return `${context.ciProvider}-${context.ciRunId}-${attempt}${shard}${variant}`
+    return fitIdempotencyKey(
+      `${context.ciProvider}-${context.ciRunId}-${attempt}${shard}${variant}`,
+    )
   }
   return `local-${randomUUID()}`
 }
@@ -232,18 +250,18 @@ const deliverArtifacts = async (
       rootDir,
       executions: recorder.recorded,
     })
-    if (uploaded > 0) process.stderr.write(`flakemetry: uploaded ${uploaded} artifact(s)\n`)
+    if (uploaded > 0) notice(`uploaded ${uploaded} artifact(s)`)
     if (skipped > 0) {
-      process.stderr.write(
-        `flakemetry: ${skipped} artifact(s) not sent, missing or over ${MAX_ARTIFACT_BYTES / 1024 / 1024} MB\n`,
+      notice(
+        `${skipped} artifact(s) not sent, missing or over ${MAX_ARTIFACT_BYTES / 1024 / 1024} MB`,
       )
     }
   } catch (error) {
-    process.stderr.write(
-      `flakemetry: artifact upload skipped (${error instanceof Error ? error.message : String(error)})\n`,
-    )
+    notice(`artifact upload skipped (${reasonOf(error)})`)
   }
 }
+
+const REFUSED = new Error('the server did not accept it')
 
 const syncReporterConfig = async (
   endpoint: string,
@@ -254,33 +272,24 @@ const syncReporterConfig = async (
   try {
     const content = findCodeowners(rootDir, env)
     if (content) {
-      const ok = await uploadCodeowners({ endpoint, token, content })
-      if (ok) process.stderr.write('flakemetry: synced CODEOWNERS\n')
+      if (!(await uploadCodeowners({ endpoint, token, content }))) throw REFUSED
+      notice('synced CODEOWNERS')
     }
   } catch (error) {
-    process.stderr.write(
-      `flakemetry: CODEOWNERS sync skipped (${error instanceof Error ? error.message : String(error)})\n`,
-    )
+    notice(`CODEOWNERS sync skipped (${reasonOf(error)})`)
   }
 
   try {
     const routing = findNotificationRouting(rootDir)
     if (routing) {
-      const ok = await uploadNotificationRouting({ endpoint, token, routing })
-      if (ok) {
-        process.stderr.write(
-          `flakemetry: synced ${routing.channels.length} notification channel(s) from config\n`,
-        )
-      }
+      if (!(await uploadNotificationRouting({ endpoint, token, routing }))) throw REFUSED
+      notice(`synced ${routing.channels.length} notification channel(s) from config`)
     }
   } catch (error) {
-    process.stderr.write(
-      `flakemetry: notification routing sync skipped (${error instanceof Error ? error.message : String(error)})\n`,
-    )
+    notice(`notification routing sync skipped (${reasonOf(error)})`)
   }
 }
 
-const MAX_IDEMPOTENCY_KEY_LENGTH = 128
 const CONTENT_SUFFIX_LENGTH = 12
 
 export const scopeKeyToContent = (
@@ -301,67 +310,114 @@ export const scopeKeyToContent = (
   return `${idempotencyKey.slice(0, MAX_IDEMPOTENCY_KEY_LENGTH - CONTENT_SUFFIX_LENGTH - 1)}-${suffix}`
 }
 
-export const deliverRun = async (
+const flushBuffer = async (client: IngestClient): Promise<void> => {
+  try {
+    const { flushed } = await client.flushBuffered()
+    if (flushed > 0) notice(`flushed ${flushed} buffered run(s)`)
+  } catch (error) {
+    notice(`buffered runs not sent (${reasonOf(error)})`)
+  }
+}
+
+interface SentRun {
+  outcome: IngestResult
+  otlpProblem: string | null
+}
+
+const sendParts = async (
+  parts: readonly RecorderPart[],
+  client: IngestClient,
+  exportPart: ((part: RecorderPart) => Promise<void>) | null,
+): Promise<SentRun> => {
+  const results: IngestResult[] = []
+  let otlpProblem: string | null = null
+  for (const part of parts) {
+    if (exportPart && !otlpProblem) {
+      try {
+        await exportPart(part)
+        results.push({ ok: true })
+        continue
+      } catch (error) {
+        otlpProblem = reasonOf(error)
+      }
+    }
+    results.push(await client.send(part.recorder.toIngestBatch(part.idempotencyKey)))
+  }
+  return { outcome: combineResults(results), otlpProblem }
+}
+
+const reportDelivery = ({ outcome, otlpProblem }: SentRun): void => {
+  if (outcome.ok) {
+    if (otlpProblem) notice(`sent as json, because the otlp export failed (${otlpProblem})`)
+    if (outcome.ack?.deduplicated) notice('this run was already received, nothing new was stored')
+    return
+  }
+  const otlp = otlpProblem ? `, over otlp: ${otlpProblem}` : ''
+  const buffer = outcome.buffered
+    ? ', buffered'
+    : outcome.bufferError
+      ? `, not buffered: ${outcome.bufferError}`
+      : ''
+  notice(`upload skipped (${outcome.error ?? `status ${outcome.status}`}${otlp}${buffer})`)
+}
+
+const deliver = async (
   recorder: TestRunRecorder,
   baseIdempotencyKey: string,
   options: FlakemetryDeliveryOptions,
   env: Record<string, string | undefined>,
-  rootDir: string = process.cwd(),
+  rootDir: string,
 ): Promise<void> => {
-  const idempotencyKey = scopeKeyToContent(baseIdempotencyKey, recorder, env)
+  const idempotencyKey = scopeKeyToContent(fitIdempotencyKey(baseIdempotencyKey), recorder, env)
   const outputFile = options.outputFile ?? env.FLAKEMETRY_OUTPUT_FILE
-  const writeBatch = (): IngestRunBatch => {
-    const batch = recorder.toIngestBatch(idempotencyKey)
-    if (outputFile) writeResultsFile(outputFile, batch, rootDir)
-    return batch
+  const writeFile = (batch: IngestRunBatch): boolean => {
+    if (!outputFile) return false
+    try {
+      writeResultsFile(outputFile, batch, rootDir)
+      return true
+    } catch (error) {
+      notice(`the results file was not written (${reasonOf(error)})`)
+      return false
+    }
   }
-  writeBatch()
+  const batch = recorder.toIngestBatch(idempotencyKey)
+  const written = writeFile(batch)
 
   const endpoint = options.endpoint ?? env.FLAKEMETRY_ENDPOINT
   const token = options.token ?? env.FLAKEMETRY_TOKEN
   if (!endpoint || !token) return
 
   await deliverArtifacts(recorder, idempotencyKey, endpoint, token, rootDir)
-  const batch = writeBatch()
+  if (written) writeFile(recorder.toIngestBatch(idempotencyKey))
   await syncReporterConfig(endpoint, token, rootDir, env)
 
   const bufferDir = options.bufferDir ?? env.FLAKEMETRY_BUFFER_DIR ?? null
   const client = new IngestClient({ endpoint, token, bufferDir })
-  if (bufferDir) {
-    const { flushed } = await client.flushBuffered()
-    if (flushed > 0) process.stderr.write(`flakemetry: flushed ${flushed} buffered run(s)\n`)
-  }
+  if (bufferDir) await flushBuffer(client)
 
   if (!shouldDeliverRun(batch, { sampleRate: resolveSampleRate(options, env), rng: options.rng })) {
     return
   }
 
   const transport = options.transport ?? (env.FLAKEMETRY_TRANSPORT === 'json' ? 'json' : 'otlp')
-  if (transport === 'otlp') {
-    try {
-      await exportRunOverOtlp(recorder, idempotencyKey, {
-        endpoint,
-        token,
-        compression: env.FLAKEMETRY_COMPRESSION === 'gzip',
-      })
-      return
-    } catch (error) {
-      process.stderr.write(
-        `flakemetry: otlp export failed, falling back to json (${error instanceof Error ? error.message : String(error)})\n`,
-      )
-    }
-  }
-
-  const outcome = await client.send(batch)
-  if (outcome.ok && outcome.ack?.deduplicated) {
-    process.stderr.write('flakemetry: this run was already received, nothing new was stored\n')
-  }
-  if (!outcome.ok) {
-    process.stderr.write(
-      `flakemetry: upload skipped (${outcome.error ?? `status ${outcome.status}`}${outcome.buffered ? ', buffered' : ''})\n`,
-    )
-  }
+  const exportPart = (part: RecorderPart): Promise<void> =>
+    exportRunOverOtlp(part.recorder, part.idempotencyKey, {
+      endpoint,
+      token,
+      compression: env.FLAKEMETRY_COMPRESSION === 'gzip',
+    })
+  const parts = recorder.split(idempotencyKey)
+  reportDelivery(await sendParts(parts, client, transport === 'otlp' ? exportPart : null))
 }
+
+export const deliverRun = (
+  recorder: TestRunRecorder,
+  baseIdempotencyKey: string,
+  options: FlakemetryDeliveryOptions,
+  env: Record<string, string | undefined>,
+  rootDir: string = process.cwd(),
+): Promise<void> =>
+  deliverSafely(() => deliver(recorder, baseIdempotencyKey, options, env, rootDir))
 
 const VALID_STATUSES: readonly TestStatus[] = ['pass', 'fail', 'flaky', 'skip']
 

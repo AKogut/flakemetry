@@ -4,11 +4,11 @@ import { stripVTControlCharacters } from 'node:util'
 
 import {
   type IngestRunBatch,
-  ingestRunBatchSchema,
   type JunitExecution,
   type JunitRun,
   parseJunitXml,
   parseXcresultTests,
+  recordedRunSchema,
   type XcresultTests,
 } from '@flakemetry/contracts'
 import { scrubText } from '@flakemetry/core'
@@ -141,7 +141,7 @@ const parseJson = (text: string): Results | null => {
   if (Array.isArray(value.testNodes)) return withoutClock(parseXcresultTests(value))
   if (!Array.isArray(value.executions)) return null
 
-  const batch = ingestRunBatchSchema.safeParse(value)
+  const batch = recordedRunSchema.safeParse(value)
   if (!batch.success) throw new Error('it does not match the format the reporters write')
   return {
     fromReporter: true,

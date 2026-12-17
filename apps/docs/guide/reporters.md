@@ -5,11 +5,20 @@ one OpenTelemetry model, so runs from any of them land with the same test identi
 flaky scoring. No native reporter for your runner?
 [Upload JUnit XML instead](/guide/junit).
 
-Every reporter reads two environment variables and never fails your test run if delivery
-hiccups:
+Every reporter reads two environment variables:
 
 - `FLAKEMETRY_ENDPOINT` — your ingestion API base URL.
 - `FLAKEMETRY_TOKEN` — the per-project bearer token from the dashboard.
+
+A reporter never changes the exit code of your test run. What it could not write or send costs one
+line on stderr that says what and why, and the rest still goes:
+
+```text
+flakemetry: the results file was not written (EACCES: permission denied, open 'out/results.json')
+```
+
+A value the server would refuse costs only that value where it can. An error with no message is
+stored as `test failed`, and a `FLAKEMETRY_COMMIT_SHA` that is not a SHA counts as missing.
 
 You can also point a reporter at a file with `FLAKEMETRY_OUTPUT_FILE` and upload later —
 handy for splitting the test step from the upload step in CI (see the
@@ -196,6 +205,16 @@ The reporters work out the shard on their own, except the one for [pytest](#pyte
 When a suite is split some other way, for example a hand-built matrix that passes each job
 its own file list, set `FLAKEMETRY_SHARD_INDEX` and `FLAKEMETRY_SHARD_TOTAL` (1-based) in
 each job. The runner's own shard wins over these, and they win over CI detection.
+
+## Large runs
+
+The server takes up to 5,000 executions in one request. A longer run is sent in parts, each stored
+as its own run with `-part1`, `-part2` and so on at the end of its key. All the attempts of one test
+stay in the same part. The parts share the CI run id, so the PR comment, the gate and the scores read
+them as one CI run, as they do with shards. Outside CI the key of the run takes the place of that id.
+
+The results file always holds the whole run, and `flakemetry upload` cuts it the same way, so a run
+the reporter has already sent is still recognised.
 
 ## What a reporter sends
 

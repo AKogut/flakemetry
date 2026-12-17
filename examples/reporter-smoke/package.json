@@ -7,6 +7,7 @@
   "scripts": {
     "provision": "node provision.mjs",
     "verify": "node verify.mjs",
+    "exit-codes": "node exit-codes.mjs",
     "smoke:playwright": "playwright test",
     "smoke:playwright-projects": "playwright test --config playwright.projects.config.ts",
     "smoke:vitest": "vitest run",

@@ -3,7 +3,7 @@ import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import FlakemetryVitestReporter from '../index'
 import type { VitestFile } from '../mapping'
@@ -193,5 +193,47 @@ describe('a Vitest config with several projects', () => {
   it('leaves a single project on its existing identity', async () => {
     const executions = await executionsWith([{}])
     expect(executions.every((execution) => execution.params === undefined)).toBe(true)
+  })
+})
+
+describe('results the reporter cannot read', () => {
+  it.each(['onTestRunEnd', 'onFinished'] as const)(
+    'cost one line on stderr from %s, not the run',
+    async (hook) => {
+      const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true)
+      try {
+        const reporter = withEnv(new FlakemetryVitestReporter())
+        const unreadable = { tasks: 1 }
+        const given = hook === 'onTestRunEnd' ? { task: unreadable } : unreadable
+
+        await expect(reporter[hook]([given as never])).resolves.toBeUndefined()
+
+        expect(stderr).toHaveBeenCalledOnce()
+        expect(stderr.mock.calls[0]?.[0]).toMatch(
+          /^flakemetry: the run was not delivered \([^\n]+\)\n$/,
+        )
+      } finally {
+        stderr.mockRestore()
+      }
+    },
+  )
+})
+
+describe('a test that throws an error with no message', () => {
+  it('is delivered as a failure', async () => {
+    const outputFile = join(tmpdir(), `flakemetry-${randomUUID()}.json`)
+    const file = sampleFile()
+    file.tasks![0]!.result = {
+      state: 'fail',
+      duration: 1,
+      errors: [{ name: 'Error', message: '' }],
+    }
+
+    await withEnv(new FlakemetryVitestReporter({ outputFile })).onFinished([file])
+
+    const { executions } = JSON.parse(readFileSync(outputFile, 'utf8')) as {
+      executions: { status: string; error?: { message: string } }[]
+    }
+    expect(executions).toMatchObject([{ status: 'fail', error: { message: 'test failed' } }])
   })
 })

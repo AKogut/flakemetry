@@ -11,6 +11,8 @@ import {
   timestampSchema,
 } from './common'
 
+export const MAX_VARIANT_LENGTH = 100
+
 export const ingestResourceSchema = z.object({
   ciProvider: ciProviderSchema,
   ciRunId: z.string().nullish(),
@@ -20,7 +22,7 @@ export const ingestResourceSchema = z.object({
   trigger: runTriggerSchema,
   shardIndex: z.number().int().min(1).nullish(),
   shardTotal: z.number().int().min(1).nullish(),
-  variant: z.string().min(1).max(100).nullish(),
+  variant: z.string().min(1).max(MAX_VARIANT_LENGTH).nullish(),
 })
 
 export const ingestErrorSchema = z.object({
@@ -100,12 +102,20 @@ export const ingestRunSchema = z.object({
   traceId: z.string().min(1).nullish(),
 })
 
+export const MIN_IDEMPOTENCY_KEY_LENGTH = 8
+export const MAX_IDEMPOTENCY_KEY_LENGTH = 128
+export const MAX_EXECUTIONS_PER_BATCH = 5000
+
 export const ingestRunBatchSchema = z.object({
   contractVersion: semverSchema,
-  idempotencyKey: z.string().min(8).max(128),
+  idempotencyKey: z.string().min(MIN_IDEMPOTENCY_KEY_LENGTH).max(MAX_IDEMPOTENCY_KEY_LENGTH),
   resource: ingestResourceSchema,
   run: ingestRunSchema,
-  executions: z.array(ingestExecutionSchema).max(5000),
+  executions: z.array(ingestExecutionSchema).max(MAX_EXECUTIONS_PER_BATCH),
+})
+
+export const recordedRunSchema = ingestRunBatchSchema.extend({
+  executions: z.array(ingestExecutionSchema),
 })
 
 export const junitIngestSchema = z.object({

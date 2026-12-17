@@ -151,3 +151,64 @@ describe('runUpload', () => {
     expect(outcome.reason).toContain('401')
   })
 })
+
+describe('a results file with more executions than one batch takes', () => {
+  const run = JSON.parse(validBatchJson) as { executions: object[] }
+  const executions = Array.from({ length: 5400 }, (_, index) => ({
+    ...run.executions[0],
+    title: `test ${index}`,
+  }))
+  const large = withFile(JSON.stringify({ ...run, executions }))
+
+  const serverRefusing = (refused: string | null) => {
+    const sent: { idempotencyKey: string; executions: object[] }[] = []
+    const fetchImpl = vi.fn(async (_url: string, init: RequestInit) => {
+      const batch = JSON.parse(String(init.body)) as (typeof sent)[number]
+      if (batch.idempotencyKey === refused) return new Response('{}', { status: 503 })
+      sent.push(batch)
+      const ack = { receiptId: batch.idempotencyKey, acceptedExecutions: batch.executions.length }
+      return new Response(JSON.stringify(ack), { status: 202 })
+    }) as unknown as typeof fetch
+    return { sent, fetchImpl }
+  }
+
+  it('is sent in parts and counted as one upload', async () => {
+    const { sent, fetchImpl } = serverRefusing(null)
+
+    const outcome = await runUpload({
+      file: 'r.json',
+      endpoint: 'http://api',
+      token: 'fmk_x',
+      fetchImpl,
+      ...large,
+    })
+
+    expect(outcome).toMatchObject({
+      status: 'uploaded',
+      acceptedExecutions: 5400,
+      deduplicated: false,
+    })
+    expect(sent.map(({ idempotencyKey }) => idempotencyKey)).toEqual([
+      'run-000001-part1',
+      'run-000001-part2',
+    ])
+  })
+
+  it('says which share of it was refused', async () => {
+    const { sent, fetchImpl } = serverRefusing('run-000001-part1')
+
+    const outcome = await runUpload({
+      file: 'r.json',
+      endpoint: 'http://api',
+      token: 'fmk_x',
+      fetchImpl,
+      ...large,
+    })
+
+    expect(outcome).toMatchObject({
+      status: 'failed',
+      reason: '1 of 2 parts not sent: status 503',
+    })
+    expect(sent).toHaveLength(1)
+  })
+})

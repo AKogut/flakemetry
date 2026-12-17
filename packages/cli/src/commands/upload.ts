@@ -1,10 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 
-import {
-  type IngestRunBatch,
-  ingestRunBatchSchema,
-  MAX_ARTIFACT_BYTES,
-} from '@flakemetry/contracts'
+import { type IngestRunBatch, MAX_ARTIFACT_BYTES, recordedRunSchema } from '@flakemetry/contracts'
 import {
   IngestClient,
   resultsRootDir,
@@ -111,7 +107,7 @@ export const runUpload = async (params: UploadParams): Promise<UploadOutcome> =>
     }
   }
 
-  const parsed = ingestRunBatchSchema.safeParse(raw)
+  const parsed = recordedRunSchema.safeParse(raw)
   if (!parsed.success)
     return {
       status: 'failed',

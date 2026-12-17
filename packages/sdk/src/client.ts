@@ -16,6 +16,8 @@ import {
 } from '@flakemetry/contracts'
 
 import { trimTrailingSlashes } from './endpoint'
+import { reasonOf } from './guard'
+import { splitBatch } from './parts'
 
 export interface IngestClientOptions {
   endpoint: string
@@ -30,6 +32,7 @@ export interface IngestResult {
   status?: number
   ack?: IngestAck
   buffered?: boolean
+  bufferError?: string
   error?: string
 }
 
@@ -39,6 +42,40 @@ export interface FlushResult {
 }
 
 export const INGEST_PATH = '/v1/ingest'
+
+export const combineResults = (results: readonly IngestResult[]): IngestResult => {
+  const [first] = results
+  if (first && results.length === 1) return first
+
+  const failed = results.filter((result) => !result.ok)
+  const [failure] = failed
+  if (failure) {
+    const reason = failure.error ?? `status ${failure.status ?? 'unknown'}`
+    return {
+      ok: false,
+      status: failure.status,
+      error: `${failed.length} of ${results.length} parts not sent: ${reason}`,
+      buffered: failed.every((result) => result.buffered),
+      bufferError: failed.find((result) => result.bufferError)?.bufferError,
+    }
+  }
+
+  const acks = results.flatMap((result) => result.ack ?? [])
+  const [ack] = acks
+  return {
+    ok: true,
+    status: first?.status,
+    ...(ack && acks.length === results.length
+      ? {
+          ack: {
+            receiptId: ack.receiptId,
+            acceptedExecutions: acks.reduce((total, part) => total + part.acceptedExecutions, 0),
+            deduplicated: acks.every((part) => part.deduplicated),
+          },
+        }
+      : {}),
+  }
+}
 
 export class IngestClient {
   private readonly endpoint: string
@@ -55,15 +92,15 @@ export class IngestClient {
     this.now = options.now ?? (() => Date.now())
   }
 
-  private buffer(batch: IngestRunBatch): boolean {
-    if (!this.bufferDir) return false
+  private buffer(batch: IngestRunBatch): Pick<IngestResult, 'buffered' | 'bufferError'> {
+    if (!this.bufferDir) return { buffered: false }
     try {
       mkdirSync(this.bufferDir, { recursive: true })
       const file = join(this.bufferDir, `${batch.idempotencyKey}-${this.now()}.json`)
       writeFileSync(file, JSON.stringify(batch))
-      return true
-    } catch {
-      return false
+      return { buffered: true }
+    } catch (error) {
+      return { buffered: false, bufferError: reasonOf(error) }
     }
   }
 
@@ -84,14 +121,17 @@ export class IngestClient {
       const ack = ingestAckSchema.parse(await response.json())
       return { ok: true, status: response.status, ack }
     } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : String(error) }
+      return { ok: false, error: reasonOf(error) }
     }
   }
 
   async send(batch: IngestRunBatch): Promise<IngestResult> {
-    const result = await this.post(batch)
-    if (result.ok) return result
-    return { ...result, buffered: this.buffer(batch) }
+    const results: IngestResult[] = []
+    for (const part of splitBatch(batch)) {
+      const result = await this.post(part)
+      results.push(result.ok ? result : { ...result, ...this.buffer(part) })
+    }
+    return combineResults(results)
   }
 
   async flushBuffered(): Promise<FlushResult> {

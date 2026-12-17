@@ -1,7 +1,9 @@
 import {
   buildIdempotencyKey,
   deliverRun,
+  deliverSafely,
   type FlakemetryDeliveryOptions,
+  recordSafely,
   resolveRunContext,
   TestRunRecorder,
 } from '@flakemetry/sdk'
@@ -83,7 +85,7 @@ export default class FlakemetryWdioReporter extends WDIOReporter {
   }
 
   override onRunnerStart(runner: WdioRunner): void {
-    this.guard(() => {
+    recordSafely(() => {
       this.startedAt = runner.start instanceof Date ? runner.start : new Date()
       this.collector.setSpecs(runner.specs)
       this.configured = loadConfiguredCapabilities(asRecord(runner.config), process.cwd())
@@ -91,121 +93,105 @@ export default class FlakemetryWdioReporter extends WDIOReporter {
   }
 
   override onSuiteStart(suite: WdioSuite): void {
-    this.guard(() => this.collector.suiteStart(suite))
+    recordSafely(() => this.collector.suiteStart(suite))
   }
 
   override onSuiteEnd(suite: WdioSuite): void {
-    this.guard(() => this.collector.suiteEnd(suite))
+    recordSafely(() => this.collector.suiteEnd(suite))
   }
 
   override onHookStart(hook: WdioHook): void {
-    this.guard(() => this.collector.hookStart(hook))
+    recordSafely(() => this.collector.hookStart(hook))
   }
 
   override onHookEnd(hook: WdioHook): void {
-    this.guard(() => this.collector.hookEnd(hook))
+    recordSafely(() => this.collector.hookEnd(hook))
   }
 
   override onTestStart(test: WdioTest): void {
-    this.guard(() => this.collector.testStart(test))
+    recordSafely(() => this.collector.testStart(test))
   }
 
   override onTestPass(test: WdioTest): void {
-    this.guard(() => this.collector.testPass(test))
+    recordSafely(() => this.collector.testPass(test))
   }
 
   override onTestFail(test: WdioTest): void {
-    this.guard(() => this.collector.testFail(test))
+    recordSafely(() => this.collector.testFail(test))
   }
 
   override onTestRetry(test: WdioTest): void {
-    this.guard(() => this.collector.testRetry(test))
+    recordSafely(() => this.collector.testRetry(test))
   }
 
   override onTestSkip(test: WdioTest): void {
-    this.guard(() => this.collector.testSkip(test))
+    recordSafely(() => this.collector.testSkip(test))
   }
 
   override onTestPending(test: WdioTest): void {
-    this.guard(() => this.collector.testSkip(test))
+    recordSafely(() => this.collector.testSkip(test))
   }
 
   override onTestEnd(test: WdioTest): void {
-    this.guard(() => this.collector.testEnd(test))
+    recordSafely(() => this.collector.testEnd(test))
   }
 
   override onBeforeCommand(command: WdioCommand): void {
-    this.guard(() => this.collector.beforeCommand(command))
+    recordSafely(() => this.collector.beforeCommand(command))
   }
 
   override onAfterCommand(command: WdioCommand): void {
-    this.guard(() => this.collector.afterCommand(command))
+    recordSafely(() => this.collector.afterCommand(command))
   }
 
   override onBeforeAssertion(assertion: unknown): void {
-    this.guard(() => this.collector.beforeAssertion(assertion as WdioAssertion))
+    recordSafely(() => this.collector.beforeAssertion(assertion as WdioAssertion))
   }
 
   override onAfterAssertion(assertion: unknown): void {
-    this.guard(() => this.collector.afterAssertion(assertion as WdioAssertion))
+    recordSafely(() => this.collector.afterAssertion(assertion as WdioAssertion))
   }
 
   override onRunnerEnd(runner: WdioRunner): void {
     this.delivering = true
-    void this.deliver(runner).finally(() => {
+    void deliverSafely(() => this.deliver(runner)).finally(() => {
       this.delivering = false
     })
   }
 
   private async deliver(runner: WdioRunner): Promise<void> {
-    try {
-      const config = asRecord(runner.config) ?? {}
-      const rootDir = typeof config.rootDir === 'string' ? config.rootDir : process.cwd()
-      const cid = runner.cid ?? this.env.WDIO_WORKER_ID ?? '0-0'
-      const variant = resolveVariant({
-        cid,
-        requested: asRecord(config.capabilities) ?? asRecord(runner.capabilities),
-        configured: await this.configured,
-        multiremote: Boolean(runner.isMultiremote ?? runner.isMultiRemote),
-      })
-      const tests = this.collector.finish({ rootDir, variant })
-      if (tests.length === 0) return
+    const config = asRecord(runner.config) ?? {}
+    const rootDir = typeof config.rootDir === 'string' ? config.rootDir : process.cwd()
+    const cid = runner.cid ?? this.env.WDIO_WORKER_ID ?? '0-0'
+    const variant = resolveVariant({
+      cid,
+      requested: asRecord(config.capabilities) ?? asRecord(runner.capabilities),
+      configured: await this.configured,
+      multiremote: Boolean(runner.isMultiremote ?? runner.isMultiRemote),
+    })
+    const tests = this.collector.finish({ rootDir, variant })
+    if (tests.length === 0) return
 
-      const context = resolveRunContext(this.env, shardOf(config.shard))
-      const recorder = new TestRunRecorder(context)
-      recorder.startRun(this.startedAt ?? tests[0]?.startedAt ?? new Date())
-      for (const test of tests) recorder.record(test)
-      recorder.finishRun(
-        runFailed(tests) ? 'failed' : 'passed',
-        runner.end instanceof Date ? runner.end : new Date(),
-      )
+    const context = resolveRunContext(this.env, shardOf(config.shard))
+    const recorder = new TestRunRecorder(context)
+    recorder.startRun(this.startedAt ?? tests[0]?.startedAt ?? new Date())
+    for (const test of tests) recorder.record(test)
+    recorder.finishRun(
+      runFailed(tests) ? 'failed' : 'passed',
+      runner.end instanceof Date ? runner.end : new Date(),
+    )
 
-      const outputFile = this.delivery.outputFile ?? this.env.FLAKEMETRY_OUTPUT_FILE
-      const idempotencyKey = workerIdempotencyKey(buildIdempotencyKey(context, this.env), cid)
-      await deliverRun(
-        recorder,
-        idempotencyKey,
-        {
-          ...this.delivery,
-          outputFile: outputFile ? workerOutputFile(outputFile, cid) : undefined,
-        },
-        this.env,
-        rootDir,
-      )
-    } catch (error) {
-      process.stderr.write(
-        `flakemetry: the run was not delivered (${error instanceof Error ? error.message : String(error)})\n`,
-      )
-    }
-  }
-
-  private guard(action: () => void): void {
-    try {
-      action()
-    } catch (error) {
-      process.stderr.write(
-        `flakemetry: an event was not recorded (${error instanceof Error ? error.message : String(error)})\n`,
-      )
-    }
+    const outputFile = this.delivery.outputFile ?? this.env.FLAKEMETRY_OUTPUT_FILE
+    const idempotencyKey = workerIdempotencyKey(buildIdempotencyKey(context, this.env), cid)
+    await deliverRun(
+      recorder,
+      idempotencyKey,
+      {
+        ...this.delivery,
+        outputFile: outputFile ? workerOutputFile(outputFile, cid) : undefined,
+      },
+      this.env,
+      rootDir,
+    )
   }
 }
