@@ -16,13 +16,13 @@ import {
   scrubBatch,
 } from '@flakemetry/db'
 import { DEFAULT_PLUGIN_TIMEOUT_MS } from '@flakemetry/plugin-host'
-import { computeIdentityScores, divideDailyStats } from '@flakemetry/queries'
+import { computeIdentityScores, countRun, readRunDays } from '@flakemetry/queries'
 
 import type { EventBus } from './events'
 import { runAnalyzers } from './plugins'
 import { type FailureRecord, processFailures } from './rca'
 import { detectSuiteDurationRegressions, detectSuiteRegressions } from './regressions'
-import { updateRollups } from './rollups'
+import { updateFlakyTrend } from './rollups'
 import { applyScores, planScoreWrites } from './scoring'
 import { separateSameNameTests } from './separation'
 
@@ -113,14 +113,18 @@ export const processJob = async (
     countStatuses(batch.executions.map((execution) => execution.status)),
   )
 
+  const runKey = {
+    projectId_idempotencyKey: { projectId: ctx.projectId, idempotencyKey: batch.idempotencyKey },
+  }
+
   const runId = await prisma.$transaction(async (tx) => {
+    const reported = await tx.run.findUnique({
+      where: runKey,
+      select: { passedCount: true, failedCount: true, skippedCount: true, flakyCount: true },
+    })
+    const reportedExecutions = Object.values(reported ?? {}).reduce((sum, count) => sum + count, 0)
     const run = await tx.run.upsert({
-      where: {
-        projectId_idempotencyKey: {
-          projectId: ctx.projectId,
-          idempotencyKey: batch.idempotencyKey,
-        },
-      },
+      where: runKey,
       create: {
         ...tenant,
         idempotencyKey: batch.idempotencyKey,
@@ -350,25 +354,29 @@ export const processJob = async (
       startedAt: execution.startedAt,
     }))
 
-    if (prior.length === 0) {
-      await tx.testExecution.createMany({
-        data: executionFields.map((fields, ordinal) => ({
-          ...tenant,
-          id: executionIds[ordinal]!,
-          runId: run.id,
-          ordinal,
-          ...fields,
-        })),
+    const stored = new Set(prior.map(({ ordinal }) => ordinal))
+    const executions = executionFields.map((fields, ordinal) => ({
+      ...tenant,
+      id: executionIds[ordinal]!,
+      runId: run.id,
+      ordinal,
+      ...fields,
+    }))
+    const missing = executions.filter(({ ordinal }) => !stored.has(ordinal))
+    const isCounted = ({ ordinal }: { ordinal: number }): boolean => ordinal < reportedExecutions
+
+    await tx.testExecution.createMany({ data: missing.filter(isCounted) })
+    const before = reported ? await readRunDays(tx, run.id) : []
+    await tx.testExecution.createMany({
+      data: missing.filter((execution) => !isCounted(execution)),
+    })
+    for (const { ordinal } of prior) {
+      if (ordinal == null || ordinal >= executionFields.length) continue
+      await tx.testExecution.update({
+        where: { runId_ordinal: { runId: run.id, ordinal } },
+        data: executionFields[ordinal]!,
+        select: { id: true },
       })
-    } else {
-      for (const [ordinal, fields] of executionFields.entries()) {
-        await tx.testExecution.upsert({
-          where: { runId_ordinal: { runId: run.id, ordinal } },
-          create: { ...tenant, id: executionIds[ordinal]!, runId: run.id, ordinal, ...fields },
-          update: fields,
-          select: { id: true },
-        })
-      }
     }
 
     for (const [ordinal, { execution }] of prepared.entries()) {
@@ -391,7 +399,11 @@ export const processJob = async (
       },
     })
 
-    await divideDailyStats(tx, tenant, movedDays)
+    await countRun(tx, tenant, {
+      before,
+      after: await readRunDays(tx, run.id),
+      moved: movedDays,
+    })
 
     return run.id
   }, TRANSACTION_LIMITS)
@@ -410,13 +422,7 @@ export const processJob = async (
   })
   await applyScores(prisma, planScoreWrites(identityIds, scores, ctx), ctx, TRANSACTION_LIMITS)
 
-  await updateRollups(
-    prisma,
-    { orgId: ctx.orgId, projectId: ctx.projectId },
-    [startedAt, ...batch.executions.map((execution) => execution.startedAt)],
-    [...affected],
-    ctx.now,
-  )
+  if (affected.size > 0) await updateFlakyTrend(prisma, tenant, ctx.now)
 
   if (ctx.events) {
     const day = new Date(startedAt)

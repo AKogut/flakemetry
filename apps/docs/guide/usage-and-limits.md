@@ -25,7 +25,7 @@ Flakemetry costs money in two places: model tokens for root-cause analysis, and 
 | Daily rollups (cold) | One row per test, per suite and per project per day | Kept when raw executions are pruned and when tests are merged or split, so trends and history survive |
 | Artifacts | Screenshots, videos and traces in object storage | For the artifact retention window, and within the artifact cap |
 
-Trends, suite health and the cost-of-flakiness panel read the rollups, so trimming raw executions does not erase a project's history. Flaky scores are recomputed from the raw executions that remain, so a very low execution cap also shortens the history a score rests on. Keep the cap well above what one run times the policy's minimum samples produces.
+Trends, suite health and the cost-of-flakiness panel read the rollups, so trimming raw executions does not erase a project's history. A run that arrives for a day that is already trimmed adds to the rollups of that day. Flaky scores are recomputed from the raw executions that remain, so a very low execution cap also shortens the history a score rests on. Keep the cap well above what one run times the policy's minimum samples produces.
 
 ## Caps
 
