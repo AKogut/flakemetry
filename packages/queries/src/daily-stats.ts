@@ -9,6 +9,7 @@ import {
   NO_STATS,
   undoMergedHistories,
 } from './daily-history'
+import { HOOK_TITLE } from './trends'
 
 export interface DailyStatsTenant {
   orgId: string
@@ -87,62 +88,37 @@ const dailyStats = (executions: Prisma.Sql): Prisma.Sql => Prisma.sql`
   )
 `
 
+const startedOn = (days: readonly string[]): Prisma.Sql => {
+  const sorted = [...days].sort()
+  return Prisma.sql`
+    e.started_at >= ${sorted[0]}::date AND e.started_at < ${sorted.at(-1)}::date + 1
+    AND e.started_at::date = ANY(${sorted}::date[])
+  `
+}
+
 const executionsOn = (
   projectId: string,
   testIdentityIds: readonly string[],
   days: readonly string[],
-): Prisma.Sql => {
-  const sorted = [...days].sort()
-  return Prisma.sql`
-    SELECT e.test_identity_id, '' AS portion, e.matched_alias, ${COUNTED_COLUMNS}
-    FROM test_execution e
-    WHERE e.project_id = ${projectId}::uuid
-      AND e.test_identity_id = ANY(${[...testIdentityIds]}::uuid[])
-      AND e.started_at >= ${sorted[0]}::date AND e.started_at < ${sorted.at(-1)}::date + 1
-      AND e.started_at::date = ANY(${sorted}::date[])
-  `
-}
-
-const storeDailyStats = (tenant: DailyStatsTenant, source: Prisma.Sql): Prisma.Sql => Prisma.sql`
-  INSERT INTO daily_test_stats (
-    test_identity_id, org_id, project_id, day, total, passed, failed, flaky, skipped,
-    avg_duration_ms, duration_samples, first_attempt_runs, first_attempt_failed_runs,
-    rerun_count, rerun_ms, updated_at
-  )
-  SELECT test_identity_id, ${tenant.orgId}::uuid, ${tenant.projectId}::uuid, day, total, passed,
-         failed, flaky, skipped, coalesce(round(duration_ms::numeric / nullif(duration_samples, 0)), 0),
-         duration_samples, first_attempt_runs, first_attempt_failed_runs, rerun_count, rerun_ms, now()
-  FROM ${source}
-  WHERE total > 0
-  ORDER BY test_identity_id, day
-  ON CONFLICT (test_identity_id, day) DO UPDATE SET
-    total = EXCLUDED.total, passed = EXCLUDED.passed, failed = EXCLUDED.failed,
-    flaky = EXCLUDED.flaky, skipped = EXCLUDED.skipped,
-    avg_duration_ms = EXCLUDED.avg_duration_ms,
-    duration_samples = EXCLUDED.duration_samples,
-    first_attempt_runs = EXCLUDED.first_attempt_runs,
-    first_attempt_failed_runs = EXCLUDED.first_attempt_failed_runs,
-    rerun_count = EXCLUDED.rerun_count,
-    rerun_ms = EXCLUDED.rerun_ms, updated_at = now()
+): Prisma.Sql => Prisma.sql`
+  SELECT e.test_identity_id, '' AS portion, e.matched_alias, ${COUNTED_COLUMNS}
+  FROM test_execution e
+  WHERE e.project_id = ${projectId}::uuid
+    AND e.test_identity_id = ANY(${[...testIdentityIds]}::uuid[])
+    AND ${startedOn(days)}
 `
 
-export const rollupDailyStats = async (
+const lockDailyRows = async (
   prisma: Prisma.TransactionClient,
-  tenant: DailyStatsTenant,
-  date: Date,
+  projectId: string,
   testIdentityIds: readonly string[],
 ): Promise<void> => {
-  if (testIdentityIds.length === 0) return
-  const day = dayKey(date)
+  await prisma.$queryRaw`
+    SELECT id FROM test_identity WHERE id = ANY(${[...testIdentityIds]}::uuid[])
+    ORDER BY id FOR KEY SHARE
+  `
   await prisma.$executeRaw`
-    WITH ${dailyStats(executionsOn(tenant.projectId, testIdentityIds, [day]))},
-    emptied AS (
-      DELETE FROM daily_test_stats AS stored
-      WHERE stored.test_identity_id = ANY(${[...testIdentityIds]}::uuid[])
-        AND stored.day = ${day}::date
-        AND NOT EXISTS (SELECT 1 FROM stats WHERE stats.test_identity_id = stored.test_identity_id)
-    )
-    ${storeDailyStats(tenant, Prisma.sql`stats`)}
+    SELECT pg_advisory_xact_lock(hashtextextended(${`daily-rows:${projectId}`}, 0))
   `
 }
 
@@ -159,6 +135,19 @@ export const readExecutionDays = (
          rerun_count::int AS "rerunCount", rerun_ms::float8 AS "rerunMs"
   FROM stats
 `
+
+export const readRunDays = (
+  prisma: Prisma.TransactionClient,
+  runId: string,
+): Promise<ExecutionDay[]> =>
+  readExecutionDays(
+    prisma,
+    Prisma.sql`
+      SELECT e.test_identity_id, '' AS portion, e.matched_alias, ${COUNTED_COLUMNS}
+      FROM test_execution e
+      WHERE e.run_id = ${runId}::uuid
+    `,
+  )
 
 const STATS = Object.keys(NO_STATS) as (keyof DayStats)[]
 
@@ -198,6 +187,17 @@ const readShownHistories = async (
         await readExecutionDays(prisma, executionsOn(projectId, testIdentityIds, days)),
       )
 
+interface StoredDuration {
+  avgDurationMs: number
+  durationSamples: number
+  durationMs: number | null
+}
+
+const durationOf = ({ avgDurationMs, durationSamples, durationMs }: StoredDuration): number =>
+  durationMs !== null && Math.round(durationMs / durationSamples) === avgDurationMs
+    ? durationMs
+    : avgDurationMs * durationSamples
+
 const readStoredHistories = async (
   prisma: Prisma.TransactionClient,
   testIdentityIds: readonly string[],
@@ -214,46 +214,154 @@ const readStoredHistories = async (
       ...row,
       portion: '',
       day: dayKey(row.day),
-      durationMs: row.avgDurationMs * row.durationSamples,
+      durationMs: durationOf(row),
     })),
   )
 }
+
+const rowsOf = (histories: Histories): string =>
+  JSON.stringify(
+    [...histories].flatMap(([key, history]) =>
+      [...history].map(([day, stats]) => ({ key, day, ...stats })),
+    ),
+  )
+
+const changedRows = (histories: Histories): Prisma.Sql => Prisma.sql`
+  changed AS (
+    SELECT key, day, total, passed, failed, flaky, skipped,
+           "durationSamples" AS duration_samples, "durationMs" AS duration_ms,
+           coalesce(round("durationMs"::numeric / nullif("durationSamples", 0)), 0)
+             AS avg_duration_ms,
+           "firstAttemptRuns" AS first_attempt_runs,
+           "firstAttemptFailedRuns" AS first_attempt_failed_runs,
+           "rerunCount" AS rerun_count, "rerunMs" AS rerun_ms
+    FROM jsonb_to_recordset(${rowsOf(histories)}::jsonb) AS row(
+      key text, day date, total int, passed int, failed int, flaky int, skipped int,
+      "durationSamples" int, "durationMs" float8, "firstAttemptRuns" int,
+      "firstAttemptFailedRuns" int, "rerunCount" int, "rerunMs" int
+    )
+  )
+`
+
+const WRITTEN = Prisma.sql`
+  total = EXCLUDED.total, passed = EXCLUDED.passed, failed = EXCLUDED.failed,
+  flaky = EXCLUDED.flaky, skipped = EXCLUDED.skipped,
+  avg_duration_ms = EXCLUDED.avg_duration_ms,
+  duration_samples = EXCLUDED.duration_samples, duration_ms = EXCLUDED.duration_ms,
+  rerun_count = EXCLUDED.rerun_count, rerun_ms = EXCLUDED.rerun_ms, updated_at = now()
+`
 
 const writeHistories = async (
   prisma: Prisma.TransactionClient,
   tenant: DailyStatsTenant,
   histories: Histories,
 ): Promise<void> => {
-  const rows = [...histories].flatMap(([testIdentityId, history]) =>
-    [...history].map(([day, stats]) => ({ testIdentityId, day, ...stats })),
-  )
-  if (rows.length === 0) return
+  if (histories.size === 0) return
   await prisma.$executeRaw`
-    WITH changed AS (
-      SELECT "testIdentityId" AS test_identity_id, day, total, passed, failed, flaky, skipped,
-             "durationSamples" AS duration_samples, "durationMs" AS duration_ms,
-             "firstAttemptRuns" AS first_attempt_runs,
-             "firstAttemptFailedRuns" AS first_attempt_failed_runs,
-             "rerunCount" AS rerun_count, "rerunMs" AS rerun_ms
-      FROM jsonb_to_recordset(${JSON.stringify(rows)}::jsonb) AS row(
-        "testIdentityId" uuid, day date, total int, passed int, failed int, flaky int, skipped int,
-        "durationSamples" int, "durationMs" bigint, "firstAttemptRuns" int,
-        "firstAttemptFailedRuns" int, "rerunCount" int, "rerunMs" int
-      )
-    ),
+    WITH ${changedRows(histories)},
     emptied AS (
       DELETE FROM daily_test_stats AS stored USING changed
       WHERE changed.total = 0
-        AND stored.test_identity_id = changed.test_identity_id AND stored.day = changed.day
+        AND stored.test_identity_id = changed.key::uuid AND stored.day = changed.day
     )
-    ${storeDailyStats(tenant, Prisma.sql`changed`)}
+    INSERT INTO daily_test_stats (
+      test_identity_id, org_id, project_id, day, total, passed, failed, flaky, skipped,
+      avg_duration_ms, duration_samples, duration_ms, first_attempt_runs,
+      first_attempt_failed_runs, rerun_count, rerun_ms, updated_at
+    )
+    SELECT key::uuid, ${tenant.orgId}::uuid, ${tenant.projectId}::uuid, day, total, passed, failed,
+           flaky, skipped, avg_duration_ms, duration_samples, duration_ms, first_attempt_runs,
+           first_attempt_failed_runs, rerun_count, rerun_ms, now()
+    FROM changed
+    WHERE total > 0
+    ON CONFLICT (test_identity_id, day) DO UPDATE SET
+      first_attempt_runs = EXCLUDED.first_attempt_runs,
+      first_attempt_failed_runs = EXCLUDED.first_attempt_failed_runs,
+      ${WRITTEN}
+  `
+}
+
+const readShownSuites = async (
+  prisma: Prisma.TransactionClient,
+  projectId: string,
+  suites: readonly string[],
+  days: readonly string[],
+): Promise<Histories> => {
+  const rows = await prisma.$queryRaw<ExecutionDay[]>`
+    WITH ${dailyStats(Prisma.sql`
+      SELECT e.test_identity_id, i.suite AS portion, e.matched_alias, ${COUNTED_COLUMNS}
+      FROM test_execution e
+      JOIN test_identity i ON i.id = e.test_identity_id
+      WHERE e.project_id = ${projectId}::uuid AND ${startedOn(days)}
+        AND i.suite = ANY(${[...suites]}::text[]) AND i.title !~ ${HOOK_TITLE}
+    `)}
+    SELECT portion AS "testIdentityId", '' AS portion, to_char(day, 'YYYY-MM-DD') AS day,
+           sum(total)::int AS total, sum(passed)::int AS passed, sum(failed)::int AS failed,
+           sum(flaky)::int AS flaky, sum(skipped)::int AS skipped,
+           sum(duration_samples)::int AS "durationSamples", sum(duration_ms)::float8 AS "durationMs",
+           0 AS "firstAttemptRuns", 0 AS "firstAttemptFailedRuns",
+           sum(rerun_count)::int AS "rerunCount", sum(rerun_ms)::float8 AS "rerunMs"
+    FROM stats
+    GROUP BY 1, 3
+  `
+  return groupHistories(rows)
+}
+
+const readStoredSuites = async (
+  prisma: Prisma.TransactionClient,
+  projectId: string,
+  suites: readonly string[],
+  days: readonly string[],
+): Promise<Histories> => {
+  const rows = await prisma.suiteDaily.findMany({
+    where: {
+      projectId,
+      suite: { in: [...suites] },
+      day: { in: days.map((day) => new Date(day)) },
+    },
+  })
+  return groupHistories(
+    rows.map((row) => ({
+      ...NO_STATS,
+      ...row,
+      testIdentityId: row.suite,
+      portion: '',
+      day: dayKey(row.day),
+      durationMs: durationOf(row),
+    })),
+  )
+}
+
+const writeSuites = async (
+  prisma: Prisma.TransactionClient,
+  tenant: DailyStatsTenant,
+  histories: Histories,
+): Promise<void> => {
+  if (histories.size === 0) return
+  await prisma.$executeRaw`
+    WITH ${changedRows(histories)},
+    emptied AS (
+      DELETE FROM suite_daily AS stored USING changed
+      WHERE changed.total = 0 AND stored.project_id = ${tenant.projectId}::uuid
+        AND stored.suite = changed.key AND stored.day = changed.day
+    )
+    INSERT INTO suite_daily (
+      suite, org_id, project_id, day, total, passed, failed, flaky, skipped,
+      avg_duration_ms, duration_samples, duration_ms, rerun_count, rerun_ms, updated_at
+    )
+    SELECT key, ${tenant.orgId}::uuid, ${tenant.projectId}::uuid, day, total, passed, failed,
+           flaky, skipped, avg_duration_ms, duration_samples, duration_ms, rerun_count, rerun_ms,
+           now()
+    FROM changed
+    WHERE total > 0
+    ON CONFLICT (project_id, suite, day) DO UPDATE SET ${WRITTEN}
   `
 }
 
 const NO_HISTORY: DailyHistory = new Map()
 
-const daysOf = (moved: readonly ExecutionDay[]): string[] => [
-  ...new Set(moved.map(({ day }) => day)),
+const daysOf = (...changes: (readonly ExecutionDay[])[]): string[] => [
+  ...new Set(changes.flatMap((days) => days.map(({ day }) => day))),
 ]
 
 export const mergeDailyStats = async (
@@ -263,6 +371,7 @@ export const mergeDailyStats = async (
   targetId: string,
   moved: readonly ExecutionDay[],
 ): Promise<HistoriesBeforeMerge> => {
+  await lockDailyRows(prisma, tenant.projectId, [sourceId, targetId])
   const source = (await readStoredHistories(prisma, [sourceId])).get(sourceId) ?? NO_HISTORY
   const days = [...new Set([...source.keys(), ...daysOf(moved)])]
   const target = (await readStoredHistories(prisma, [targetId], days)).get(targetId) ?? NO_HISTORY
@@ -277,35 +386,114 @@ export const mergeDailyStats = async (
   return before
 }
 
+interface ChangedDays {
+  gained: readonly ExecutionDay[]
+  lost: readonly ExecutionDay[]
+}
+
+const changeHistories = (
+  { gained, lost }: ChangedDays,
+  keyOf: (day: ExecutionDay) => string,
+  stored: Histories,
+  shown: Histories,
+): Histories => {
+  const gainedBy = groupBy(gained, keyOf)
+  const lostBy = groupBy(lost, keyOf)
+  const single = (day: ExecutionDay): DailyHistory => historyOf([day])
+  return new Map(
+    [...new Set([...gainedBy.keys(), ...lostBy.keys()])].map((key) => [
+      key,
+      moveHistory(
+        stored.get(key) ?? NO_HISTORY,
+        shown.get(key) ?? NO_HISTORY,
+        (gainedBy.get(key) ?? []).map(single),
+        (lostBy.get(key) ?? []).map(single),
+      ),
+    ]),
+  )
+}
+
+const testOf = ({ testIdentityId }: ExecutionDay): string => testIdentityId
+
+const testsOf = ({ gained, lost }: ChangedDays): string[] => [
+  ...new Set([...gained, ...lost].map(testOf)),
+]
+
+const divided = (moved: readonly ExecutionDay[]): ChangedDays => ({
+  gained: moved.map((day) => ({ ...day, testIdentityId: day.portion })),
+  lost: moved,
+})
+
+const changeTests = async (
+  prisma: Prisma.TransactionClient,
+  tenant: DailyStatsTenant,
+  changed: ChangedDays,
+): Promise<void> => {
+  const days = daysOf(changed.gained, changed.lost)
+  const ids = testsOf(changed)
+  const stored = await readStoredHistories(prisma, ids, days)
+  const shown = await readShownHistories(prisma, tenant.projectId, ids, days)
+  await writeHistories(prisma, tenant, changeHistories(changed, testOf, stored, shown))
+}
+
+const changeSuites = async (
+  prisma: Prisma.TransactionClient,
+  tenant: DailyStatsTenant,
+  changed: ChangedDays,
+): Promise<void> => {
+  const tests = await prisma.testIdentity.findMany({
+    where: { id: { in: testsOf(changed) } },
+    select: { id: true, suite: true, title: true },
+  })
+  const isHook = new RegExp(HOOK_TITLE)
+  const suiteByTest = new Map(
+    tests.filter(({ title }) => !isHook.test(title)).map(({ id, suite }) => [id, suite]),
+  )
+  const suites = [...new Set(suiteByTest.values())]
+  if (suites.length === 0) return
+  const inSuites = (days: readonly ExecutionDay[]): ExecutionDay[] =>
+    days.filter((day) => suiteByTest.has(testOf(day)))
+  const days = daysOf(changed.gained, changed.lost)
+  const stored = await readStoredSuites(prisma, tenant.projectId, suites, days)
+  const shown = await readShownSuites(prisma, tenant.projectId, suites, days)
+  const histories = changeHistories(
+    { gained: inSuites(changed.gained), lost: inSuites(changed.lost) },
+    (day) => suiteByTest.get(testOf(day))!,
+    stored,
+    shown,
+  )
+  await writeSuites(prisma, tenant, histories)
+}
+
 export const divideDailyStats = async (
   prisma: Prisma.TransactionClient,
   tenant: DailyStatsTenant,
   moved: readonly ExecutionDay[],
 ): Promise<void> => {
-  const days = daysOf(moved)
-  if (days.length === 0) return
-  const movements = groupBy(moved, ({ testIdentityId, portion }) => `${testIdentityId} ${portion}`)
-  const gained = new Map<string, DailyHistory[]>()
-  const lost = new Map<string, DailyHistory[]>()
-  for (const movement of movements.values()) {
-    const { testIdentityId: from, portion: to } = movement[0]!
-    const history = historyOf(movement)
-    lost.set(from, [...(lost.get(from) ?? []), history])
-    gained.set(to, [...(gained.get(to) ?? []), history])
-  }
-  const ids = [...new Set([...lost.keys(), ...gained.keys()])]
-  const stored = await readStoredHistories(prisma, ids, days)
-  const shown = await readShownHistories(prisma, tenant.projectId, ids, days)
-  const histories = ids.map((id): [string, DailyHistory] => [
-    id,
-    moveHistory(
-      stored.get(id) ?? NO_HISTORY,
-      shown.get(id) ?? NO_HISTORY,
-      gained.get(id) ?? [],
-      lost.get(id) ?? [],
-    ),
-  ])
-  await writeHistories(prisma, tenant, new Map(histories))
+  if (moved.length === 0) return
+  const changed = divided(moved)
+  await lockDailyRows(prisma, tenant.projectId, testsOf(changed))
+  await changeTests(prisma, tenant, changed)
+}
+
+export interface ReportedRun {
+  before: readonly ExecutionDay[]
+  after: readonly ExecutionDay[]
+  moved?: readonly ExecutionDay[]
+}
+
+export const countRun = async (
+  prisma: Prisma.TransactionClient,
+  tenant: DailyStatsTenant,
+  { before, after, moved = [] }: ReportedRun,
+): Promise<void> => {
+  const reported = { gained: after, lost: before }
+  const { gained, lost } = divided(moved)
+  const changed = { gained: [...after, ...gained], lost: [...before, ...lost] }
+  if (changed.gained.length + changed.lost.length === 0) return
+  await lockDailyRows(prisma, tenant.projectId, testsOf(changed))
+  await changeTests(prisma, tenant, changed)
+  await changeSuites(prisma, tenant, reported)
 }
 
 export const MERGED = 'merged'
@@ -319,6 +507,7 @@ export const undoMergedDailyStats = async (
   moved: readonly ExecutionDay[],
   before: HistoriesBeforeMerge,
 ): Promise<void> => {
+  await lockDailyRows(prisma, tenant.projectId, [targetId, restoredId])
   const days = [...new Set([...before.source.keys(), ...daysOf(moved)])]
   const stored = await readStoredHistories(prisma, [targetId], days)
   const shown = await readShownHistories(prisma, tenant.projectId, [targetId, restoredId], days)

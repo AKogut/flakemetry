@@ -10,7 +10,7 @@ import {
 } from '@flakemetry/db'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 
-import { rollupDailyStats } from '../daily-stats'
+import { countRun, readRunDays } from '../daily-stats'
 import { mergeIdentities, splitIdentity, unmergeIdentity } from '../identity'
 import { applyHistoricalRestitch } from '../restitch'
 
@@ -108,10 +108,8 @@ describe.skipIf(!hasDb)('the daily history of a pruned test', { timeout: 30_000 
       },
     })
     const executions: Prisma.TestExecutionCreateManyInput[] = []
-    const owners = new Set<string>()
     for (const [place, attempts] of Object.entries(places)) {
       const owner = await ownerOf(place)
-      owners.add(owner.id)
       for (const { status, attempt = 1, durationMs = 0, minute = 0 } of attempts) {
         executions.push({
           ...tenant,
@@ -127,12 +125,12 @@ describe.skipIf(!hasDb)('the daily history of a pruned test', { timeout: 30_000 
       }
     }
     await prisma.testExecution.createMany({ data: executions })
-    return [...owners]
+    return run.id
   }
 
   const ingest = async (startedAt: Date, places: Record<string, Attempt[]>) => {
-    const owners = await store(startedAt, places)
-    await rollupDailyStats(prisma, tenant, startedAt, owners)
+    const after = await readRunDays(prisma, await store(startedAt, places))
+    await prisma.$transaction((tx) => countRun(tx, tenant, { before: [], after }))
   }
 
   const prune = (before: Date) =>
@@ -186,7 +184,11 @@ describe.skipIf(!hasDb)('the daily history of a pruned test', { timeout: 30_000 
     rerunMs: 450,
   }
 
-  const addRows = async (testIdentityId: string, days: number, over: Partial<typeof row> = {}) => {
+  const addRows = async (
+    testIdentityId: string,
+    days: number,
+    over: Partial<typeof row & { durationMs: number }> = {},
+  ) => {
     await prisma.dailyTestStats.createMany({
       data: Array.from({ length: days }, (_, day) => ({
         ...tenant,
@@ -201,8 +203,13 @@ describe.skipIf(!hasDb)('the daily history of a pruned test', { timeout: 30_000 
   it('adds up a year of rows on a merge and gives them back on the undo', async () => {
     const target = await createTest('target')
     const source = await createTest('source')
-    await addRows(target, 365)
-    await addRows(source, 365, { avgDurationMs: 200, durationSamples: 3, rerunMs: 50 })
+    await addRows(target, 365, { durationMs: 900 })
+    await addRows(source, 365, {
+      avgDurationMs: 200,
+      durationSamples: 3,
+      durationMs: 600,
+      rerunMs: 50,
+    })
     const before = [await rowsOf(target), await rowsOf(source)]
 
     await merge(target, source)
@@ -217,6 +224,7 @@ describe.skipIf(!hasDb)('the daily history of a pruned test', { timeout: 30_000 
       flaky: 2,
       skipped: 2,
       avgDurationMs: 125,
+      durationMs: 1500,
       durationSamples: 12,
       firstAttemptRuns: 14,
       firstAttemptFailedRuns: 4,
@@ -324,8 +332,8 @@ describe.skipIf(!hasDb)('the daily history of a pruned test', { timeout: 30_000 
     await merge(target, source)
     expect(await rowsOf(target)).toMatchObject({ [keyOf(0)]: { total: 3, rerunCount: 0 } })
 
-    await rollupDailyStats(prisma, tenant, at(0), [target])
-    expect(await rowsOf(target)).toMatchObject({ [keyOf(0)]: { total: 3, rerunCount: 0 } })
+    await ingest(at(0, 9), { target: PASS })
+    expect(await rowsOf(target)).toMatchObject({ [keyOf(0)]: { total: 4, rerunCount: 0 } })
   })
 
   it('keeps the measured durations of a run whose other tests were pruned', async () => {
@@ -403,6 +411,7 @@ describe.skipIf(!hasDb)('the daily history of a pruned test', { timeout: 30_000 
         flaky: 1,
         skipped: 0,
         avgDurationMs: 250,
+        durationMs: 500,
         durationSamples: 2,
         firstAttemptRuns: 1,
         firstAttemptFailedRuns: 1,

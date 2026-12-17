@@ -248,7 +248,7 @@ Screenshots, video, traces, and HAR files are stored in an S3-compatible object 
 
 ### Trend rollups and retention
 
-Daily aggregates are materialized on ingest — the worker recomputes `daily_test_stats`, `suite_daily`, and `flaky_trends` for the affected day after each run, so trend queries read pre-aggregated rows rather than scanning raw executions. Because the rollups are the source of truth for trends, raw executions can be kept on a short horizon while aggregates persist.
+Daily aggregates are materialized on ingest — the worker updates `daily_test_stats`, `suite_daily`, and `flaky_trends` with each run, so trend queries read pre-aggregated rows rather than scanning raw executions. Because the rollups are the source of truth for trends, raw executions can be kept on a short horizon while aggregates persist.
 
 | Variable | Effect |
 |---|---|
@@ -257,7 +257,7 @@ Daily aggregates are materialized on ingest — the worker recomputes `daily_tes
 
 Retention is resolved **per project**: a project can set its own execution/artifact retention in **Settings → Policy**, which overrides the global env default (blank inherits it). The worker sweeps each project at its own window, and artifact retention is always clamped to at least the execution window so signed refs never outlive their objects.
 
-Recompute is idempotent: re-delivering a run recomputes the same day's aggregates rather than double-counting.
+A run that is delivered again is counted once. While the raw executions of a day are all stored, its aggregates are worked out from them. When some are already pruned, a run adds its own results to the aggregates of its day, so a late run or a low `FLAKEMETRY_STORAGE_MAX_EXECUTIONS` never makes them smaller.
 
 Rates are worked out over the tests that ran, so a skipped test counts toward neither passing nor failing. Average durations leave out skipped tests and any run that recorded no duration at all, since every row of such a run reads 0 ms. A 0 ms row beside measured ones is real and stays in. **Most failing tests** rates each test on its first attempt per run, so a retried failure counts once. Hooks are left off the board, because a hook is only reported when it fails, and a test with fewer than three runs ranks below those with more.
 
