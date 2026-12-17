@@ -88,8 +88,8 @@ export default async function ExecutionTracePage({
             Artifacts
           </div>
           <div className="artifact-grid">
-            {signed.map((artifact) => (
-              <div key={artifact.name} className="artifact">
+            {signed.map((artifact, position) => (
+              <div key={position} className="artifact">
                 {artifact.url && artifact.contentType.startsWith('image/') ? (
                   <a href={artifact.url} target="_blank" rel="noreferrer">
                     <img src={artifact.url} alt={artifact.name} className="artifact-thumb" />

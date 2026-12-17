@@ -5,7 +5,6 @@ import {
   commitShaSchema,
   type IngestRunBatch,
   MAX_ARTIFACT_BYTES,
-  MAX_IDEMPOTENCY_KEY_LENGTH,
   type RunTrigger,
   type TestStatus,
 } from '@flakemetry/contracts'
@@ -313,24 +312,29 @@ const syncReporterConfig = async (
   return [...codeowners, ...notifications]
 }
 
-const CONTENT_SUFFIX_LENGTH = 12
+const CONTENT_DIGEST_LENGTH = 12
 
 export const scopeKeyToContent = (
   idempotencyKey: string,
   recorder: TestRunRecorder,
   env: Record<string, string | undefined>,
 ): string => {
-  const { ciRunId, shardIndex } = recorder.context
-  if (!ciRunId || shardIndex != null || env.FLAKEMETRY_IDEMPOTENCY_KEY) return idempotencyKey
+  if (!recorder.context.ciRunId || env.FLAKEMETRY_IDEMPOTENCY_KEY) return idempotencyKey
   if (recorder.recorded.length === 0) return idempotencyKey
   const content = recorder.recorded
     .map((test) =>
-      JSON.stringify([test.fingerprint, test.status, test.attempt ?? 1, test.durationMs]),
+      JSON.stringify([
+        test.fingerprint,
+        test.status,
+        test.attempt ?? 1,
+        test.durationMs,
+        test.startedAt,
+      ]),
     )
     .sort()
     .join('\n')
-  const suffix = createHash('sha256').update(content).digest('hex').slice(0, CONTENT_SUFFIX_LENGTH)
-  return `${idempotencyKey.slice(0, MAX_IDEMPOTENCY_KEY_LENGTH - CONTENT_SUFFIX_LENGTH - 1)}-${suffix}`
+  const digest = createHash('sha256').update(content).digest('hex').slice(0, CONTENT_DIGEST_LENGTH)
+  return fitIdempotencyKey(idempotencyKey, `-${digest}`)
 }
 
 const flushBuffer = async (client: IngestClient): Promise<Skipped[]> => {

@@ -54,15 +54,56 @@ const readArtifact = (root, path) => {
   }
 }
 
+const MAX_OBJECT_NAME_LENGTH = 120
+const UNNAMED_OBJECT = 'artifact'
+
+const keepSafeCharacters = (name) =>
+  name
+    .replace(/[^a-zA-Z0-9._-]+/g, '-')
+    .replace(/\.\.+/g, '-')
+    .replace(/-{2,}/g, '-')
+    .replace(/^[-.]+|(?<![-.])[-.]+$/g, '')
+
+const objectNameOf = (name) =>
+  keepSafeCharacters(name).slice(0, MAX_OBJECT_NAME_LENGTH) || UNNAMED_OBJECT
+
+const numberedName = (name, copy) => {
+  const whole = name.trimEnd()
+  const extension = /\.[a-zA-Z0-9]{1,16}$/.exec(whole)?.[0] ?? ''
+  const ending = `-${copy}${extension}`
+  const stem = keepSafeCharacters(whole.slice(0, whole.length - extension.length))
+  const room = MAX_OBJECT_NAME_LENGTH - ending.length
+  return objectNameOf(`${stem.slice(0, room) || UNNAMED_OBJECT}${ending}`)
+}
+
+const distinctNames = (names) => {
+  const taken = new Set(names.map(objectNameOf))
+  const copies = new Map()
+  return names.map((name) => {
+    const wanted = objectNameOf(name)
+    let copy = copies.get(wanted) ?? 0
+    let asked = name
+    if (copy > 0) {
+      do {
+        copy += 1
+        asked = numberedName(name, copy)
+      } while (taken.has(asked))
+      taken.add(asked)
+    }
+    copies.set(wanted, Math.max(copy, 1))
+    return asked
+  })
+}
+
 const sendChunk = async (artifacts) => {
   const presign = await fetch(`${endpoint}/v1/artifacts/presign`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
     body: JSON.stringify({
       idempotencyKey: batch.idempotencyKey,
-      artifacts: artifacts.map(({ executionIndex, ref, body }) => ({
+      artifacts: artifacts.map(({ executionIndex, askedName, ref, body }) => ({
         executionIndex,
-        name: ref.name,
+        name: askedName,
         contentType: ref.contentType,
         sizeBytes: body.byteLength,
       })),
@@ -73,7 +114,8 @@ const sendChunk = async (artifacts) => {
   let sent = 0
   for (const item of (await presign.json()).items) {
     const artifact = artifacts.find(
-      ({ executionIndex, ref }) => executionIndex === item.executionIndex && ref.name === item.name,
+      ({ executionIndex, askedName }) =>
+        executionIndex === item.executionIndex && askedName === item.name,
     )
     if (!artifact) continue
     const put = await fetch(item.uploadUrl, {
@@ -95,13 +137,15 @@ const sendArtifacts = async () => {
   let sent = 0
   let chunk = []
   for (const [executionIndex, execution] of (batch.executions ?? []).entries()) {
-    for (const ref of execution.artifacts ?? []) {
+    const refs = execution.artifacts ?? []
+    const askedNames = distinctNames(refs.map((ref) => ref.name))
+    for (const [position, ref] of refs.entries()) {
       const contentType = ref.contentType.split(';')[0].trim().toLowerCase()
       if (ref.key || !ARTIFACT_CONTENT_TYPES.includes(contentType)) continue
       wanted += 1
       const body = readArtifact(root, ref.path)
       if (!body) continue
-      chunk.push({ executionIndex, ref, body })
+      chunk.push({ executionIndex, askedName: askedNames[position], ref, body })
       if (chunk.length < MAX_ARTIFACTS_PER_REQUEST) continue
       sent += await sendChunk(chunk)
       chunk = []
