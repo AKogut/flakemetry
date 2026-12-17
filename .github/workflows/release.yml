@@ -17,8 +17,6 @@ jobs:
     permissions:
       contents: write
       id-token: write
-    outputs:
-      product-release: ${{ steps.product-release.outputs.tag }}
     # Only main may deploy to this environment, and each package's trusted publisher
     # on npm names it, so no workflow on any other branch can publish, whoever pushed it.
     environment: release
@@ -62,98 +60,17 @@ jobs:
       - run: pnpm build
 
       - uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
-        id: changesets
         with:
           publish-script: pnpm changeset publish
         env:
           NPM_CONFIG_PROVENANCE: 'true'
 
-      - name: The published commit gets a product release
-        id: product-release
-        if: steps.changesets.outputs.published == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          PUBLISHED: ${{ steps.changesets.outputs.published-packages }}
-        run: |
-          day="v$(date -u +%Y.%m.%d)"
-          tag="$day"
-          suffix=2
-          while gh release view "$tag" > /dev/null 2>&1; do
-            tag="$day.$suffix"
-            suffix=$((suffix + 1))
-          done
-          previous=$(gh release list --limit 100 --json tagName --jq '[.[].tagName | select(test("^v[0-9]{4}\\."))][0] // empty')
-          {
-            echo "## Packages"
-            echo
-            echo "| Package | Version |"
-            echo "| --- | --- |"
-            echo "$PUBLISHED" | jq -r --arg repo "$GITHUB_REPOSITORY" \
-              '.[] | "| [`\(.name)`](https://github.com/\($repo)/releases/tag/\("\(.name)@\(.version)" | @uri)) | \(.version) |"'
-            echo
-            echo "Each package's release holds its changelog."
-            echo
-            echo "## Images"
-            echo
-            echo "\`ghcr.io/akogut/flakemetry-{api,worker,web,migrate}:$tag\`, built from $GITHUB_SHA."
-            echo
-          } > "$RUNNER_TEMP/product-release.md"
-          gh release create "$tag" \
-            --target "$GITHUB_SHA" \
-            --title "Flakemetry ${tag#v}" \
-            --notes-file "$RUNNER_TEMP/product-release.md" \
-            --generate-notes \
-            ${previous:+--notes-start-tag "$previous"} \
-            --latest
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-
-  image-version:
+  product-release:
     needs: release
-    if: needs.release.outputs.product-release != ''
     permissions:
-      contents: read
-      packages: write
-    uses: ./.github/workflows/image-version.yml
-    with:
-      tag: ${{ needs.release.outputs.product-release }}
-
-  action-version:
-    name: move v1
-    needs: release
-    if: needs.release.outputs.product-release != ''
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: write
-    steps:
-      - name: The actions at v1 are the ones in the newest release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          current=$(gh api "repos/$GH_REPO/git/matching-refs/tags/v1" \
-            --jq '.[] | select(.ref == "refs/tags/v1") | .object.sha')
-          if [ -z "$current" ]; then
-            gh api "repos/$GH_REPO/git/refs" -f ref=refs/tags/v1 -f sha="$GITHUB_SHA" --silent
-            exit 0
-          fi
-          position=$(gh api "repos/$GH_REPO/compare/$current...$GITHUB_SHA" --jq .status)
-          case "$position" in
-            ahead) gh api -X PATCH "repos/$GH_REPO/git/refs/tags/v1" -f sha="$GITHUB_SHA" -F force=true --silent ;;
-            identical | behind) echo "v1 is already at $current, which includes this release." ;;
-            *)
-              echo "::error::v1 is at $current, which is not on the way to $GITHUB_SHA"
-              exit 1
-              ;;
-          esac
-
-  docs-snapshot:
-    needs: release
-    if: "startsWith(github.event.head_commit.message, 'chore: version packages')"
-    permissions:
-      contents: write
       actions: write
-    uses: ./.github/workflows/docs-snapshot.yml
+      contents: write
+      packages: write
+    uses: ./.github/workflows/product-release.yml
     with:
-      ref: ${{ github.sha }}
+      commit: ${{ github.sha }}

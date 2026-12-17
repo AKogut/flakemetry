@@ -113,6 +113,20 @@ version pull request gives it a real version. npm trusts a workflow only for a p
 already exists, so a maintainer publishes that first version once by hand from the version
 branch and adds the package's trusted publisher before the pull request merges.
 
+### Product releases
+
+The `release` workflow also makes the dated [product release](https://akogut.github.io/flakemetry/reference/versioning#product-releases)
+whenever a package version on `main` differs from the one in the newest product release. The api, the
+worker, the dashboard, `db` and the base images are not packages, so a change in them alone makes no
+release. Make one by hand when a merged fix there should reach people who pin a release, and always
+for a security fix: run the `product release` workflow on `main` from the Actions tab.
+
+It releases the newest commit on `main`, or the one whose full SHA you give it. That commit must be
+on `main` and ahead of the newest release.
+
+If a run stops halfway, re-run it, or run `product release` for the same commit. A release that
+exists is kept, and the image names, `v1` and the documentation copy are finished.
+
 ## Dependency updates
 
 Dependabot proposes updates weekly, each release at least five days after it came out. Security
