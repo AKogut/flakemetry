@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites tests="6" failures="3" skipped="1">
+	<testsuite name="example.com/shop/cart" tests="6" failures="3" errors="0" id="0" hostname="runner" skipped="1" time="0.002" timestamp="2026-12-17T09:35:43Z">
+		<testcase name="TestAddsAnItem" classname="example.com/shop/cart" time="0.000"></testcase>
+		<testcase name="TestPrices" classname="example.com/shop/cart" time="0.000">
+			<failure message="Failed"></failure>
+		</testcase>
+		<testcase name="TestPrices/it&#39;s_free" classname="example.com/shop/cart" time="0.000"></testcase>
+		<testcase name="TestPrices/a_&#34;dear&#34;_one_&amp;_more" classname="example.com/shop/cart" time="0.000">
+			<failure message="Failed"><![CDATA[    cart_test.go:12: got 500,
+        want <100]]></failure>
+		</testcase>
+		<testcase name="TestAppliesACoupon" classname="example.com/shop/cart" time="0.000">
+			<skipped message="Skipped"><![CDATA[    cart_test.go:15: no coupons yet]]></skipped>
+		</testcase>
+		<testcase name="TestChecksOut" classname="example.com/shop/cart" time="0.000">
+			<failure message="Failed"><![CDATA[    cart_test.go:20: the payment timed out]]></failure>
+		</testcase>
+	</testsuite>
+</testsuites>

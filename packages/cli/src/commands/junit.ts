@@ -4,6 +4,7 @@ import { type JunitRun, parseJunitXml, runHasFailure } from '@flakemetry/contrac
 import {
   buildIdempotencyKey,
   IngestClient,
+  reasonOf,
   resolveRunContext,
   TestRunRecorder,
 } from '@flakemetry/sdk'
@@ -21,7 +22,7 @@ export interface UploadRunParams {
   fetchImpl?: typeof fetch
 }
 
-export const uploadParsedRun = async (params: UploadRunParams): Promise<UploadOutcome> => {
+const sendRun = async (params: UploadRunParams): Promise<UploadOutcome> => {
   const { run } = params
   const startedAt = run.startedAt ? new Date(run.startedAt) : new Date()
   const context = resolveRunContext(params.env)
@@ -65,6 +66,14 @@ export const uploadParsedRun = async (params: UploadRunParams): Promise<UploadOu
   }
 }
 
+export const uploadParsedRun = async (params: UploadRunParams): Promise<UploadOutcome> => {
+  try {
+    return await sendRun(params)
+  } catch (error) {
+    return { status: 'failed', reason: `the run cannot be stored: ${reasonOf(error)}` }
+  }
+}
+
 export interface JunitUploadParams {
   file: string
   endpoint?: string | null
@@ -93,10 +102,7 @@ export const runJunitUpload = async (params: JunitUploadParams): Promise<UploadO
   try {
     run = parseJunitXml(readFile(params.file))
   } catch (error) {
-    return {
-      status: 'failed',
-      reason: `could not parse ${params.file}: ${error instanceof Error ? error.message : String(error)}`,
-    }
+    return { status: 'failed', reason: `could not parse ${params.file}: ${reasonOf(error)}` }
   }
   if (run.executions.length === 0) {
     return { status: 'skipped', reason: `no test cases found in ${params.file}` }

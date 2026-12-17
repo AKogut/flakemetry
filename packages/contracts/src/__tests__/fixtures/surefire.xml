@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://maven.apache.org/surefire/maven-surefire-plugin/xsd/surefire-test-report.xsd" version="3.0.2" name="com.acme.CheckoutTest" time="0.003" tests="2" errors="1" skipped="0" failures="0">
+  <properties>
+    <property name="java.specification.version" value="21"/>
+    <property name="line.separator" value="&#10;"/>
+  </properties>
+  <testcase name="refunds" classname="com.acme.CheckoutTest" time="0.015">
+    <error type="java.lang.IllegalStateException"><![CDATA[java.lang.IllegalStateException: 
+	at com.acme.CheckoutTest.refunds(CheckoutTest.java:25)
+]]></error>
+    <rerunError type="java.lang.IllegalStateException">
+      <stackTrace><![CDATA[java.lang.IllegalStateException: 
+	at com.acme.CheckoutTest.refunds(CheckoutTest.java:25)
+]]></stackTrace>
+    </rerunError>
+    <rerunError type="java.lang.IllegalStateException">
+      <stackTrace><![CDATA[java.lang.IllegalStateException: 
+	at com.acme.CheckoutTest.refunds(CheckoutTest.java:25)
+]]></stackTrace>
+    </rerunError>
+  </testcase>
+  <testcase name="addsAnItem" classname="com.acme.CheckoutTest" time="0.001"/>
+  <testcase name="appliesACoupon" classname="com.acme.CheckoutTest" time="0.0">
+    <skipped message="no coupons yet"/>
+  </testcase>
+  <testcase name="paysByCard" classname="com.acme.CheckoutTest" time="0.001">
+    <flakyFailure message="the payment isn&apos;t through&#10;after &quot;one&quot; try ==&gt; expected: &lt;3&gt; but was: &lt;1&gt;" type="org.opentest4j.AssertionFailedError">
+      <stackTrace><![CDATA[org.opentest4j.AssertionFailedError: 
+the payment isn't through
+after "one" try ==> expected: <3> but was: <1>
+	at com.acme.CheckoutTest.paysByCard(CheckoutTest.java:20)
+]]></stackTrace>
+    </flakyFailure>
+    <flakyFailure message="the payment isn&apos;t through&#10;after &quot;one&quot; try ==&gt; expected: &lt;3&gt; but was: &lt;2&gt;" type="org.opentest4j.AssertionFailedError">
+      <stackTrace><![CDATA[org.opentest4j.AssertionFailedError: 
+the payment isn't through
+after "one" try ==> expected: <3> but was: <2>
+	at com.acme.CheckoutTest.paysByCard(CheckoutTest.java:20)
+]]></stackTrace>
+    </flakyFailure>
+  </testcase>
+  <testcase name="takesThePrice(String)[1]" classname="com.acme.CheckoutTest" time="0.006"/>
+  <testcase name="takesThePrice(String)[2]" classname="com.acme.CheckoutTest" time="0.001"/>
+  <testcase name="takesThePrice(String)[3]" classname="com.acme.CheckoutTest" time="0.0"/>
+  <testcase name="showsAHint" classname="com.acme.CheckoutTest$WhenEmpty" time="0.001"/>
+</testsuite>

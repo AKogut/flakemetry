@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest'
 
 import { ingestRunBatchSchema } from '../ingestion'
-import { junitToIngestBatch, parseJunitXml, runHasFailure } from '../junit'
+import { type JunitExecution, junitToIngestBatch, parseJunitXml, runHasFailure } from '../junit'
+import goJunitReportXml from './fixtures/go-junit-report.xml?raw'
+import gotestsumXml from './fixtures/gotestsum.xml?raw'
+import nodeTestXml from './fixtures/node-test.xml?raw'
+import phpunitXml from './fixtures/phpunit.xml?raw'
+import pytestXml from './fixtures/pytest.xml?raw'
+import surefireXml from './fixtures/surefire.xml?raw'
 
 const PYTEST = `<?xml version="1.0" encoding="utf-8"?>
 <testsuites>
@@ -217,6 +223,367 @@ describe('parseJunitXml with retries', () => {
     expect(run.executions.map((execution) => execution.status)).toEqual(['fail', 'pass'])
     expect(run.executions[1]?.retryOfIndex).toBeUndefined()
     expect(runHasFailure(run.executions)).toBe(true)
+  })
+})
+
+const identityOf = ({ filePath, suite, title }: JunitExecution): string =>
+  [filePath, suite, title].join(' | ')
+
+const identitiesIn = (xml: string): string[] => parseJunitXml(xml).executions.map(identityOf)
+
+describe('the identity of a test that is already stored', () => {
+  it.each([
+    {
+      report: 'pytest',
+      xml: PYTEST,
+      identities: [
+        'tests/test_login.py | tests.test_login | test_logs_in',
+        'tests/test_login.py | tests.test_login | test_rejects_bad_password',
+        'tests/test_login.py | tests.test_login | test_explodes',
+        'tests/test_login.py | tests.test_login | test_wip',
+      ],
+    },
+    {
+      report: 'Surefire, flaky',
+      xml: SUREFIRE_FLAKY,
+      identities: Array(3).fill(
+        'com/acme/CheckoutTest | com.acme.CheckoutTest | paysWithCard',
+      ) as string[],
+    },
+    {
+      report: 'Surefire, failed',
+      xml: SUREFIRE_FAILED,
+      identities: Array(3).fill(
+        'com/acme/CheckoutTest | com.acme.CheckoutTest | refunds',
+      ) as string[],
+    },
+    {
+      report: 'Gradle',
+      xml: GRADLE_RETRY,
+      identities: Array(2).fill('com/acme/CartTest | com.acme.CartTest | addsItem') as string[],
+    },
+    {
+      report: 'gotestsum',
+      xml: GOTESTSUM_RERUN,
+      identities: [
+        'example.com/shop/cart | example.com/shop/cart | TestA',
+        'example.com/shop/cart | example.com/shop/cart | TestB',
+        'example.com/shop/cart | example.com/shop/cart | TestA',
+      ],
+    },
+    {
+      report: 'a case with only a suite name',
+      xml: '<testsuites name="all"><testsuite name="a.b"><testcase name="t"/></testsuite></testsuites>',
+      identities: ['a/b | a.b | t'],
+    },
+    {
+      report: 'a case with a file and an empty classname',
+      xml: '<testsuite name="pytest"><testcase classname="" name="tests.test_a" file="tests/test_a.py"/></testsuite>',
+      identities: ['tests/test_a.py |  | tests.test_a'],
+    },
+    {
+      report: 'a case with no name',
+      xml: '<testsuite name="s"><testcase classname="a.B"/></testsuite>',
+      identities: ['a/B | a.B | unknown test'],
+    },
+  ])('stays as it was for $report', ({ xml, identities }) => {
+    expect(identitiesIn(xml)).toEqual(identities)
+  })
+})
+
+const REAL_REPORTS = [
+  {
+    tool: 'pytest',
+    xml: pytestXml,
+    statuses: { pass: 6, fail: 3, skip: 1 },
+    identities: [
+      'pytest | pytest | tests.test_payments',
+      'tests/test_login | tests.test_login | test_logs_in',
+      'tests/test_login | tests.test_login | test_rejects_a_bad_password',
+      "tests/test_login | tests.test_login | test_accepts_the_name[o'brien]",
+      'tests/test_login | tests.test_login | test_accepts_the_name[a & b]',
+      'tests/test_login | tests.test_login | test_accepts_the_name[<admin>]',
+      'tests/test_login | tests.test_login | test_accepts_the_name[zo\\xeb]',
+      'tests/test_login | tests.test_login | test_single_sign_on',
+      'tests/test_login | tests.test_login | test_sends_a_code',
+      'tests/test_login/TestLogout | tests.test_login.TestLogout | test_clears_the_session',
+    ],
+  },
+  {
+    tool: 'PHPUnit',
+    xml: phpunitXml,
+    statuses: { pass: 4, fail: 3, skip: 1 },
+    identities: [
+      '/app/tests/Unit/CartTest.php | Acme.Tests.Unit.CartTest | testAddsAnItem',
+      '/app/tests/Unit/CartTest.php | Acme.Tests.Unit.CartTest | testRemovesAnItem',
+      '/app/tests/Unit/CartTest.php | Acme.Tests.Unit.CartTest | testAppliesACoupon',
+      `/app/tests/Unit/CartTest.php | Acme.Tests.Unit.CartTest | testTakesThePrice with data set "it's free"`,
+      '/app/tests/Unit/CartTest.php | Acme.Tests.Unit.CartTest | testTakesThePrice with data set "cheap & small"',
+      '/app/tests/Unit/CartTest.php | Acme.Tests.Unit.CartTest | testTakesThePrice with data set "too "dear""',
+      '/app/tests/Feature/CheckoutTest.php | Acme.Tests.Feature.CheckoutTest | testPaysByCard',
+      '/app/tests/Feature/CheckoutTest.php | Acme.Tests.Feature.CheckoutTest | testRefunds',
+    ],
+  },
+  {
+    tool: 'go-junit-report',
+    xml: goJunitReportXml,
+    statuses: { pass: 2, fail: 3, skip: 1 },
+    identities: [
+      'TestAddsAnItem',
+      'TestPrices',
+      "TestPrices/it's_free",
+      'TestPrices/a_"dear"_one_&_more',
+      'TestAppliesACoupon',
+      'TestChecksOut',
+    ].map((title) => `example.com/shop/cart | example.com/shop/cart | ${title}`),
+  },
+  {
+    tool: 'gotestsum',
+    xml: gotestsumXml,
+    statuses: { pass: 2, fail: 7, skip: 1, flaky: 1 },
+    identities: [
+      'TestPrices/a_"dear"_one_&_more',
+      'TestPrices',
+      'TestChecksOut',
+      'TestPrices/a_"dear"_one_&_more',
+      'TestPrices',
+      'TestPrices/a_"dear"_one_&_more',
+      'TestPrices',
+      'TestAppliesACoupon',
+      'TestAddsAnItem',
+      "TestPrices/it's_free",
+      'TestChecksOut',
+    ].map((title) => `example.com/shop/cart | example.com/shop/cart | ${title}`),
+  },
+  {
+    tool: 'Maven Surefire',
+    xml: surefireXml,
+    statuses: { pass: 5, fail: 5, skip: 1, flaky: 1 },
+    identities: [
+      ...[
+        'refunds',
+        'refunds',
+        'refunds',
+        'addsAnItem',
+        'appliesACoupon',
+        'paysByCard',
+        'paysByCard',
+        'paysByCard',
+        'takesThePrice(String)[1]',
+        'takesThePrice(String)[2]',
+        'takesThePrice(String)[3]',
+      ].map((title) => `com/acme/CheckoutTest | com.acme.CheckoutTest | ${title}`),
+      'com/acme/CheckoutTest$WhenEmpty | com.acme.CheckoutTest$WhenEmpty | showsAHint',
+    ],
+  },
+  {
+    tool: 'node --test',
+    xml: nodeTestXml,
+    statuses: { pass: 4, fail: 1 },
+    identities: [
+      'opens the shop',
+      'adds an item',
+      'shows a hint',
+      "can't check out",
+      'shows a hint',
+    ].map((title) => `test | test | ${title}`),
+  },
+]
+
+describe('reports written by the real tools', () => {
+  const resource = {
+    ciProvider: 'other' as const,
+    commitSha: 'abc1234',
+    branch: 'main',
+    trigger: 'push' as const,
+  }
+
+  it.each(REAL_REPORTS)('reads every case of $tool once', ({ xml, identities, statuses }) => {
+    const { executions } = parseJunitXml(xml)
+    const counted: Record<string, number> = {}
+    for (const { status } of executions) counted[status] = (counted[status] ?? 0) + 1
+
+    expect(executions.map(identityOf)).toEqual(identities)
+    expect(counted).toEqual(statuses)
+  })
+
+  it.each(REAL_REPORTS)('makes a batch the contract accepts from $tool', ({ xml }) => {
+    const batch = junitToIngestBatch(parseJunitXml(xml), {
+      idempotencyKey: 'junit-real-0001',
+      resource,
+    })
+
+    expect(ingestRunBatchSchema.safeParse(batch).error).toBeUndefined()
+    expect(batch.run.status).toBe('failed')
+  })
+
+  it('keeps the line breaks pytest writes into a message', () => {
+    const failed = parseJunitXml(pytestXml).executions.find(
+      (execution) => execution.title === 'test_rejects_a_bad_password',
+    )
+
+    expect(failed?.error?.message).toContain('\n  Differing items:\n')
+    expect(failed?.error?.message).toContain(`{'body': "it's <b>down</b> & out"}`)
+  })
+})
+
+describe('suites inside suites', () => {
+  it('reads the cases of a suite and of the suites inside it', () => {
+    expect(
+      identitiesIn(
+        '<testsuite name="a.b"><testcase name="t"/><testsuite name="c"><testcase classname="d.e" name="u"/></testsuite></testsuite>',
+      ),
+    ).toEqual(['a/b | a.b | t', 'd/e | d.e | u'])
+  })
+
+  it('names a nested suite by its whole path when the case has no classname', () => {
+    const xml = `<testsuites><testsuite name="shop">
+      <testsuite name="cart"><testsuite name=""><testcase name="is empty"/></testsuite></testsuite>
+      <testsuite name="wishlist"><testcase name="is empty"/></testsuite>
+    </testsuite></testsuites>`
+
+    expect(parseJunitXml(xml).executions.map((execution) => execution.suite)).toEqual([
+      'shop > cart',
+      'shop > wishlist',
+    ])
+  })
+
+  it('links the attempts of a test within its nested suite only', () => {
+    const failed = '<testcase classname="a" name="t"><failure message="no"/></testcase>'
+    const passed = '<testcase classname="a" name="t"/>'
+
+    expect(
+      attemptsOf(
+        `<testsuite name="s"><testsuite name="x">${failed}${passed}</testsuite><testsuite name="y">${failed}</testsuite><testsuite name="z">${passed}</testsuite></testsuite>`,
+      ).map(({ status, retryOfIndex }) => [status, retryOfIndex]),
+    ).toEqual([
+      ['fail', null],
+      ['flaky', 0],
+      ['fail', null],
+      ['pass', null],
+    ])
+  })
+})
+
+describe('fields a report leaves empty or unreadable', () => {
+  const caseOf = (testcase: string, suite = 'name="s"') =>
+    parseJunitXml(`<testsuite ${suite}>${testcase}</testsuite>`).executions[0]
+
+  it.each([
+    {
+      what: 'an empty name',
+      xml: '<testcase classname="a.B" name=""/>',
+      is: 'a/B | a.B | (no title)',
+    },
+    { what: 'an empty classname', xml: '<testcase classname="" name="t"/>', is: 's | s | t' },
+    {
+      what: 'an empty file',
+      xml: '<testcase classname="a.B" file="" name="t"/>',
+      is: 'a/B | a.B | t',
+    },
+    {
+      what: 'nothing that says where the test is',
+      suite: '',
+      xml: '<testcase name="t"/>',
+      is: 'unknown |  | t',
+    },
+  ])('gives $what a default', ({ xml, suite, is }) => {
+    const execution = caseOf(xml, suite)
+    expect(execution && identityOf(execution)).toBe(is)
+  })
+
+  it.each([
+    { xml: '<failure message=""/>', message: 'test failed' },
+    { xml: '<failure message=" "/>', message: 'test failed' },
+    { xml: '<error message=""/>', message: 'test errored' },
+    {
+      xml: '<failure message="">AssertionError: boom\n  at a.py:1</failure>',
+      message: 'AssertionError: boom',
+    },
+    { xml: '<failure><![CDATA[\nboom]]></failure>', message: 'test failed' },
+  ])('reads $xml as "$message"', ({ xml, message }) => {
+    expect(caseOf(`<testcase classname="a" name="t">${xml}</testcase>`)?.error?.message).toBe(
+      message,
+    )
+  })
+
+  it.each([
+    { time: '', durationMs: 0 },
+    { time: '-1', durationMs: 0 },
+    { time: 'soon', durationMs: 0 },
+    { time: '1e300', durationMs: 0 },
+    { time: '2147483.648', durationMs: 0 },
+    { time: '2147483.647', durationMs: 2147483647 },
+  ])('reads a time of "$time" as $durationMs ms', ({ time, durationMs }) => {
+    expect(caseOf(`<testcase classname="a" name="t" time="${time}"/>`)?.durationMs).toBe(durationMs)
+  })
+
+  it('takes the first timestamp that can be read, at any depth', () => {
+    const run = parseJunitXml(`<testsuites>
+      <testsuite name="a" timestamp="yesterday"><testcase name="t"/></testsuite>
+      <testsuite name="b"><testsuite name="c" timestamp="2026-07-16T10:00:00Z"/></testsuite>
+    </testsuites>`)
+    expect(run.startedAt).toBe('2026-07-16T10:00:00Z')
+  })
+
+  it('dates a run by the upload when no timestamp can be read', () => {
+    const before = Date.now()
+    const run = parseJunitXml(
+      '<testsuite name="s" timestamp="yesterday"><testcase name="t"/></testsuite>',
+    )
+    const batch = junitToIngestBatch(run, {
+      idempotencyKey: 'junit-run-0004',
+      resource: { ciProvider: 'other', commitSha: 'abc1234', branch: 'main', trigger: 'push' },
+    })
+
+    expect(run.startedAt).toBeNull()
+    expect(batch.run.startedAt.getTime()).toBeGreaterThanOrEqual(before)
+    expect(batch.executions[0]?.startedAt).toEqual(batch.run.startedAt)
+  })
+})
+
+describe('entities', () => {
+  const bodyOf = (text: string, doctype = '') => {
+    const { executions } = parseJunitXml(
+      `<?xml version="1.0"?>${doctype}<testsuite name="s"><testcase classname="a" name="${text}"><failure message="${text}">${text}</failure></testcase></testsuite>`,
+    )
+    const [execution] = executions
+    return [execution?.title, execution?.error?.message, execution?.error?.stack]
+  }
+
+  it.each([
+    { written: 'it&#39;s', read: "it's" },
+    { written: 'it&#x27;s', read: "it's" },
+    { written: '&#128640; &#x1F680;', read: '\u{1F680} \u{1F680}' },
+    { written: '&lt;a&gt; &amp; &quot;b&quot; &apos;c&apos;', read: `<a> & "b" 'c'` },
+    { written: '&amp;#39;', read: '&#39;' },
+    { written: '&#38;#39;', read: '&#39;' },
+    { written: '&#38;lt;', read: '&lt;' },
+    { written: '&amp;amp;lt;', read: '&amp;lt;' },
+    { written: 'a&#0;b&#xD800;c\u0000', read: 'abc' },
+  ])('decodes $written once, in text and in attributes', ({ written, read }) => {
+    expect(bodyOf(written)).toEqual([read, read, read])
+  })
+
+  it('leaves CDATA as it was written', () => {
+    const { executions } = parseJunitXml(
+      '<testsuite name="s"><testcase classname="a" name="t"><failure message="no"><![CDATA[it&#39;s &amp;]]></failure></testcase></testsuite>',
+    )
+    expect(executions[0]?.error?.stack).toBe('it&#39;s &amp;')
+  })
+
+  it('does not expand an entity that a DOCTYPE builds from others', () => {
+    const doctype = `<!DOCTYPE testsuite [
+      <!ENTITY a "${'ha'.repeat(50)}">
+      <!ENTITY b "${'&a;'.repeat(50)}">
+      <!ENTITY c "${'&b;'.repeat(50)}">
+    ]>`
+    expect(bodyOf('&c;', doctype)).toEqual(['&c;', '&c;', '&c;'])
+  })
+
+  it('refuses a DOCTYPE entity repeated past the limit', () => {
+    const doctype = `<!DOCTYPE testsuite [<!ENTITY a "${'h'.repeat(9000)}">]>`
+    expect(() => bodyOf('&a;'.repeat(100), doctype)).toThrow(/limit/i)
   })
 })
 

@@ -32,6 +32,7 @@ export interface RestEndpoint {
   auth: RestAuth
   request?: { name: string; schema: ZodTypeAny; alsoAccepts?: readonly RestBodyEncoding[] }
   response: string
+  errors?: Readonly<Record<number, string>>
 }
 
 export const REST_ENDPOINTS: readonly RestEndpoint[] = [
@@ -55,10 +56,14 @@ export const REST_ENDPOINTS: readonly RestEndpoint[] = [
     method: 'POST',
     path: '/v1/ingest/junit',
     summary:
-      'Ingest a JUnit XML report directly, for CI that cannot run the CLI. Parsed server-side into the same run batch the CLI would have sent.',
+      'Ingest a JUnit XML report directly, for CI that cannot run the CLI. It is read by the same parser as `flakemetry junit` and checked before it is queued. A report of more than 5000 executions is stored in parts of one CI run, as the CLI sends it.',
     auth: 'ingest-token',
     request: { name: 'JunitIngestRequest', schema: junitIngestSchema },
-    response: '`202` with `{ receiptId, acceptedExecutions }`',
+    response:
+      '`202` with `{ receiptId, acceptedExecutions, deduplicated }`. For a report stored in parts, `receiptId` is the one of the first part',
+    errors: {
+      400: '`invalid_junit_xml` when the report is not XML that can be read, `empty_report` when it has no test cases, `invalid_payload` with the list of `issues` when a field cannot be stored',
+    },
   },
   {
     method: 'POST',

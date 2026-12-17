@@ -30,7 +30,6 @@
   "devDependencies": {
     "@flakemetry/build-config": "workspace:*",
     "@flakemetry/eslint-config": "workspace:*",
-    "@flakemetry/sdk": "workspace:*",
     "@flakemetry/tsconfig": "workspace:*",
     "@opentelemetry/exporter-trace-otlp-grpc": "^0.302.0",
     "@opentelemetry/exporter-trace-otlp-http": "^0.302.0",
@@ -49,6 +48,7 @@
     "@flakemetry/db": "workspace:*",
     "@flakemetry/plugin-host": "workspace:*",
     "@flakemetry/queries": "workspace:*",
+    "@flakemetry/sdk": "workspace:*",
     "@flakemetry/storage": "workspace:*",
     "@grpc/grpc-js": "^1.14.7",
     "@opentelemetry/api": "~1.10.0",

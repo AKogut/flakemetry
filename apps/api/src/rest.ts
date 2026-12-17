@@ -332,6 +332,9 @@ export const openApiDocument = (version: string): Record<string, unknown> => {
     if (alsoAccepts.length > 0) {
       responses[415] = { description: `The body is not one of ${bodyTypes.join(', ')}` }
     }
+    for (const [status, description] of Object.entries(endpoint.errors ?? {})) {
+      responses[status] = { description }
+    }
 
     paths[path] = {
       ...paths[path],

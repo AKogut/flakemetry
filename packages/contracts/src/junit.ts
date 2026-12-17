@@ -26,10 +26,21 @@ interface XmlNode {
   [key: string]: unknown
 }
 
+interface Suite {
+  name: string
+  node: XmlNode
+}
+
+const UNTITLED = '(no title)'
+const UNKNOWN_FILE = 'unknown'
+const MAX_DURATION_MS = 2 ** 31 - 1
+const NUL = '\u0000'
+
 const parser = new XMLParser({
   ignoreAttributes: false,
   attributeNamePrefix: '@_',
   textNodeName: '#text',
+  htmlEntities: true,
 })
 
 const asArray = <T>(value: T | T[] | undefined): T[] =>
@@ -50,19 +61,33 @@ const textOf = (value: unknown): string => {
   return String(value)
 }
 
-const collectSuites = (doc: XmlNode): XmlNode[] => {
-  const root = doc.testsuites as XmlNode | undefined
-  if (root) return asArray(root.testsuite as XmlNode | XmlNode[] | undefined)
-  return asArray(doc.testsuite as XmlNode | XmlNode[] | undefined)
-}
-
 const objectOf = (node: unknown): XmlNode =>
   (typeof node === 'object' && node !== null ? node : {}) as XmlNode
 
-const durationOf = (node: XmlNode): number => {
-  const time = Number(attr(node, 'time') ?? '0')
-  return Number.isFinite(time) ? Math.max(0, Math.round(time * 1000)) : 0
+const suitesIn = (parent: XmlNode, outerNames: readonly string[] = []): Suite[] =>
+  asArray(parent.testsuite).flatMap((child) => {
+    const node = objectOf(child)
+    const names = [...outerNames, attr(node, 'name') ?? ''].filter(Boolean)
+    return [{ name: names.join(' > '), node }, ...suitesIn(node, names)]
+  })
+
+const collectSuites = (doc: XmlNode): Suite[] => {
+  if (doc.testsuites == null) return suitesIn(doc)
+  return asArray(doc.testsuites)
+    .map(objectOf)
+    .flatMap((root) => [{ name: '', node: root }, ...suitesIn(root)])
 }
+
+const isReadableTime = (timestamp: string | undefined): timestamp is string =>
+  timestamp !== undefined && !Number.isNaN(Date.parse(timestamp))
+
+const durationOf = (node: XmlNode): number => {
+  const durationMs = Math.round(Number(attr(node, 'time') ?? '0') * 1000)
+  return durationMs > 0 && durationMs <= MAX_DURATION_MS ? durationMs : 0
+}
+
+const firstFilled = (...texts: (string | undefined)[]): string | undefined =>
+  texts.find((text) => text?.trim())
 
 const errorFrom = (
   node: unknown,
@@ -72,7 +97,7 @@ const errorFrom = (
   const text = textOf(object.stackTrace) || textOf(node)
   return {
     type: attr(object, 'type') ?? null,
-    message: attr(object, 'message') ?? (text.split('\n')[0] || fallbackMessage),
+    message: firstFilled(attr(object, 'message'), text.split('\n')[0]) ?? fallbackMessage,
     stack: text || null,
   }
 }
@@ -91,13 +116,21 @@ const failedAttempts = (
     error: errorFrom(node, fallbackMessage),
   }))
 
-const mapCase = (testcase: XmlNode, suiteName: string): JunitExecution[] => {
-  const name = attr(testcase, 'name') ?? 'unknown test'
-  const classname = attr(testcase, 'classname') ?? suiteName
-  const file =
-    attr(testcase, 'file') ?? (classname.includes('/') ? classname : classname.replace(/\./g, '/'))
+const pathOf = (classname: string): string =>
+  classname.includes('/') ? classname : classname.replace(/\./g, '/')
 
-  const identity = { filePath: file, suite: classname, title: name }
+const identityOf = (testcase: XmlNode, suiteName: string): CaseIdentity => {
+  const title = (attr(testcase, 'name') ?? 'unknown test') || UNTITLED
+  const classname = attr(testcase, 'classname') ?? suiteName
+  const filePath = attr(testcase, 'file') ?? pathOf(classname)
+  if (filePath) return { filePath, suite: classname, title }
+
+  const suite = classname || suiteName
+  return { filePath: pathOf(suite) || UNKNOWN_FILE, suite, title }
+}
+
+const mapCase = (testcase: XmlNode, suiteName: string): JunitExecution[] => {
+  const identity = identityOf(testcase, suiteName)
   const base = { ...identity, durationMs: durationOf(testcase) }
   const reruns = (): JunitExecution[] => [
     ...failedAttempts(identity, testcase.rerunFailure, 'test failed'),
@@ -128,19 +161,14 @@ interface RetriedTest {
 }
 
 export const parseJunitXml = (xml: string): JunitRun => {
-  const doc = parser.parse(xml) as XmlNode
+  const doc = parser.parse(xml.replaceAll(NUL, '')) as XmlNode
   const suites = collectSuites(doc)
+  const startedAt = suites.map(({ node }) => attr(node, 'timestamp')).find(isReadableTime) ?? null
   const executions: JunitExecution[] = []
-  let startedAt: string | null = null
 
-  for (const suite of suites) {
+  for (const { name: suiteName, node: suite } of suites) {
     const stillFailing = new Map<string, RetriedTest>()
-    if (startedAt == null) {
-      const timestamp = attr(suite, 'timestamp')
-      if (timestamp) startedAt = timestamp
-    }
-    const suiteName = attr(suite, 'name') ?? ''
-    for (const testcase of asArray(suite.testcase as XmlNode | XmlNode[] | undefined)) {
+    for (const testcase of asArray(suite.testcase).map(objectOf)) {
       let key = ''
       let test: RetriedTest | undefined
       let failed = false

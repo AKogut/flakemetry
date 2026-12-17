@@ -288,8 +288,9 @@ pytest --junitxml=junit.xml
 flakemetry junit junit.xml
 ```
 
-Pass `--fail-on-error` to make the step exit non-zero on a delivery failure; by default it
-never breaks the build.
+A report that cannot be read, has no test cases or cannot be delivered is one line on stderr that
+says why. The command still exits `0`, so it never breaks the build. Pass `--fail-on-error` to make
+it exit `1` instead.
 
 ## `flakemetry allure [directory]`
 
@@ -356,7 +357,10 @@ by default. When you know more, pass a manifest. Each entry can set any of the t
 flakemetry import ./ci-artifacts --manifest history.json
 ```
 
-Anything unparseable or empty is named on stderr rather than dropped quietly.
+One bad report does not stop the others. Each report that is not imported is named on stderr with
+the reason. One that cannot be read or has no test cases is skipped, and the command still exits `0`
+when the rest arrive. It exits `1` when a report could not be delivered, when there is nothing to
+import, or when the directory or the manifest cannot be read.
 
 ## `flakemetry config`
 

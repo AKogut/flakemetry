@@ -119,7 +119,7 @@ export const recordedRunSchema = ingestRunBatchSchema.extend({
 })
 
 export const junitIngestSchema = z.object({
-  idempotencyKey: z.string().min(8),
+  idempotencyKey: z.string().min(MIN_IDEMPOTENCY_KEY_LENGTH).max(MAX_IDEMPOTENCY_KEY_LENGTH),
   resource: ingestResourceSchema,
   xml: z.string().min(1),
   variant: z.string().min(1).max(100).nullish(),

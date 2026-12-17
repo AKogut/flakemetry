@@ -95,6 +95,22 @@ describe('the machine-readable description covers the whole surface', () => {
     }
   })
 
+  it('says what /v1/ingest/junit refuses and how long its key may be', () => {
+    const junit = document.paths['/v1/ingest/junit']?.post as {
+      requestBody: {
+        content: Record<string, { schema: { properties: Record<string, object> } }>
+      }
+      responses: Record<string, { description: string }>
+    }
+
+    expect(junit.responses['400']?.description).toMatch(
+      /invalid_junit_xml.*empty_report.*invalid_payload/,
+    )
+    expect(
+      junit.requestBody.content['application/json']?.schema.properties.idempotencyKey,
+    ).toMatchObject({ minLength: 8, maxLength: 128 })
+  })
+
   it('describes /v1/traces in both encodings it takes and answers in', () => {
     const traces = document.paths['/v1/traces']?.post as {
       requestBody: { content: Record<string, { schema?: { description?: string } }> }
