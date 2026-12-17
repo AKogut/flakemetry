@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites>
+  <testsuite name="/app/phpunit.xml" tests="8" assertions="6" errors="1" failures="2" skipped="1" time="0.002084">
+    <testsuite name="unit" tests="6" assertions="5" errors="0" failures="2" skipped="1" time="0.001936">
+      <testsuite name="Acme\Tests\Unit\CartTest" file="/app/tests/Unit/CartTest.php" tests="6" assertions="5" errors="0" failures="2" skipped="1" time="0.001936">
+        <testcase name="testAddsAnItem" file="/app/tests/Unit/CartTest.php" line="10" class="Acme\Tests\Unit\CartTest" classname="Acme.Tests.Unit.CartTest" assertions="1" time="0.001144"/>
+        <testcase name="testRemovesAnItem" file="/app/tests/Unit/CartTest.php" line="15" class="Acme\Tests\Unit\CartTest" classname="Acme.Tests.Unit.CartTest" assertions="1" time="0.000177">
+          <failure type="PHPUnit\Framework\ExpectationFailedException">Acme\Tests\Unit\CartTest::testRemovesAnItem
+the cart isn't empty
+Failed asserting that 1 is identical to 0.
+
+/app/tests/Unit/CartTest.php:17</failure>
+        </testcase>
+        <testsuite name="Acme\Tests\Unit\CartTest::testTakesThePrice" tests="3" assertions="3" errors="0" failures="1" skipped="0" time="0.000545">
+          <testcase name="testTakesThePrice with data set &quot;it's free&quot;" file="/app/tests/Unit/CartTest.php" line="26" class="Acme\Tests\Unit\CartTest" classname="Acme.Tests.Unit.CartTest" assertions="1" time="0.000089"/>
+          <testcase name="testTakesThePrice with data set &quot;cheap &amp; small&quot;" file="/app/tests/Unit/CartTest.php" line="26" class="Acme\Tests\Unit\CartTest" classname="Acme.Tests.Unit.CartTest" assertions="1" time="0.000056"/>
+          <testcase name="testTakesThePrice with data set &quot;too &quot;dear&quot;&quot;" file="/app/tests/Unit/CartTest.php" line="26" class="Acme\Tests\Unit\CartTest" classname="Acme.Tests.Unit.CartTest" assertions="1" time="0.000399">
+            <failure type="PHPUnit\Framework\ExpectationFailedException">Acme\Tests\Unit\CartTest::testTakesThePrice with data set "too "dear""
+Failed asserting that 500 is less than 100.
+
+/app/tests/Unit/CartTest.php:28</failure>
+          </testcase>
+        </testsuite>
+        <testcase name="testAppliesACoupon" file="/app/tests/Unit/CartTest.php" line="31" class="Acme\Tests\Unit\CartTest" classname="Acme.Tests.Unit.CartTest" assertions="0" time="0.000070">
+          <skipped/>
+        </testcase>
+      </testsuite>
+    </testsuite>
+    <testsuite name="feature" tests="2" assertions="1" errors="1" failures="0" skipped="0" time="0.000148">
+      <testsuite name="Acme\Tests\Feature\CheckoutTest" file="/app/tests/Feature/CheckoutTest.php" tests="2" assertions="1" errors="1" failures="0" skipped="0" time="0.000148">
+        <testcase name="testPaysByCard" file="/app/tests/Feature/CheckoutTest.php" line="9" class="Acme\Tests\Feature\CheckoutTest" classname="Acme.Tests.Feature.CheckoutTest" assertions="1" time="0.000072"/>
+        <testcase name="testRefunds" file="/app/tests/Feature/CheckoutTest.php" line="14" class="Acme\Tests\Feature\CheckoutTest" classname="Acme.Tests.Feature.CheckoutTest" assertions="0" time="0.000076">
+          <error type="RuntimeException">Acme\Tests\Feature\CheckoutTest::testRefunds
+RuntimeException: 
+
+/app/tests/Feature/CheckoutTest.php:16</error>
+        </testcase>
+      </testsuite>
+    </testsuite>
+  </testsuite>
+</testsuites>

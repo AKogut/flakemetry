@@ -78,6 +78,9 @@ importers:
       '@flakemetry/queries':
         specifier: workspace:*
         version: link:../../packages/queries
+      '@flakemetry/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
       '@flakemetry/storage':
         specifier: workspace:*
         version: link:../../packages/storage
@@ -115,9 +118,6 @@ importers:
       '@flakemetry/eslint-config':
         specifier: workspace:*
         version: link:../../packages/eslint-config
-      '@flakemetry/sdk':
-        specifier: workspace:*
-        version: link:../../packages/sdk
       '@flakemetry/tsconfig':
         specifier: workspace:*
         version: link:../../packages/tsconfig

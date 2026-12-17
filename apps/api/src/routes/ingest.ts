@@ -7,11 +7,13 @@ import {
   parseJunitXml,
   pluginIngestRequestSchema,
 } from '@flakemetry/contracts'
+import type { EnqueueResult } from '@flakemetry/db'
 import { DEFAULT_PLUGIN_TIMEOUT_MS, withDeadline } from '@flakemetry/plugin-host'
 import { errorCodes, type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify'
 
 import { authenticateProject, bearerToken, hasScope } from '../auth'
 import { decodeOtlpProtobuf, protobufReplyBody } from '../otlp-protobuf'
+import { storableRun } from '../run-parts'
 import { apiMetrics } from '../telemetry'
 import type { RouteDeps } from './deps'
 
@@ -143,26 +145,37 @@ export const registerIngestRoutes = (app: FastifyInstance, deps: RouteDeps): voi
       })
     }
 
-    const batch = junitToIngestBatch(junit, {
-      idempotencyKey: parsed.data.idempotencyKey,
-      resource: parsed.data.resource,
-      variant: parsed.data.variant,
-    })
+    const run = storableRun(
+      junitToIngestBatch(junit, {
+        idempotencyKey: parsed.data.idempotencyKey,
+        resource: parsed.data.resource,
+        variant: parsed.data.variant,
+      }),
+    )
+    if (!run.ok) {
+      return reply.code(400).send({ error: 'invalid_payload', issues: run.issues })
+    }
 
-    const { jobId, deduplicated } = await queue.enqueue({
-      orgId: project.orgId,
-      projectId: project.projectId,
-      idempotencyKey: batch.idempotencyKey,
-      payload: JSON.parse(JSON.stringify(batch)),
-    })
+    const receipts: EnqueueResult[] = []
+    for (const batch of run.batches) {
+      receipts.push(
+        await queue.enqueue({
+          orgId: project.orgId,
+          projectId: project.projectId,
+          idempotencyKey: batch.idempotencyKey,
+          payload: JSON.parse(JSON.stringify(batch)),
+        }),
+      )
+    }
+    const acceptedExecutions = junit.executions.length
 
-    apiMetrics.runsAccepted.add(1)
-    apiMetrics.executionsAccepted.add(batch.executions.length)
+    apiMetrics.runsAccepted.add(receipts.length)
+    apiMetrics.executionsAccepted.add(acceptedExecutions)
 
     return reply.code(202).send({
-      receiptId: jobId,
-      acceptedExecutions: batch.executions.length,
-      deduplicated,
+      receiptId: receipts[0]?.jobId,
+      acceptedExecutions,
+      deduplicated: receipts.every((receipt) => receipt.deduplicated),
     })
   })
 

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="2" failures="1" skipped="1" tests="10" time="0.031" timestamp="2026-12-17T10:35:13.576127+01:00" hostname="runner"><testcase classname="" name="tests.test_payments" time="0.000"><error message="collection failure">ImportError while importing test module '/work/shop/tests/test_payments.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/usr/lib/python3.9/importlib/__init__.py:127: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+tests/test_payments.py:1: in &lt;module&gt;
+    import a_module_that_is_not_installed
+E   ModuleNotFoundError: No module named 'a_module_that_is_not_installed'</error></testcase><testcase classname="tests.test_login" name="test_logs_in" time="0.000" /><testcase classname="tests.test_login" name="test_rejects_a_bad_password" time="0.000"><failure message="assert {'body': &quot;it'...'status': 500} == {'body': 'wro...'status': 401}&#10;  &#10;  Differing items:&#10;  {'status': 500} != {'status': 401}&#10;  {'body': &quot;it's &lt;b&gt;down&lt;/b&gt; &amp; out&quot;} != {'body': 'wrong password'}&#10;  Use -v to get more diff">def test_rejects_a_bad_password():
+        answer = {"status": 500, "body": "it's &lt;b&gt;down&lt;/b&gt; &amp; out"}
+&gt;       assert answer == {"status": 401, "body": "wrong password"}
+E       assert {'body': "it'...'status': 500} == {'body': 'wro...'status': 401}
+E         
+E         Differing items:
+E         {'status': 500} != {'status': 401}
+E         {'body': "it's &lt;b&gt;down&lt;/b&gt; &amp; out"} != {'body': 'wrong password'}
+E         Use -v to get more diff
+
+tests/test_login.py:10: AssertionError</failure></testcase><testcase classname="tests.test_login" name="test_accepts_the_name[o'brien]" time="0.000" /><testcase classname="tests.test_login" name="test_accepts_the_name[a &amp; b]" time="0.000" /><testcase classname="tests.test_login" name="test_accepts_the_name[&lt;admin&gt;]" time="0.000" /><testcase classname="tests.test_login" name="test_accepts_the_name[zo\xeb]" time="0.000" /><testcase classname="tests.test_login" name="test_single_sign_on" time="0.000"><skipped type="pytest.skip" message="waits for single sign-on">/work/shop/tests/test_login.py:18: waits for single sign-on</skipped></testcase><testcase classname="tests.test_login" name="test_sends_a_code" time="0.000"><error message="failed on setup with &quot;ConnectionError: no route to the mail server&quot;">@pytest.fixture
+    def mailbox():
+&gt;       raise ConnectionError("no route to the mail server")
+E       ConnectionError: no route to the mail server
+
+tests/test_login.py:25: ConnectionError</error></testcase><testcase classname="tests.test_login.TestLogout" name="test_clears_the_session" time="0.000" /></testsuite></testsuites>

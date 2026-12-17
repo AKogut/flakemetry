@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites tests="11" failures="7" errors="0" time="0.315471">
+	<testsuite tests="11" failures="7" skipped="1" time="0.002000" name="example.com/shop/cart" timestamp="2026-12-17T09:35:42Z">
+		<properties>
+			<property name="go.version" value="go1.25.14 linux/arm64"></property>
+		</properties>
+		<testcase classname="example.com/shop/cart" name="TestPrices/a_&#34;dear&#34;_one_&amp;_more" time="0.000000">
+			<failure message="Failed" type="">=== RUN   TestPrices/a_&#34;dear&#34;_one_&amp;_more&#xA;    cart_test.go:12: got 500,&#xA;        want &lt;100&#xA;--- FAIL: TestPrices/a_&#34;dear&#34;_one_&amp;_more (0.00s)&#xA;</failure>
+		</testcase>
+		<testcase classname="example.com/shop/cart" name="TestPrices" time="0.000000">
+			<failure message="Failed" type="">=== RUN   TestPrices&#xA;--- FAIL: TestPrices (0.00s)&#xA;</failure>
+		</testcase>
+		<testcase classname="example.com/shop/cart" name="TestChecksOut" time="0.000000">
+			<failure message="Failed" type="">=== RUN   TestChecksOut&#xA;    cart_test.go:20: the payment timed out&#xA;--- FAIL: TestChecksOut (0.00s)&#xA;</failure>
+		</testcase>
+		<testcase classname="example.com/shop/cart" name="TestPrices/a_&#34;dear&#34;_one_&amp;_more" time="0.000000">
+			<failure message="Failed" type="">=== RUN   TestPrices/a_&#34;dear&#34;_one_&amp;_more&#xA;    cart_test.go:12: got 500,&#xA;        want &lt;100&#xA;--- FAIL: TestPrices/a_&#34;dear&#34;_one_&amp;_more (0.00s)&#xA;</failure>
+		</testcase>
+		<testcase classname="example.com/shop/cart" name="TestPrices" time="0.000000">
+			<failure message="Failed" type="">=== RUN   TestPrices&#xA;--- FAIL: TestPrices (0.00s)&#xA;</failure>
+		</testcase>
+		<testcase classname="example.com/shop/cart" name="TestPrices/a_&#34;dear&#34;_one_&amp;_more" time="0.000000">
+			<failure message="Failed" type="">=== RUN   TestPrices/a_&#34;dear&#34;_one_&amp;_more&#xA;    cart_test.go:12: got 500,&#xA;        want &lt;100&#xA;--- FAIL: TestPrices/a_&#34;dear&#34;_one_&amp;_more (0.00s)&#xA;</failure>
+		</testcase>
+		<testcase classname="example.com/shop/cart" name="TestPrices" time="0.000000">
+			<failure message="Failed" type="">=== RUN   TestPrices&#xA;--- FAIL: TestPrices (0.00s)&#xA;</failure>
+		</testcase>
+		<testcase classname="example.com/shop/cart" name="TestAppliesACoupon" time="0.000000">
+			<skipped message="=== RUN   TestAppliesACoupon&#xA;    cart_test.go:15: no coupons yet&#xA;--- SKIP: TestAppliesACoupon (0.00s)&#xA;"></skipped>
+		</testcase>
+		<testcase classname="example.com/shop/cart" name="TestAddsAnItem" time="0.000000"></testcase>
+		<testcase classname="example.com/shop/cart" name="TestPrices/it&#39;s_free" time="0.000000"></testcase>
+		<testcase classname="example.com/shop/cart" name="TestChecksOut" time="0.000000"></testcase>
+	</testsuite>
+</testsuites>

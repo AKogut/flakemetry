@@ -2,8 +2,13 @@ import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { type IngestResource, junitToIngestBatch, parseJunitXml } from '@flakemetry/contracts'
-import { IngestClient } from '@flakemetry/sdk'
+import {
+  type IngestResource,
+  junitToIngestBatch,
+  parseJunitXml,
+  recordedRunSchema,
+} from '@flakemetry/contracts'
+import { IngestClient, type IngestResult, reasonOf } from '@flakemetry/sdk'
 
 import type { CommandModule } from '../registry'
 
@@ -82,10 +87,7 @@ export const planHistoricalImport = (
     try {
       parsed = parseJunitXml(file.content)
     } catch (error) {
-      skipped.push({
-        path: file.path,
-        reason: `unreadable: ${error instanceof Error ? error.message : String(error)}`,
-      })
+      skipped.push({ path: file.path, reason: `unreadable: ${reasonOf(error)}` })
       continue
     }
     if (parsed.executions.length === 0) {
@@ -134,6 +136,27 @@ export const readHistoricalFile = (path: string): HistoricalFile => ({
   modifiedAt: statSync(path).mtime,
 })
 
+export const readHistoricalFiles = (
+  paths: readonly string[],
+): { files: HistoricalFile[]; skipped: SkippedImport[] } => {
+  const files: HistoricalFile[] = []
+  const skipped: SkippedImport[] = []
+  for (const path of paths) {
+    try {
+      files.push(readHistoricalFile(path))
+    } catch (error) {
+      skipped.push({ path, reason: `unreadable: ${reasonOf(error)}` })
+    }
+  }
+  return { files, skipped }
+}
+
+const readManifest = (path: string): ImportManifest => {
+  const manifest: unknown = JSON.parse(readFileSync(path, 'utf8'))
+  if (typeof manifest !== 'object' || manifest === null) throw new Error('it is not a JSON object')
+  return manifest as ImportManifest
+}
+
 export interface ImportSummary {
   imported: number
   alreadyPresent: number
@@ -153,6 +176,29 @@ export interface RunImportParams {
   onFailure?: (run: PlannedImport, reason: string) => void
 }
 
+const sendReport = async (
+  client: IngestClient,
+  run: PlannedImport,
+  params: RunImportParams,
+): Promise<IngestResult> => {
+  try {
+    const batch = junitToIngestBatch(parseJunitXml(readFileSync(run.path, 'utf8')), {
+      idempotencyKey: run.idempotencyKey,
+      resource: {
+        ciProvider: params.ciProvider ?? 'local',
+        commitSha: run.commitSha,
+        branch: run.branch,
+        trigger: 'manual',
+      },
+      startedAt: run.startedAt,
+      variant: params.variant,
+    })
+    return await client.send(recordedRunSchema.parse(batch))
+  } catch (error) {
+    return { ok: false, error: reasonOf(error) }
+  }
+}
+
 export const runHistoricalImport = async (params: RunImportParams): Promise<ImportSummary> => {
   const client = new IngestClient({
     endpoint: params.endpoint,
@@ -170,20 +216,7 @@ export const runHistoricalImport = async (params: RunImportParams): Promise<Impo
 
   let done = 0
   for (const run of params.plan.runs) {
-    const resource: IngestResource = {
-      ciProvider: params.ciProvider ?? 'local',
-      commitSha: run.commitSha,
-      branch: run.branch,
-      trigger: 'manual',
-    }
-    const batch = junitToIngestBatch(parseJunitXml(readFileSync(run.path, 'utf8')), {
-      idempotencyKey: run.idempotencyKey,
-      resource,
-      startedAt: run.startedAt,
-      variant: params.variant,
-    })
-
-    const result = await client.send(batch)
+    const result = await sendReport(client, run, params)
     done += 1
     if (result.ok && result.ack?.deduplicated) {
       summary.alreadyPresent += 1
@@ -227,18 +260,30 @@ export const importCommand: CommandModule = {
           },
         ) => {
           context.noticeKeysWithoutEffect()
-          const files = listXmlFiles(directory).map(readHistoricalFile)
-          if (files.length === 0) {
-            process.stderr.write(`flakemetry: no .xml reports under ${directory}\n`)
+          const refuse = (reason: string): void => {
+            process.stderr.write(`flakemetry: ${reason}\n`)
             process.exitCode = 1
-            return
           }
 
-          const manifest: ImportManifest = options.manifest
-            ? (JSON.parse(readFileSync(options.manifest, 'utf8')) as ImportManifest)
-            : {}
+          let paths: string[]
+          try {
+            paths = listXmlFiles(directory)
+          } catch (error) {
+            return refuse(`could not read ${directory}: ${reasonOf(error)}`)
+          }
+          if (paths.length === 0) return refuse(`no .xml reports under ${directory}`)
+
+          let manifest: ImportManifest = {}
+          try {
+            if (options.manifest) manifest = readManifest(options.manifest)
+          } catch (error) {
+            return refuse(`could not read the manifest ${options.manifest}: ${reasonOf(error)}`)
+          }
+
+          const { files, skipped } = readHistoricalFiles(paths)
           const variant = options.variant ?? context.env.FLAKEMETRY_VARIANT
-          const plan = planHistoricalImport(files, manifest, options.branch ?? 'main', variant)
+          const planned = planHistoricalImport(files, manifest, options.branch ?? 'main', variant)
+          const plan = { runs: planned.runs, skipped: [...skipped, ...planned.skipped] }
 
           for (const skip of plan.skipped) {
             process.stderr.write(`flakemetry: skipped ${skip.path} — ${skip.reason}\n`)

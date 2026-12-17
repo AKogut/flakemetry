@@ -35,15 +35,30 @@ phpunit --log-junit junit.xml && npx @flakemetry/cli junit junit.xml
 
 ## How cases are mapped
 
-Each `<testcase>` becomes a test execution:
+Each `<testcase>` becomes a test execution, at any depth of nested `<testsuite>` elements:
 
-- **suite** comes from `classname`.
+- **suite** comes from `classname`. A case without one takes the name of its `<testsuite>`, and
+  inside nested suites the names from the outermost in: `Cart > When empty`.
 - **file path** comes from the `file` attribute, or is derived from a dotted `classname`
   when `file` is absent.
 - **status** is `fail` for `<failure>` or `<error>`, `skip` for `<skipped>`, otherwise
   `pass`.
 - **duration** is `time` (seconds) converted to milliseconds.
 - **error** carries the failure message, type, and text as the stack.
+- **start of the run** is the first `timestamp` that can be read.
+
+An empty or unreadable field does not stop the upload:
+
+| In the report | Stored as |
+| --- | --- |
+| an empty `name` | `(no title)` |
+| an empty `classname` with no `file`, as pytest writes for a file it could not import | the name of the `<testsuite>` |
+| no `file`, no `classname` and no suite name | the file path `unknown` |
+| an empty failure `message` | the first line of the failure's text, or `test failed` |
+| a `time` that is missing, negative, not a number or over 24 days | 0 ms |
+| no `timestamp` that can be read | the time of the upload |
+
+Named, decimal and hexadecimal character references are decoded, so `it&#39;s` is stored as `it's`.
 
 ### Retries
 
@@ -116,6 +131,11 @@ curl -X POST "$FLAKEMETRY_ENDPOINT/v1/ingest/junit" \
 The `idempotencyKey` makes the upload safe to retry: replaying the same report under the same
 key is deduplicated rather than counted twice. A different report under a repeated key is stored
 as its own run. See the [API reference](/reference/api) for the full request schema.
+
+The report is checked before the answer, so `202` means it can be stored. `400` says why it cannot:
+`invalid_junit_xml`, `empty_report`, or `invalid_payload` with the fields that are wrong. A report of
+more than 5,000 executions is stored in parts of one CI run, as `flakemetry junit` sends it. The runs
+list shows each part as a row of its own, as it does for shards.
 
 ::: tip Python? Prefer the native plugin
 `pytest-flakemetry` records more than the JUnit round-trip can carry: parameter values travel as

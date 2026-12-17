@@ -86,6 +86,10 @@ const endpointSection = (endpoint: RestEndpoint): string => {
     '',
     `**Returns:** ${endpoint.response}`,
     '',
+    ...Object.entries(endpoint.errors ?? {}).flatMap(([status, reason]) => [
+      `**\`${status}\`:** ${reason}`,
+      '',
+    ]),
   ]
   if (endpoint.request) {
     const alsoAccepts = endpoint.request.alsoAccepts ?? []

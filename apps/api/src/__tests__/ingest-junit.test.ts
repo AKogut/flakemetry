@@ -1,3 +1,4 @@
+import { ingestRunBatchSchema } from '@flakemetry/contracts'
 import { createPrismaClient, generateToken, hashToken } from '@flakemetry/db'
 import type { FastifyInstance } from 'fastify'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
@@ -126,6 +127,88 @@ describe.skipIf(!hasDb)('POST /v1/ingest/junit', () => {
 
     const malformed = await post(raw, body({ xml: 'not xml at all' }))
     expect(malformed.statusCode).toBe(400)
+  })
+
+  it('takes a report with empty fields, and queues what the worker can store', async () => {
+    const { raw, projectId } = await seedToken()
+    const before = Date.now()
+    const response = await post(
+      raw,
+      body({
+        xml: `<testsuites><testsuite name="pytest" timestamp="yesterday"><testsuite name="inner">
+          <testcase classname="" name="tests.test_a"><error message=""/></testcase>
+          <testcase classname="a" name=""><failure message=""/></testcase>
+        </testsuite></testsuite></testsuites>`,
+      }),
+    )
+
+    expect(response.statusCode).toBe(202)
+    expect(response.json()).toMatchObject({ acceptedExecutions: 2 })
+    const job = await prisma.ingestionJob.findFirstOrThrow({ where: { projectId } })
+    const batch = ingestRunBatchSchema.parse(job.payload)
+    expect(batch.executions.map(({ title, error }) => [title, error?.message])).toEqual([
+      ['tests.test_a', 'test errored'],
+      ['(no title)', 'test failed'],
+    ])
+    expect(batch.run.startedAt.getTime()).toBeGreaterThanOrEqual(before)
+  })
+
+  it('stores a report over the limit of one batch in parts of one CI run', async () => {
+    const { raw, projectId } = await seedToken()
+    const tests = Array.from({ length: 5400 }, (_, i) => `<testcase classname="a" name="t${i}"/>`)
+    const xml = `<testsuite name="s">${tests.join('')}</testsuite>`
+
+    const first = await post(raw, body({ xml }))
+    const replayed = await post(raw, body({ xml }))
+
+    expect(first.statusCode).toBe(202)
+    expect(first.json()).toMatchObject({ acceptedExecutions: 5400, deduplicated: false })
+    expect(replayed.json()).toEqual({ ...first.json(), deduplicated: true })
+    const jobs = await prisma.ingestionJob.findMany({
+      where: { projectId },
+      orderBy: { idempotencyKey: 'asc' },
+    })
+    expect(jobs.map((job) => job.idempotencyKey)).toEqual([
+      'junit-run-0001-part1',
+      'junit-run-0001-part2',
+    ])
+    expect(first.json()).toMatchObject({ receiptId: jobs[0]?.id })
+    const batches = jobs.map((job) => ingestRunBatchSchema.parse(job.payload))
+    expect(batches.map((batch) => batch.executions.length)).toEqual([5000, 400])
+    expect(batches.map((batch) => batch.resource.ciRunId)).toEqual([
+      'junit-run-0001',
+      'junit-run-0001',
+    ])
+  })
+
+  it('answers 400 with the reason for what cannot be stored, and queues nothing', async () => {
+    const { raw, projectId } = await seedToken()
+    const attempts = '<flakyFailure message="no"/>'.repeat(5001)
+
+    const longKey = await post(raw, body({ idempotencyKey: 'k'.repeat(129) }))
+    const oneTest = await post(
+      raw,
+      body({
+        xml: `<testsuite name="s"><testcase classname="a" name="t">${attempts}</testcase></testsuite>`,
+      }),
+    )
+
+    expect(longKey.statusCode).toBe(400)
+    expect(longKey.json()).toMatchObject({
+      error: 'invalid_payload',
+      issues: [{ path: 'idempotencyKey' }],
+    })
+    expect(oneTest.statusCode).toBe(400)
+    expect(oneTest.json()).toEqual({
+      error: 'invalid_payload',
+      issues: [
+        {
+          path: 'executions',
+          message: 'one test has more than 5000 attempts, which is the most that can be stored',
+        },
+      ],
+    })
+    expect(await prisma.ingestionJob.count({ where: { projectId } })).toBe(0)
   })
 
   it('rejects a payload without run context and an unauthenticated caller', async () => {
