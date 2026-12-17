@@ -71,6 +71,7 @@ export const mergeTestIdentity = async (formData: FormData): Promise<void> => {
       actorId: user.id,
       action: 'identity.merged',
       target: testId,
+      ...(outcome.droppedDecision ? { details: { dropped: outcome.droppedDecision } } : {}),
     })
   }
 

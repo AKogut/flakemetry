@@ -252,6 +252,36 @@ describe.skipIf(!hasDb)('the daily history of a pruned test', { timeout: 30_000 
     }
   })
 
+  it('gives the rows back when a version that forgot the inner merge made both', async () => {
+    const [a, b, c] = [await createTest('a'), await createTest('b'), await createTest('c')]
+    for (const day of [0, 1, 2]) {
+      await ingest(at(day, 8), { a: RETRIED, b: PASS, c: PASS })
+    }
+    await prune(at(1))
+    const before = [await rowsOf(a), await rowsOf(b), await rowsOf(c)]
+
+    await merge(b, a)
+    await merge(c, b)
+    await prisma.testExecution.updateMany({
+      where: { mergedFromIdentityId: a },
+      data: { mergedFromIdentityId: b },
+    })
+    await prisma.$executeRaw`
+      UPDATE identity_merge
+      SET undo_record = undo_record - 'marksOfNestedMergesKept' - 'quarantine' - 'pluginSignals',
+          created_at = ${at(5)}::timestamp(3) + (created_at - now()::timestamp(3))
+    `
+    await undo(c)
+    await ingest(at(6, 8), { a: PASS })
+    await undo(b)
+
+    expect([await rowsOf(a), await rowsOf(b), await rowsOf(c)]).toEqual([
+      { ...before[0], [keyOf(6)]: expect.objectContaining({ total: 1, passed: 1 }) },
+      before[1],
+      before[2],
+    ])
+  })
+
   it('rebuilds a day from its executions only while they are all there', async () => {
     const target = await createTest('target')
     const source = await createTest('source')
@@ -576,6 +606,24 @@ describe.skipIf(!hasDb)('the daily history of a pruned test', { timeout: 30_000 
       const restoredB = await undo(a)
 
       expect([await rowsOf(a), await rowsOf(restoredB), await rowsOf(restoredC)]).toEqual(before)
+    })
+
+    it.each(seeds(12))('undoing nested merges gives back the same rows, seed %i', async (seed) => {
+      const random = randomFrom(seed)
+      const [a, b, c] = [await createTest('a'), await createTest('b'), await createTest('c')]
+      for (let run = 0; run < 12; run += 1) {
+        await ingest(at(random.upTo(4), random.upTo(22)), randomRun(random, ['a', 'b', 'c']))
+      }
+      const before = [await rowsOf(a), await rowsOf(b), await rowsOf(c)]
+
+      await prune(at(0, random.next() * 48))
+      await merge(b, a)
+      await prune(at(1, random.next() * 48))
+      await merge(c, b)
+      await prune(at(2, random.next() * 72))
+      expect([await undo(c), await undo(b)]).toEqual([b, a])
+
+      expect([await rowsOf(a), await rowsOf(b), await rowsOf(c)]).toEqual(before)
     })
 
     it.each(seeds(24))('no operation changes the sums of a day, seed %i', async (seed) => {
