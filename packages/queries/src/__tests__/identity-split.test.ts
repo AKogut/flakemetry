@@ -1,6 +1,7 @@
 import { createPrismaClient } from '@flakemetry/db'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 
+import { rollupDailyStats } from '../daily-stats'
 import { findMergeCandidates, mergeIdentities, splitIdentity, unmergeIdentity } from '../identity'
 
 const hasDb = Boolean(process.env.DATABASE_URL)
@@ -84,6 +85,9 @@ const seed = async () => {
       startedAt: AFTER,
     },
   })
+  for (const day of [BEFORE, AFTER]) {
+    await rollupDailyStats(prisma, tenant, day, [identity.id])
+  }
 
   return { orgId: org.id, projectId: project.id, identityId: identity.id }
 }

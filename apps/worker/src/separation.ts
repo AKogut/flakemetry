@@ -9,8 +9,9 @@ import {
   normalizeFilePath,
 } from '@flakemetry/core'
 import { Prisma } from '@flakemetry/db'
+import { COUNTED_COLUMNS, type ExecutionDay, readExecutionDays } from '@flakemetry/queries'
 
-import type { RollupContext, RollupDays } from './rollups'
+import type { RollupContext } from './rollups'
 
 type Transaction = Prisma.TransactionClient
 
@@ -198,7 +199,7 @@ const createSeparatedIdentities = async (
 const moveHistory = async (
   tx: Transaction,
   separations: readonly Separation[],
-): Promise<RollupDays> => {
+): Promise<ExecutionDay[]> => {
   const rows = JSON.stringify(
     separations.map(({ source, alias, targetId }) => ({
       source: source.id,
@@ -215,24 +216,16 @@ const moveHistory = async (
       ORDER BY e.started_at DESC LIMIT 1
     )
   `
-  const moved = await tx.$queryRaw<{ source: string; target: string; day: Date }[]>`
-    WITH moved AS (
+  return readExecutionDays(
+    tx,
+    Prisma.sql`
       UPDATE test_execution AS e SET test_identity_id = s.target, matched_alias = ''
       FROM jsonb_to_recordset(${rows}::jsonb) AS s(source uuid, alias text, target uuid)
       WHERE e.test_identity_id = s.source AND e.matched_alias = s.alias
-      RETURNING s.source, s.target, e.started_at
-    )
-    SELECT DISTINCT source::text AS source, target::text AS target,
-           date_trunc('day', started_at) AS day
-    FROM moved
-  `
-  const days: RollupDays = new Map()
-  for (const { source, target, day } of moved) {
-    const identityIds = days.get(day.getTime()) ?? new Set<string>()
-    identityIds.add(source).add(target)
-    days.set(day.getTime(), identityIds)
-  }
-  return days
+      RETURNING s.source AS test_identity_id, s.target::text AS portion,
+                s.alias AS matched_alias, ${COUNTED_COLUMNS}
+    `,
+  )
 }
 
 const groupBySource = (separations: readonly Separation[]): Map<string, Separation[]> => {
@@ -301,10 +294,10 @@ const applySeparations = async (
   tx: Transaction,
   tenant: RollupContext,
   separations: readonly Separation[],
-): Promise<{ created: Separation[]; rollupDays: RollupDays }> => {
+): Promise<{ created: Separation[]; movedDays: ExecutionDay[] }> => {
   const createdIds = await createSeparatedIdentities(tx, tenant.projectId, separations)
   const created = separations.filter(({ targetId }) => createdIds.has(targetId))
-  const rollupDays = await moveHistory(tx, separations)
+  const movedDays = await moveHistory(tx, separations)
   await releaseAliases(tx, separations)
   await refreshLastSeen(tx, [
     ...new Set(separations.flatMap(({ source, targetId }) => [source.id, targetId])),
@@ -316,7 +309,7 @@ const applySeparations = async (
     },
   })
   await recordSplits(tx, tenant, created)
-  return { created, rollupDays }
+  return { created, movedDays }
 }
 
 const afterSeparation = (
@@ -352,7 +345,7 @@ export interface SameCodeEvidence {
   seenIdentityIds: Set<string>
   separated: { testIdentityId: string; fingerprint: string }[]
   rescoredIdentityIds: string[]
-  rollupDays: RollupDays
+  movedDays: ExecutionDay[]
 }
 
 export const separateSameNameTests = async (
@@ -381,10 +374,10 @@ export const separateSameNameTests = async (
     [...findMoveCandidates(candidates, existing), ...moved].map(({ id }) => id),
   )
   const separations = planSeparations(moved, stitches, fingerprints, sightings)
-  const { created, rollupDays } =
+  const { created, movedDays } =
     separations.length > 0
       ? await applySeparations(tx, tenant, separations)
-      : { created: [], rollupDays: new Map() }
+      : { created: [], movedDays: [] }
 
   return {
     existing: afterSeparation(existing, separations),
@@ -397,6 +390,6 @@ export const separateSameNameTests = async (
       fingerprint: alias,
     })),
     rescoredIdentityIds: separations.flatMap(({ source, targetId }) => [source.id, targetId]),
-    rollupDays,
+    movedDays,
   }
 }

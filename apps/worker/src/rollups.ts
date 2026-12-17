@@ -5,7 +5,12 @@ import {
   type PrismaClient,
   type TestStatus,
 } from '@flakemetry/db'
-import { HOOK_TITLE } from '@flakemetry/queries'
+import {
+  hasTimedExecution,
+  HOOK_TITLE,
+  RETRIED_AFTER_FAILURE,
+  rollupDailyStats,
+} from '@flakemetry/queries'
 
 export interface RollupContext {
   orgId: string
@@ -90,24 +95,6 @@ interface RerunRow {
   duration: bigint | null
 }
 
-interface FirstAttemptRow {
-  key: string
-  runs: bigint
-  failed_runs: bigint
-}
-
-const IS_RETRY_AFTER_FAILURE = Prisma.sql`
-  e.attempt > 1 AND e.status <> 'skip' AND (
-    e.status = 'flaky' OR EXISTS (
-      SELECT 1 FROM test_execution earlier
-      WHERE earlier.run_id = e.run_id
-        AND earlier.test_identity_id = e.test_identity_id
-        AND earlier.attempt < e.attempt
-        AND earlier.status = 'fail'
-    )
-  )
-`
-
 const bucketsFrom = (rows: readonly StatusRow[]): Map<string, Bucket> => {
   const byKey = new Map<string, Bucket>()
   for (const row of rows) {
@@ -120,126 +107,6 @@ const bucketsFrom = (rows: readonly StatusRow[]): Map<string, Bucket> => {
 
 const rerunsFrom = (rows: readonly RerunRow[]): Map<string, { count: number; ms: number }> =>
   new Map(rows.map((row) => [row.key, { count: Number(row.count), ms: Number(row.duration ?? 0) }]))
-
-const timedRuns = (day: Date, end: Date): Prisma.Sql => Prisma.sql`
-  SELECT scoped.run_id
-  FROM scoped
-  WHERE EXISTS (
-    SELECT 1
-    FROM test_execution timed_execution
-    WHERE timed_execution.run_id = scoped.run_id
-      AND timed_execution.started_at >= ${day} AND timed_execution.started_at < ${end}
-      AND timed_execution.status <> 'skip' AND timed_execution.duration_ms > 0
-  )
-`
-
-const rollupIdentities = async (
-  prisma: Prisma.TransactionClient,
-  ctx: RollupContext,
-  day: Date,
-  testIdentityIds: readonly string[],
-): Promise<void> => {
-  const end = new Date(day.getTime() + DAY_MS)
-  const ids = [...testIdentityIds]
-  const identityStatuses = await prisma.$queryRaw<StatusRow[]>`
-    WITH scoped AS (
-      SELECT DISTINCT run_id
-      FROM test_execution
-      WHERE project_id = ${ctx.projectId}::uuid
-        AND started_at >= ${day} AND started_at < ${end}
-        AND test_identity_id = ANY(${ids}::uuid[])
-    ),
-    timed AS (${timedRuns(day, end)})
-    SELECT e.test_identity_id::text AS key, e.status::text AS status, count(*) AS count,
-           count(*) FILTER (WHERE e.status <> 'skip' AND timed.run_id IS NOT NULL) AS samples,
-           sum(e.duration_ms) FILTER (WHERE e.status <> 'skip' AND timed.run_id IS NOT NULL) AS duration
-    FROM test_execution e
-    LEFT JOIN timed ON timed.run_id = e.run_id
-    WHERE e.project_id = ${ctx.projectId}::uuid
-      AND e.started_at >= ${day} AND e.started_at < ${end}
-      AND e.test_identity_id = ANY(${ids}::uuid[])
-    GROUP BY 1, 2
-  `
-  const identityReruns = await prisma.$queryRaw<RerunRow[]>`
-    SELECT e.test_identity_id::text AS key, count(*) AS count, sum(e.duration_ms) AS duration
-    FROM test_execution e
-    WHERE e.project_id = ${ctx.projectId}::uuid
-      AND e.started_at >= ${day} AND e.started_at < ${end}
-      AND ${IS_RETRY_AFTER_FAILURE}
-      AND e.test_identity_id = ANY(${ids}::uuid[])
-    GROUP BY 1
-  `
-  const identityFirstAttempts = await prisma.$queryRaw<FirstAttemptRow[]>`
-    SELECT test_identity_id::text AS key,
-           count(DISTINCT run_id) FILTER (WHERE status <> 'skip') AS runs,
-           count(DISTINCT run_id) FILTER (WHERE status IN ('fail', 'flaky')) AS failed_runs
-    FROM test_execution
-    WHERE project_id = ${ctx.projectId}::uuid
-      AND started_at >= ${day} AND started_at < ${end}
-      AND attempt = 1
-      AND test_identity_id = ANY(${ids}::uuid[])
-    GROUP BY 1
-  `
-
-  const identityBuckets = bucketsFrom(identityStatuses)
-  const identityRerun = rerunsFrom(identityReruns)
-  const identityFirstAttempt = new Map(identityFirstAttempts.map((row) => [row.key, row]))
-
-  const identityRows = ids
-    .filter((id) => (identityBuckets.get(id)?.total ?? 0) > 0)
-    .map((id) => {
-      const bucket = identityBuckets.get(id) as Bucket
-      const firstAttempt = identityFirstAttempt.get(id)
-      return {
-        testIdentityId: id,
-        orgId: ctx.orgId,
-        projectId: ctx.projectId,
-        total: bucket.total,
-        passed: bucket.passed,
-        failed: bucket.failed,
-        flaky: bucket.flaky,
-        skipped: bucket.skipped,
-        avgDurationMs: avg(bucket.sumDuration, bucket.durationSamples),
-        durationSamples: bucket.durationSamples,
-        firstAttemptRuns: Number(firstAttempt?.runs ?? 0),
-        firstAttemptFailedRuns: Number(firstAttempt?.failed_runs ?? 0),
-        rerunCount: identityRerun.get(id)?.count ?? 0,
-        rerunMs: identityRerun.get(id)?.ms ?? 0,
-      }
-    })
-  const identityEmpties = ids.filter((id) => (identityBuckets.get(id)?.total ?? 0) === 0)
-
-  if (identityEmpties.length > 0) {
-    await prisma.dailyTestStats.deleteMany({
-      where: { testIdentityId: { in: identityEmpties }, day },
-    })
-  }
-  if (identityRows.length > 0) {
-    await prisma.$executeRaw`
-      INSERT INTO daily_test_stats (
-        test_identity_id, org_id, project_id, day, total, passed, failed, flaky, skipped,
-        avg_duration_ms, duration_samples, first_attempt_runs, first_attempt_failed_runs,
-        rerun_count, rerun_ms, updated_at
-      )
-      SELECT (row->>'testIdentityId')::uuid, (row->>'orgId')::uuid, (row->>'projectId')::uuid,
-             ${day}::date, (row->>'total')::int, (row->>'passed')::int, (row->>'failed')::int,
-             (row->>'flaky')::int, (row->>'skipped')::int, (row->>'avgDurationMs')::int,
-             (row->>'durationSamples')::int, (row->>'firstAttemptRuns')::int,
-             (row->>'firstAttemptFailedRuns')::int,
-             (row->>'rerunCount')::int, (row->>'rerunMs')::int, now()
-      FROM jsonb_array_elements(${JSON.stringify(identityRows)}::jsonb) AS row
-      ON CONFLICT (test_identity_id, day) DO UPDATE SET
-        total = EXCLUDED.total, passed = EXCLUDED.passed, failed = EXCLUDED.failed,
-        flaky = EXCLUDED.flaky, skipped = EXCLUDED.skipped,
-        avg_duration_ms = EXCLUDED.avg_duration_ms,
-        duration_samples = EXCLUDED.duration_samples,
-        first_attempt_runs = EXCLUDED.first_attempt_runs,
-        first_attempt_failed_runs = EXCLUDED.first_attempt_failed_runs,
-        rerun_count = EXCLUDED.rerun_count,
-        rerun_ms = EXCLUDED.rerun_ms, updated_at = now()
-    `
-  }
-}
 
 const rollupSuites = async (
   prisma: PrismaClient,
@@ -258,7 +125,10 @@ const rollupSuites = async (
         AND e.started_at >= ${day} AND e.started_at < ${end}
         AND i.suite = ANY(${suiteNames}::text[])
     ),
-    timed AS (${timedRuns(day, end)})
+    timed AS (
+      SELECT scoped.run_id FROM scoped
+      WHERE ${hasTimedExecution(Prisma.sql`scoped.run_id`, Prisma.sql`${day}::date`)}
+    )
     SELECT i.suite AS key, e.status::text AS status, count(*) AS count,
            count(*) FILTER (WHERE e.status <> 'skip' AND timed.run_id IS NOT NULL) AS samples,
            sum(e.duration_ms) FILTER (WHERE e.status <> 'skip' AND timed.run_id IS NOT NULL) AS duration
@@ -277,7 +147,7 @@ const rollupSuites = async (
     JOIN test_identity i ON i.id = e.test_identity_id
     WHERE e.project_id = ${ctx.projectId}::uuid
       AND e.started_at >= ${day} AND e.started_at < ${end}
-      AND ${IS_RETRY_AFTER_FAILURE}
+      AND ${RETRIED_AFTER_FAILURE}
       AND i.suite = ANY(${suiteNames}::text[])
       AND i.title !~ ${HOOK_TITLE}
     GROUP BY 1
@@ -348,21 +218,9 @@ const rollupDay = async (
   testIdentityIds: readonly string[],
 ): Promise<void> => {
   await Promise.all([
-    rollupIdentities(prisma, ctx, day, testIdentityIds),
+    rollupDailyStats(prisma, ctx, day, testIdentityIds),
     rollupSuites(prisma, ctx, day, suites),
   ])
-}
-
-export type RollupDays = Map<number, Set<string>>
-
-export const rollupIdentityDays = async (
-  prisma: Prisma.TransactionClient,
-  ctx: RollupContext,
-  days: RollupDays,
-): Promise<void> => {
-  for (const [day, testIdentityIds] of days) {
-    await rollupIdentities(prisma, ctx, new Date(day), [...testIdentityIds])
-  }
 }
 
 const writeFlakyTrend = async (

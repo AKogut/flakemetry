@@ -753,6 +753,7 @@ model IdentityMerge {
   sourceAliases     String[]  @map("source_aliases")
   sourceFirstSeenAt DateTime  @map("source_first_seen_at")
   sourceLastSeenAt  DateTime  @map("source_last_seen_at")
+  undoRecord        Json?     @map("undo_record")
   undoneAt          DateTime? @map("undone_at")
   createdAt         DateTime  @default(now()) @map("created_at")
 
@@ -807,7 +808,8 @@ model TrackerIssue {
   id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   orgId           String    @map("org_id") @db.Uuid
   projectId       String    @map("project_id") @db.Uuid
-  testIdentityId  String    @unique @map("test_identity_id") @db.Uuid
+  testIdentityId  String?   @unique @map("test_identity_id") @db.Uuid
+  supersededById  String?   @map("superseded_by_id") @db.Uuid
   provider        String    @default("github")
   externalId      String    @map("external_id")
   url             String
@@ -818,8 +820,8 @@ model TrackerIssue {
   closedAt        DateTime? @map("closed_at")
   lastSyncedAt    DateTime  @default(now()) @map("last_synced_at")
 
-  project  Project      @relation(fields: [projectId], references: [id], onDelete: Cascade, onUpdate: NoAction)
-  identity TestIdentity @relation(fields: [testIdentityId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  project  Project       @relation(fields: [projectId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  identity TestIdentity? @relation(fields: [testIdentityId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@index([projectId, state])
   @@index([orgId])
