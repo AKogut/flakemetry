@@ -6,6 +6,9 @@ on:
       ref:
         type: string
         required: true
+      label:
+        type: string
+        required: false
   workflow_dispatch:
     inputs:
       ref:

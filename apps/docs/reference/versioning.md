@@ -134,8 +134,9 @@ The platform's images bring their own Node, so none of this applies to a self-ho
 ## Product releases
 
 A product release is dated: `v2026.12.15`, and `v2026.12.15.2` for a second one on the same day. It
-is made when at least one package is published. Its notes list the packages published that day with
-their versions, the images built from the same commit, and the changes since the release before.
+is made when a package is published, and by hand when a fix touches only the api, the worker, the
+dashboard or the base images. Its notes list the packages whose version changed since the release
+before, the images built from the same commit, and the changes in between.
 
 The date says when, not how much changed. What holds from one release to the next is what the
 sections above say about `/v1`, the conventions and the migrations.

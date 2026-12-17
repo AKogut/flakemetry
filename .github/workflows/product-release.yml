@@ -1,0 +1,131 @@
+name: product release
+
+on:
+  workflow_call:
+    inputs:
+      commit:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Full SHA of the commit on main to release, the newest one when empty
+        required: false
+
+permissions: {}
+
+jobs:
+  release:
+    name: release the commit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: product-release
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    outputs:
+      commit: ${{ steps.plan.outputs.commit }}
+      tag: ${{ steps.plan.outputs.tag }}
+      day: ${{ steps.plan.outputs.day }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Decide which release this commit gets
+        id: plan
+        env:
+          COMMIT: ${{ inputs.commit || github.sha }}
+          REQUESTED: ${{ github.event_name == 'workflow_dispatch' }}
+        run: |
+          if ! [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::a release needs the full SHA of a commit, not '$COMMIT'"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$COMMIT" origin/main; then
+            echo "::error::$COMMIT is not on main"
+            exit 1
+          fi
+          options=(--commit "$COMMIT" --notes "$RUNNER_TEMP/product-release.md")
+          if [ "$REQUESTED" = true ]; then
+            options+=(--requested)
+          fi
+          node scripts/product-release.mjs "${options[@]}" > "$RUNNER_TEMP/plan"
+          cat "$RUNNER_TEMP/plan"
+          cat "$RUNNER_TEMP/plan" >> "$GITHUB_OUTPUT"
+          echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
+
+      - name: Create the release unless it exists
+        if: steps.plan.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          COMMIT: ${{ steps.plan.outputs.commit }}
+          TAG: ${{ steps.plan.outputs.tag }}
+          PREVIOUS: ${{ steps.plan.outputs.previous }}
+        run: |
+          if gh release view "$TAG" --json tagName > /dev/null 2>&1; then
+            echo "$TAG already exists. The next jobs finish what it lacks."
+            exit 0
+          fi
+          gh release create "$TAG" \
+            --target "$COMMIT" \
+            --title "Flakemetry ${TAG#v}" \
+            --notes-file "$RUNNER_TEMP/product-release.md" \
+            --generate-notes \
+            ${PREVIOUS:+--notes-start-tag "$PREVIOUS"} \
+            --latest
+
+  image-version:
+    needs: release
+    if: needs.release.outputs.tag != ''
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/image-version.yml
+    with:
+      tag: ${{ needs.release.outputs.tag }}
+
+  action-version:
+    name: move v1
+    needs: release
+    if: needs.release.outputs.tag != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: The actions at v1 are the ones in the newest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          COMMIT: ${{ needs.release.outputs.commit }}
+        run: |
+          current=$(gh api "repos/$GH_REPO/git/matching-refs/tags/v1" \
+            --jq '.[] | select(.ref == "refs/tags/v1") | .object.sha')
+          if [ -z "$current" ]; then
+            gh api "repos/$GH_REPO/git/refs" -f ref=refs/tags/v1 -f sha="$COMMIT" --silent
+            exit 0
+          fi
+          position=$(gh api "repos/$GH_REPO/compare/$current...$COMMIT" --jq .status)
+          case "$position" in
+            ahead) gh api -X PATCH "repos/$GH_REPO/git/refs/tags/v1" -f sha="$COMMIT" -F force=true --silent ;;
+            identical | behind) echo "v1 is already at $current, which includes this release." ;;
+            *)
+              echo "::error::v1 is at $current, which is not on the way to $COMMIT"
+              exit 1
+              ;;
+          esac
+
+  docs-snapshot:
+    needs: release
+    if: needs.release.outputs.tag != ''
+    permissions:
+      contents: write
+      actions: write
+    uses: ./.github/workflows/docs-snapshot.yml
+    with:
+      ref: ${{ needs.release.outputs.commit }}
+      label: ${{ needs.release.outputs.day }}
