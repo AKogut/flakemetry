@@ -1,4 +1,3 @@
-import { spawn } from 'node:child_process'
 import { resolve } from 'node:path'
 
 import {
@@ -10,6 +9,7 @@ import {
 
 import type { CommandModule } from '../registry'
 import { createTemporaryResults, DEFAULT_RESULTS_FILE, watchResults } from '../results-files'
+import { startCommand } from '../start-command'
 import { describeUpload, runUpload, type UploadOutcome } from './upload'
 
 export interface WrappedCommand {
@@ -33,13 +33,6 @@ export const parseWrappedCommand = (argv: readonly string[]): WrappedCommand | n
 type Env = Record<string, string | undefined>
 
 export type Spawner = (command: string, args: string[], env?: Env) => Promise<number>
-
-const defaultSpawner: Spawner = (command, args, env) =>
-  new Promise((done) => {
-    const child = spawn(command, args, { stdio: 'inherit', shell: false, env })
-    child.on('error', () => done(127))
-    child.on('close', (code, signal) => done(signal ? 1 : (code ?? 1)))
-  })
 
 export interface RunResult {
   exitCode: number
@@ -118,8 +111,10 @@ const runAndUpload = async (
   file: string,
   temporaryFile: string | null,
 ): Promise<RunResult> => {
-  const spawner = params.spawner ?? defaultSpawner
   const notice = params.onNotice ?? (() => undefined)
+  const spawner: Spawner =
+    params.spawner ??
+    ((command, args, env) => startCommand(command, args, { env, onNotice: notice }))
   const exists = params.fileExists
   const written = exists ? () => (exists(file) ? [file] : []) : watchResults(file)
   const writtenTemporarily = temporaryFile ? watchResults(temporaryFile) : () => []

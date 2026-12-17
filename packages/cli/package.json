@@ -51,6 +51,7 @@
     "@flakemetry/build-config": "workspace:*",
     "@flakemetry/eslint-config": "workspace:*",
     "@flakemetry/tsconfig": "workspace:*",
+    "@types/cross-spawn": "^6.0.6",
     "@types/node": "^22.20.7",
     "@vitest/coverage-v8": "^5.1.2",
     "vitest": "^5.1.2"
@@ -60,6 +61,7 @@
     "@flakemetry/core": "workspace:*",
     "@flakemetry/sdk": "workspace:*",
     "commander": "^15.1.0",
+    "cross-spawn": "^7.1.2",
     "yaml": "^2.9.1"
   }
 }

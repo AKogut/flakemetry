@@ -38,7 +38,9 @@ run:
 
 Two guarantees, and they are the reason to use this over two separate steps:
 
-- **The wrapped command's exit code is the exit code.** A failing suite still fails the build.
+- **The wrapped command's exit code is the exit code.** A failing suite still fails the build. A
+  command that cannot be started ends with 127, or 126 when its file may not be executed, and
+  stderr says why.
 - **An upload problem never changes that.** A dead endpoint, an expired token or a network
   blip warns on stderr and leaves the build's verdict alone. Observability must not become a
   source of CI failures.
