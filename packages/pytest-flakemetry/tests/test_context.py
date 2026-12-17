@@ -72,3 +72,22 @@ def test_shards_get_distinct_keys() -> None:
     second = build_idempotency_key(context, {**GITHUB, "FLAKEMETRY_SHARD_INDEX": "2"})
 
     assert first != second
+
+
+def test_a_commit_that_is_not_a_sha_is_left_out_and_said_so(capsys) -> None:
+    context = resolve_run_context({"FLAKEMETRY_COMMIT_SHA": "v1.2.3"})
+
+    assert context.commit_sha == "0000000"
+    assert capsys.readouterr().err == (
+        'flakemetry: the commit was left out of the run ("v1.2.3" is not a commit SHA)\n'
+    )
+
+
+def test_an_explicit_key_is_brought_within_the_length_the_server_takes() -> None:
+    context = resolve_run_context({})
+
+    short = build_idempotency_key(context, {"FLAKEMETRY_IDEMPOTENCY_KEY": "run-1"})
+    long = build_idempotency_key(context, {"FLAKEMETRY_IDEMPOTENCY_KEY": "x" * 200})
+
+    assert short == "run-1-4e65d3fbe8ad"
+    assert len(long) == 128

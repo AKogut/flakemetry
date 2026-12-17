@@ -1,3 +1,4 @@
+import { MAX_VARIANT_LENGTH } from '@flakemetry/contracts'
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http'
 import { CompressionAlgorithm } from '@opentelemetry/otlp-exporter-base'
 import { resourceFromAttributes } from '@opentelemetry/resources'
@@ -38,7 +39,9 @@ export const exportRunOverOtlp = async (
     ...(context.prNumber ? { [RESOURCE_ATTR.prNumber]: context.prNumber } : {}),
     ...(context.shardIndex ? { [RESOURCE_ATTR.shardIndex]: context.shardIndex } : {}),
     ...(context.shardTotal ? { [RESOURCE_ATTR.shardTotal]: context.shardTotal } : {}),
-    ...(context.variant ? { [RESOURCE_ATTR.variant]: context.variant } : {}),
+    ...(context.variant
+      ? { [RESOURCE_ATTR.variant]: context.variant.slice(0, MAX_VARIANT_LENGTH) }
+      : {}),
   })
 
   const collector = new InMemorySpanExporter()

@@ -4,8 +4,10 @@ import type { ArtifactRef, TestStatus } from '@flakemetry/contracts'
 import {
   buildIdempotencyKey,
   deliverRun,
+  deliverSafely,
   type FlakemetryDeliveryOptions,
   type RecordedTest,
+  recordSafely,
   resolveRunContext,
   type RunContext,
   TestRunRecorder,
@@ -68,14 +70,20 @@ export default class FlakemetryReporter implements Reporter {
   }
 
   onBegin(config: FullConfig, _suite: Suite): void {
-    this.rootDir = config.rootDir
-    this.hasSeveralProjects = (config.projects ?? []).length > 1
-    this.context = resolveRunContext(this.env, config.shard)
-    this.recorder = new TestRunRecorder(this.context)
-    this.recorder.startRun(new Date())
+    recordSafely(() => {
+      this.rootDir = config.rootDir
+      this.hasSeveralProjects = (config.projects ?? []).length > 1
+      this.context = resolveRunContext(this.env, config.shard)
+      this.recorder = new TestRunRecorder(this.context)
+      this.recorder.startRun(new Date())
+    })
   }
 
   onTestEnd(test: TestCase, result: TestResult): void {
+    recordSafely(() => this.recordTest(test, result))
+  }
+
+  private recordTest(test: TestCase, result: TestResult): void {
     if (!this.recorder) return
     const index = this.recorder.recorded.length
     const attempt = result.retry + 1
@@ -117,6 +125,10 @@ export default class FlakemetryReporter implements Reporter {
   }
 
   async onEnd(result: FullResult): Promise<void> {
+    await deliverSafely(() => this.report(result))
+  }
+
+  private async report(result: FullResult): Promise<void> {
     if (!this.recorder || !this.context) return
     this.recorder.finishRun(result.status === 'passed' ? 'passed' : 'failed', new Date())
     const idempotencyKey = buildIdempotencyKey(this.context, this.env)

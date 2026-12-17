@@ -70,6 +70,27 @@ describe('runJunitUpload', () => {
     expect(body.executions[1]?.status).toBe('fail')
   })
 
+  it('uploads a report with more tests than one batch takes', async () => {
+    const tests = Array.from({ length: 5400 }, (_, i) => `<testcase name="t${i}" classname="a"/>`)
+    const fetchImpl = vi.fn(async (_url: string, init: RequestInit) => {
+      const { executions } = JSON.parse(String(init.body)) as { executions: unknown[] }
+      const ack = { receiptId: 'receipt-1', acceptedExecutions: executions.length }
+      return new Response(JSON.stringify(ack), { status: 202 })
+    }) as unknown as typeof fetch
+
+    const outcome = await runJunitUpload({
+      file: 'junit.xml',
+      endpoint: 'https://api.test',
+      token: 'fmk_x',
+      env: {},
+      fetchImpl,
+      ...withFile(`<testsuite name="s">${tests.join('')}</testsuite>`),
+    })
+
+    expect(outcome).toMatchObject({ status: 'uploaded', acceptedExecutions: 5400 })
+    expect(fetchImpl).toHaveBeenCalledTimes(2)
+  })
+
   it('uploads a rerun that passed as a flaky second attempt of a passed run', async () => {
     const fetchImpl = okFetch()
     const outcome = await runJunitUpload({

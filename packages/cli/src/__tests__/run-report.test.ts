@@ -88,6 +88,16 @@ describe('the formats it reads', () => {
   })
 })
 
+describe('a run with more executions than one batch takes', () => {
+  it('is read whole', () => {
+    const executions = Array.from({ length: 5400 }, (_, index) => execution(`t${index}`, 'pass'))
+    const report = read({ 'run.json': batch('passed', ...executions) }, 'run.json')
+
+    expect(report.suites[0]).toMatchObject({ passed: 5400, unreadableFiles: 0 })
+    expect(report.notices).toEqual([])
+  })
+})
+
 describe('the last attempt', () => {
   it('makes a test that failed and then passed flaky, and one that kept failing failed', () => {
     const content = batch(

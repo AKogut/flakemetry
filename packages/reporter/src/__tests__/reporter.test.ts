@@ -216,3 +216,43 @@ describe('FlakemetryReporter lifecycle', () => {
     expect(batch.executions[0]?.artifacts ?? []).toHaveLength(0)
   })
 })
+
+describe('events the reporter cannot read', () => {
+  it('cost a line on stderr each, and the rest of the run is still written', async () => {
+    const outputFile = join(tmpdir(), `flakemetry-reporter-${process.hrtime.bigint()}.json`)
+    const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true)
+    try {
+      const reporter = new FlakemetryReporter({ outputFile })
+      reporter.onBegin({ rootDir } as FullConfig, {} as Suite)
+      reporter.onTestEnd({} as TestCase, makeResult('passed', 0))
+      reporter.onTestEnd(makeTest('t1', 'logs in', 'auth'), makeResult('passed', 0))
+      await reporter.onEnd({ status: 'passed' } as FullResult)
+
+      expect(stderr).toHaveBeenCalledOnce()
+      expect(stderr.mock.calls[0]?.[0]).toMatch(
+        /^flakemetry: an event was not recorded \([^\n]+\)\n$/,
+      )
+      expect(JSON.parse(readFileSync(outputFile, 'utf8'))).toMatchObject({
+        executions: [{ title: 'logs in' }],
+      })
+    } finally {
+      stderr.mockRestore()
+    }
+  })
+
+  it('do not stop the run when the first and the last of them are unreadable', async () => {
+    const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true)
+    try {
+      const broken = new FlakemetryReporter()
+      expect(() => broken.onBegin(undefined as never, {} as Suite)).not.toThrow()
+      const reporter = new FlakemetryReporter()
+      reporter.onBegin({ rootDir } as FullConfig, {} as Suite)
+
+      await expect(reporter.onEnd(undefined as never)).resolves.toBeUndefined()
+
+      expect(stderr).toHaveBeenCalledTimes(2)
+    } finally {
+      stderr.mockRestore()
+    }
+  })
+})

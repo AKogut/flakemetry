@@ -6,6 +6,8 @@ import json
 
 import pytest
 
+from pytest_flakemetry.plugin import split_batch
+
 pytest_plugins = ["pytester"]
 
 
@@ -143,3 +145,56 @@ def test_a_broken_endpoint_does_not_fail_the_run(pytester: pytest.Pytester) -> N
     # Delivery fails against a dead port, but the suite still reports success.
     result.assert_outcomes(passed=1)
     assert result.ret == 0
+
+
+def test_an_endpoint_that_is_not_a_url_does_not_fail_the_run(pytester: pytest.Pytester) -> None:
+    pytester.makepyfile(
+        test_ok="""
+        def test_ok():
+            assert True
+        """
+    )
+    result = run(
+        pytester,
+        "--flakemetry-endpoint",
+        "api.example.test",
+        "--flakemetry-token",
+        "fmk_nope",
+    )
+    result.assert_outcomes(passed=1)
+    assert result.ret == 0
+    result.stderr.fnmatch_lines(["flakemetry: the run was not delivered (unknown url type:*)"])
+
+
+def make_batch(statuses: list) -> dict:
+    return {
+        "idempotencyKey": "pytest-abc1234-1",
+        "resource": {"ciProvider": "local"},
+        "run": {"status": "failed"},
+        "executions": [
+            {"title": f"test {index}", "status": status} for index, status in enumerate(statuses)
+        ],
+    }
+
+
+def test_a_run_within_the_limit_is_sent_as_it_is() -> None:
+    batch = make_batch(["pass", "fail"])
+    assert split_batch(batch, limit=2) == [batch]
+
+
+def test_a_run_over_the_limit_is_sent_in_parts_of_one_ci_run() -> None:
+    parts = split_batch(make_batch(["pass", "pass", "fail"]), limit=2)
+
+    assert [part["idempotencyKey"] for part in parts] == [
+        "pytest-abc1234-1-part1",
+        "pytest-abc1234-1-part2",
+    ]
+    assert {part["resource"]["ciRunId"] for part in parts} == {"pytest-abc1234-1"}
+    assert [part["run"]["status"] for part in parts] == ["passed", "failed"]
+    assert [len(part["executions"]) for part in parts] == [2, 1]
+
+
+def test_the_parts_of_a_ci_run_keep_its_id() -> None:
+    batch = make_batch(["pass", "pass"])
+    batch["resource"]["ciRunId"] = "555"
+    assert {part["resource"]["ciRunId"] for part in split_batch(batch, limit=1)} == {"555"}

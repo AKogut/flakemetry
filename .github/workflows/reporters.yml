@@ -249,6 +249,10 @@ jobs:
           pnpm smoke:vitest-shards --shard=1/2 || true
           pnpm smoke:vitest-shards --shard=2/2 || true
 
+      - name: Results that cannot be delivered must not change the exit code
+        working-directory: examples/reporter-smoke
+        run: pnpm exit-codes
+
       - name: Every reporter's run must have landed
         working-directory: examples/reporter-smoke
         run: pnpm verify

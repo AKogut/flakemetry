@@ -12,12 +12,19 @@ import sys
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 import pytest
 
 from .collector import RunCollector
-from .context import CONTRACT_VERSION, build_idempotency_key, resolve_run_context
+from .context import (
+    CONTRACT_VERSION,
+    build_idempotency_key,
+    fit_idempotency_key,
+    resolve_run_context,
+)
+
+MAX_EXECUTIONS_PER_BATCH = 5000
 
 
 def pytest_addoption(parser: Any) -> None:
@@ -110,7 +117,12 @@ class FlakemetryPlugin:
     def pytest_sessionfinish(self, session: Any) -> None:  # noqa: ARG002
         if not self.collector.records:
             return
+        try:
+            self.deliver_run()
+        except Exception as error:  # noqa: BLE001
+            print(f"flakemetry: the run was not delivered ({error})", file=sys.stderr)
 
+    def deliver_run(self) -> None:
         batch = self.build_batch()
 
         output = self.config.getoption("--flakemetry-output") or os.environ.get(
@@ -128,7 +140,33 @@ class FlakemetryPlugin:
         )
         token = self.config.getoption("--flakemetry-token") or os.environ.get("FLAKEMETRY_TOKEN")
         if endpoint and token:
-            deliver(endpoint, token, batch)
+            for part in split_batch(batch):
+                deliver(endpoint, token, part)
+
+
+def split_batch(
+    batch: Dict[str, Any], limit: int = MAX_EXECUTIONS_PER_BATCH
+) -> List[Dict[str, Any]]:
+    executions = batch["executions"]
+    if len(executions) <= limit:
+        return [batch]
+
+    key = batch["idempotencyKey"]
+    resource = {"ciRunId": key, **batch["resource"]}
+    parts = []
+    for start in range(0, len(executions), limit):
+        share = executions[start : start + limit]
+        failed = any(execution["status"] == "fail" for execution in share)
+        parts.append(
+            {
+                **batch,
+                "idempotencyKey": fit_idempotency_key(key, f"-part{len(parts) + 1}"),
+                "resource": resource,
+                "run": {**batch["run"], "status": "failed" if failed else "passed"},
+                "executions": share,
+            }
+        )
+    return parts
 
 
 def deliver(endpoint: str, token: str, batch: Dict[str, object]) -> Optional[int]:

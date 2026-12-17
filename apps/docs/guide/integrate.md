@@ -127,7 +127,7 @@ No native reporter for your runner? Anything that writes **JUnit XML** works thr
 the CLI — see [Any runner via JUnit XML](/guide/junit).
 
 Delivery never fails the run. If the endpoint is unreachable the suite still reports
-its own result, and nothing is lost from your build.
+its own result, and one line on stderr says what was not sent and why.
 
 ## 6. Give it a history
 

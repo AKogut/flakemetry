@@ -1,6 +1,7 @@
 import {
   buildIdempotencyKey,
   deliverRun,
+  deliverSafely,
   type FlakemetryDeliveryOptions,
   resolveRunContext,
   type ShardInfo,
@@ -30,6 +31,13 @@ export default class FlakemetryJestReporter {
   }
 
   async onRunComplete(
+    contexts: { size?: number } | undefined,
+    results: JestAggregatedResult,
+  ): Promise<void> {
+    await deliverSafely(() => this.report(contexts, results))
+  }
+
+  private async report(
     contexts: { size?: number } | undefined,
     results: JestAggregatedResult,
   ): Promise<void> {
