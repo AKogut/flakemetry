@@ -8,7 +8,7 @@ import {
   TestRunRecorder,
 } from '@flakemetry/sdk'
 
-import { type JestAggregatedResult, mapJestResults } from './mapping'
+import { type JestAggregatedResult, jestRunFailed, mapJestResults } from './mapping'
 
 export type FlakemetryJestReporterOptions = FlakemetryDeliveryOptions
 
@@ -49,7 +49,7 @@ export default class FlakemetryJestReporter {
     const cases = mapJestResults(results, this.rootDir, startedAt, (contexts?.size ?? 0) > 1)
     for (const test of cases) recorder.record(test)
 
-    const failed = cases.some((test) => test.status === 'fail')
+    const failed = jestRunFailed(results) || cases.some((test) => test.status === 'fail')
     recorder.finishRun(failed ? 'failed' : 'passed', new Date())
 
     const idempotencyKey = buildIdempotencyKey(context, this.env)

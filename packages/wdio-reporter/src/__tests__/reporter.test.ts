@@ -100,6 +100,7 @@ interface WorkerOptions {
   env?: Record<string, string | undefined>
   options?: ConstructorParameters<typeof FlakemetryWdioReporter>[0]
   events?: Event[]
+  failures?: number
   before?: (reporter: FlakemetryWdioReporter) => void
 }
 
@@ -110,6 +111,7 @@ const runWorker = async ({
   env = {},
   options = {},
   events = mochaRun(),
+  failures = 1,
   before,
 }: WorkerOptions = {}): Promise<FlakemetryWdioReporter> => {
   const reporter = new FlakemetryWdioReporter({
@@ -129,7 +131,7 @@ const runWorker = async ({
   })
   for (const [event, payload] of events) reporter.emit(event, { cid, ...payload })
   before?.(reporter)
-  reporter.emit('runner:end', { failures: 1, cid, retries: 0 })
+  reporter.emit('runner:end', { failures, cid, retries: 0 })
   await vi.waitUntil(() => reporter.isSynchronised, { timeout: 5_000 })
   return reporter
 }
@@ -235,8 +237,56 @@ describe('a worker delivers through the events the runner sends', () => {
   })
 
   it('sends nothing for a worker whose spec ran no tests', async () => {
-    await runWorker({ events: [] })
+    await runWorker({ events: [], failures: 0 })
     expect(existsSync(join(root, 'results-0-0.json'))).toBe(false)
+  })
+})
+
+describe('the verdict WebdriverIO gives', () => {
+  const withoutTheFailedTest = (): Event[] =>
+    mochaRun().filter(([, { uid }]) => uid !== 'test-00-1')
+
+  const failuresOf = ({ executions }: IngestRunBatch) =>
+    executions
+      .filter(({ status }) => status === 'fail')
+      .map(({ filePath, title, error }) => [filePath, title, error?.message])
+
+  it('is passed when a test passed on a retry', async () => {
+    await runWorker({ events: withoutTheFailedTest(), failures: 0 })
+
+    expect(batchOf().run.status).toBe('passed')
+  })
+
+  it('is failed for a spec file that did not load, and the run says where to look', async () => {
+    await runWorker({ events: [], failures: 1 })
+
+    expect(batchOf().run.status).toBe('failed')
+    expect(failuresOf(batchOf())).toEqual([
+      [
+        'test/specs/checkout.e2e.ts',
+        '(error outside the tests)',
+        expect.stringContaining('The output of the worker says why'),
+      ],
+    ])
+  })
+
+  it('is failed for a failure no test explains, next to the tests that passed', async () => {
+    await runWorker({ events: withoutTheFailedTest(), failures: 1 })
+
+    const batch = batchOf()
+    expect(batch.run.status).toBe('failed')
+    expect(batch.executions.at(-1)).toMatchObject({
+      title: '(error outside the tests)',
+      status: 'fail',
+    })
+  })
+
+  it('adds no failure when a test already explains it', async () => {
+    await runWorker()
+
+    expect(batchOf().executions.map(({ title }) => title)).not.toContain(
+      '(error outside the tests)',
+    )
   })
 })
 

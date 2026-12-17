@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { stripVTControlCharacters } from 'node:util'
 
 import type { SpanStatus } from '@flakemetry/contracts'
-import type { RecordedTest, ShardInfo } from '@flakemetry/sdk'
+import { lastingFailures, type RecordedTest, type ShardInfo } from '@flakemetry/sdk'
 
 export interface WdioError {
   name?: string
@@ -187,5 +187,16 @@ export const workerIdempotencyKey = (key: string, cid: string): string => {
   return `${key.slice(0, MAX_IDEMPOTENCY_KEY_LENGTH - suffix.length)}${suffix}`
 }
 
-export const runFailed = (tests: readonly RecordedTest[]): boolean =>
-  tests.some((test) => test.status === 'fail')
+export interface Verdict {
+  failed: boolean
+  unexplained: boolean
+}
+
+export const verdictOf = (
+  tests: readonly RecordedTest[],
+  failures: number | undefined,
+): Verdict => {
+  const explained = lastingFailures(tests).length > 0
+  const failed = failures == null ? explained : failures > 0
+  return { failed, unexplained: failed && !explained }
+}

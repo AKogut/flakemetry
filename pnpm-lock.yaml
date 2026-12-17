@@ -355,6 +355,9 @@ importers:
 
   examples/reporter-smoke:
     devDependencies:
+      '@flakemetry/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
       '@flakemetry/db':
         specifier: workspace:*
         version: link:../../packages/db

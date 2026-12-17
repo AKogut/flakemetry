@@ -72,6 +72,8 @@ Required: `test.identity.fingerprint`, `test.title`, `test.file_path` and `test.
 | `fail` | `ERROR` (+ exception event carrying type / message / stack) |
 | `skip` | `UNSET` |
 
+The `test.run` span carries the verdict of the runner: `OK` when it passed and `ERROR` when it failed. A failure outside any test, such as a file that did not load or a hook that threw, is a `test.case` span with the status `fail`, its error and the title `(failed to load)` or `(error outside the tests)`.
+
 ## Fingerprint (L1)
 
 `sha256(normalized_file_path + ' ' + suite + ' ' + title + ' ' + params_hash)` where the path is workspace-relative, POSIX-separated and lowercased. This is the exact-match layer (L1). The server-side identity engine stitches history on top of it: **L2** re-links a test whose file moved (same suite + title + params), and **L3** re-links a renamed test when — within the same file, suite and params bucket — a prior test's title has a token-Jaccard similarity of at least 0.5 and no other candidate comes within 0.2 of it (`RENAME_CONFIDENCE_THRESHOLD` and `RENAME_AMBIGUITY_MARGIN` in `packages/core/src/identity.ts`); anything less certain is left as a new identity rather than collapsing two tests into one. Parameterized cases stay distinct by `params_hash`.
@@ -86,7 +88,7 @@ Reporters export real OTLP spans via `@opentelemetry/exporter-trace-otlp-http` t
 | `executions[].{filePath,suite,title,status,attempt,durationMs}` | case span attributes |
 | `executions[].retryOfIndex` | `test.retry_of` when present, otherwise reconstructed from attempt ordering per fingerprint |
 | `executions[].error` | the case span `exception` event (`exception.type` / `exception.message` / `exception.stacktrace`) |
-| `run.status` | `test.run` span status (`ERROR` → `failed`), or any failing case |
+| `run.status` | `test.run` span status: `ERROR` → `failed`, `OK` → `passed`, whatever the cases say, so a run that a retry rescued stays passed. With `UNSET` or no status, `failed` when any attempt failed |
 | `idempotencyKey` | `flakemetry.idempotency_key`, else the run span trace id |
 
 ## Runs in several exports

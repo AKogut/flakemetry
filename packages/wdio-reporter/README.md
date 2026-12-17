@@ -33,6 +33,7 @@ The reporter derives commit, branch, PR number and CI run id from the environmen
 - **Every attempt.** Mocha retries, from `this.retries()` or `mochaOpts.retries`, arrive as separate attempts. A test that fails and then passes is recorded as flaky, with the pass linked to its first attempt.
 - **The whole failure.** The error message is kept up to the stack, so a failed `toHaveText` shows the text it expected and the text it received.
 - **Hooks.** A `before` or `after` hook that fails is recorded as a failed execution named after the hook. A test that never ran because of it is skipped, not failed, so its pass on the next run is not called flaky. WebdriverIO 9 sends no event for the tests a failed `before all` hook stopped, so those are missing from the run rather than skipped.
+- **The verdict.** Each worker's batch is passed or failed as WebdriverIO counted it, so a test rescued by a retry leaves it passed. When WebdriverIO counts a failure that no test or hook explains, such as a spec file that does not load, the batch holds a failed execution called `(error outside the tests)` for that spec file.
 - **Commands as spans.** Every WebdriverIO command between the start and the end of a test becomes a span with its name, timing and status, so the test has a trace in the dashboard. An `expect-webdriverio` assertion is a step, with the commands it polled under it, and a passing `beforeEach` hook is a step with its own commands. An execution keeps up to 500 spans.
 - **A variant per capability.** When the config runs more than one capability, each test gets its capability as the variant, so a test that fails only on Android reads as an Android failure. The variant is the capability's `flakemetry:variant` if it has one, otherwise its `platformName` with its `browserName` or `appium:deviceName`: `Android Pixel 8`, `iOS iPhone 15`, `chrome`. Two capabilities that read the same get their position, `chrome (2)`. A config with one capability gets no variant, so identities recorded through JUnit or Allure stay as they are. `FLAKEMETRY_VARIANT` goes in front, `nightly/Android Pixel 8`, as it does for every reporter.
 
@@ -68,6 +69,7 @@ done
 ## What it cannot see
 
 - Jasmine has no retries of its own. WebdriverIO's repeat argument, `it('...', fn, timeout, 2)`, runs the function again inside one test and tells no reporter about the failed tries, so such a test arrives as one pass. The same holds for that argument under Mocha.
+- WebdriverIO writes the error of a spec file that does not load to the output of the worker and does not give it to reporters, so the execution recorded for it says where to look and not what went wrong.
 - `specFileRetries` runs the spec file again in a new worker, and each attempt is a batch of its own.
 - A multiremote run drives every browser from one worker, so it gets no capability variant.
 - The reporter learns how many capabilities the config runs by reading the config file the runner loaded: the path given to `wdio run`, or `wdio.conf.ts` or `wdio.conf.js` in the working directory. If WebdriverIO is started some other way, give each capability a `flakemetry:variant`.

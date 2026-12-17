@@ -309,6 +309,7 @@ describe('a run over the limit of one batch', () => {
   ])('arrives complete over $transport', async ({ transport, sent }) => {
     const tests = manyTests(size)
     tests[0] = { ...tests[0]!, status: 'fail' }
+    tests[1] = { ...tests[1]!, status: 'fail' }
     tests.push(test({ title: 'test 0', status: 'flaky', attempt: 2, retryOfIndex: 0 }))
 
     await deliver(recorderOf(tests), { transport })

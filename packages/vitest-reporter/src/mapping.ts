@@ -1,10 +1,21 @@
 import type { TestStatus } from '@flakemetry/contracts'
-import type { RecordedTest } from '@flakemetry/sdk'
+import {
+  FAILED_TO_LOAD,
+  type FailureOutsideTests,
+  failuresOutsideTests,
+  OUTSIDE_THE_TESTS,
+  type RecordedError,
+  type RecordedTest,
+} from '@flakemetry/sdk'
 
 export interface VitestTaskError {
   name?: string
   message?: string
   stack?: string
+}
+
+export interface VitestUnhandledError extends VitestTaskError {
+  VITEST_TEST_PATH?: string
 }
 
 export interface VitestTaskResult {
@@ -35,6 +46,12 @@ const statusFromState = (state: string | undefined, retryCount: number): TestSta
   return 'skip'
 }
 
+const recordedError = ({ name, message, stack }: VitestTaskError): RecordedError => ({
+  type: name ?? null,
+  message: message ?? 'test failed',
+  stack: stack ?? null,
+})
+
 const relativize = (rootDir: string, filePath: string): string => {
   if (rootDir && filePath.startsWith(rootDir)) {
     return filePath.slice(rootDir.length).replace(/^[/\\]+/, '')
@@ -49,6 +66,25 @@ export const mapVitestFiles = (
   severalProjects = false,
 ): RecordedTest[] => {
   const out: RecordedTest[] = []
+  const outside: FailureOutsideTests[] = []
+
+  const noteErrorOf = (
+    { result, tasks }: VitestTask,
+    suite: string[],
+    filePath: string,
+    variant: string | undefined,
+  ): void => {
+    const [error] = result?.errors ?? []
+    if (result?.state !== 'fail' || !error) return
+    outside.push({
+      filePath,
+      suite: suite.join(' > '),
+      title: tasks?.length ? OUTSIDE_THE_TESTS : FAILED_TO_LOAD,
+      variant,
+      startedAt: result.startTime != null ? new Date(result.startTime) : fallbackStart,
+      error: recordedError(error),
+    })
+  }
 
   const walk = (
     tasks: readonly VitestTask[],
@@ -58,7 +94,9 @@ export const mapVitestFiles = (
   ): void => {
     for (const task of tasks) {
       if (task.type === 'suite') {
-        walk(task.tasks ?? [], task.name ? [...suite, task.name] : suite, filePath, variant)
+        const path = task.name ? [...suite, task.name] : suite
+        walk(task.tasks ?? [], path, filePath, variant)
+        noteErrorOf(task, path, filePath, variant)
         continue
       }
       const result = task.result ?? {}
@@ -75,21 +113,30 @@ export const mapVitestFiles = (
         retryOfIndex: null,
         startedAt: result.startTime != null ? new Date(result.startTime) : fallbackStart,
         durationMs: Math.max(0, Math.round(result.duration ?? 0)),
-        error:
-          status === 'fail' && firstError
-            ? {
-                type: firstError.name ?? null,
-                message: firstError.message ?? 'test failed',
-                stack: firstError.stack ?? null,
-              }
-            : null,
+        error: status === 'fail' && firstError ? recordedError(firstError) : null,
       })
     }
   }
 
   for (const file of files) {
     const variant = severalProjects && file.projectName ? file.projectName : undefined
-    walk(file.tasks ?? [], [], relativize(rootDir, file.filepath ?? ''), variant)
+    const filePath = relativize(rootDir, file.filepath ?? '')
+    walk(file.tasks ?? [], [], filePath, variant)
+    noteErrorOf(file, [], filePath, variant)
   }
-  return out
+  return [...out, ...failuresOutsideTests(outside)]
 }
+
+export const mapUnhandledErrors = (
+  errors: readonly VitestUnhandledError[],
+  rootDir: string,
+  startedAt: Date,
+): RecordedTest[] =>
+  failuresOutsideTests(
+    errors.map((error) => ({
+      filePath: relativize(rootDir, error.VITEST_TEST_PATH ?? '') || 'unknown',
+      title: OUTSIDE_THE_TESTS,
+      startedAt,
+      error: recordedError(error),
+    })),
+  )

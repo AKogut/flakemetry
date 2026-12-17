@@ -156,6 +156,31 @@ describe('otlpToIngestBatch', () => {
     expect(parsed.executions).toHaveLength(2)
   })
 
+  it.each([
+    ['OK', 1, 'passed'],
+    ['ERROR', 2, 'failed'],
+    ['no status', undefined, 'failed'],
+    ['UNSET', 0, 'failed'],
+  ] as const)('reads a run span with %s and a failed attempt as %s', (_name, code, status) => {
+    const payload = request()
+    const runSpan = payload.resourceSpans[0]!.scopeSpans[0]!.spans[0]! as { status?: unknown }
+    runSpan.status = code === undefined ? undefined : { code }
+
+    expect(otlpToIngestBatch(otlpTraceRequestSchema.parse(payload)).run.status).toBe(status)
+  })
+
+  it('reads an ERROR run whose cases all passed as failed', () => {
+    const payload = request()
+    const spans = payload.resourceSpans[0]!.scopeSpans[0]!.spans as {
+      name: string
+      status?: unknown
+    }[]
+    spans[0]!.status = { code: 2 }
+    payload.resourceSpans[0]!.scopeSpans[0]!.spans = [spans[0]!] as never
+
+    expect(otlpToIngestBatch(otlpTraceRequestSchema.parse(payload)).run.status).toBe('failed')
+  })
+
   it('reconstructs retry linkage from attempt ordering', () => {
     const batch = otlpToIngestBatch(otlpTraceRequestSchema.parse(request()))
     expect(batch.executions[0]?.attempt).toBe(1)

@@ -44,7 +44,8 @@ Vitest 4 dropped `onFinished` and reports through `onTestRunEnd`. The reporter i
 - **Statuses.** Vitest's `pass` is a pass, or flaky after a retry. `fail` is a failure. `skip` and `todo` are skipped, and so is a test with no result.
 - **The failure.** The first error of a failed test, with its name, message and stack.
 - **Identity.** The file path relative to Vitest's `root`, the names of the enclosing `describe` blocks as the suite, such as `checkout > totals`, and the test's name as the title.
-- **Timing.** Each test's start and duration as Vitest measured them. The run starts when Vitest starts it, and it is failed when any test failed.
+- **Timing.** Each test's start and duration as Vitest measured them. The run starts when Vitest starts it.
+- **The verdict.** The run is passed or failed as Vitest's exit code says. A test file that does not load, or holds no tests, is recorded as a failed execution called `(failed to load)`. A hook that throws, and an unhandled error unless `dangerouslyIgnoreUnhandledErrors` is set, is one called `(error outside the tests)`. A global teardown and the coverage thresholds fail after the reporter has finished, so it cannot see them.
 - **A variant per project.** When Vitest runs more than one project, each test gets its project's name as the variant, so a test that fails only in `jsdom` is not scored against its `node` runs. A config with one project gets no variant, so its identities stay as they are. `FLAKEMETRY_VARIANT` goes in front, `nightly/jsdom`, as it does for every reporter.
 - **Shards.** A run started with `--shard=2/4` records its shard, and in CI its idempotency key names it, so the shards of one CI run arrive as runs of their own and none replaces another.
 

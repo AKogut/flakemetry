@@ -9,7 +9,7 @@ export const statusFromResult = (
   retry: number,
   expectedStatus: PlaywrightStatus = 'passed',
 ): TestStatus => {
-  if (status === 'skipped') return 'skip'
+  if (status === 'skipped' || status === 'interrupted') return 'skip'
   if (status === expectedStatus) return retry > 0 ? 'flaky' : 'pass'
   return 'fail'
 }
