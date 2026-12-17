@@ -609,8 +609,10 @@ describe.skipIf(!hasDb)('tenant isolation', { timeout: 180_000 }, () => {
  * with the next feature rather than with a change to anything already covered.
  */
 const COVERAGE_EXCLUSIONS: Readonly<Record<string, string>> = {
+  alignQuarantineEvents: 'a step of a merge and its undo, which have already scoped both tests',
   applyHistoricalRestitch: 'a write over candidates that planHistoricalRestitch already scoped',
   computeIdentityScores: 'the batch behind computeIdentityScore, reached through it',
+  giveBackPluginSignals: 'a step of unmergeIdentity, which has already scoped both tests',
 }
 
 const projectScopedFunctions = (): string[] => {

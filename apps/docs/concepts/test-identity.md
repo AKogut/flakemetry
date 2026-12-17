@@ -88,6 +88,20 @@ removed every older day. Those days cannot be brought back. A merge made by such
 be undone: the days it has now stay with the remaining test, and the restored test gets what its
 stored runs show.
 
+A merge keeps what was known about the merged test:
+
+- **Quarantine.** A decision that a person made about the merged test holds for the remaining one. When
+  somebody decided about both, the decision about the remaining test stays, and the audit log names
+  the one that was dropped. When nobody decided about either and the scorer had quarantined the merged
+  test, the remaining one is quarantined until the scorer decides on the joined history.
+- **Plugin signals.** They move to the remaining test, unless the same plugin already reports the same
+  code there.
+- **Tracker issue.** See [When tests are merged](/guide/tracker#when-tests-are-merged).
+
+Undoing the merge gives each test back what it had, and the merged test returns under its old address.
+What a person decided after the merge stays with the remaining test. Merges of merged tests are undone
+one by one, the newest first.
+
 To look for missed stitches in history that is already stored, the worker has a command. It only
 prints what it would join until `--apply` is added:
 

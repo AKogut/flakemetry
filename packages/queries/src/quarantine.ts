@@ -1,4 +1,4 @@
-import type { PrismaClient } from '@flakemetry/db'
+import type { Prisma, PrismaClient } from '@flakemetry/db'
 
 import { computeIdentityScore } from './scoring'
 
@@ -112,6 +112,9 @@ const DETAIL: Record<QuarantineDecision, string> = {
   auto: 'handed back to the scorer',
 }
 
+const describeDecision = (decision: QuarantineDecision, reason: string | null): string =>
+  reason ? `${DETAIL[decision]} — ${reason}` : DETAIL[decision]
+
 export const setQuarantine = async (
   prisma: PrismaClient,
   params: SetQuarantineParams,
@@ -177,9 +180,7 @@ export const setQuarantine = async (
         action: `quarantine:${params.decision}`,
         sourceIdentityId: identity.id,
         fingerprint: identity.fingerprint,
-        detail: write.quarantineReason
-          ? `${DETAIL[params.decision]} — ${write.quarantineReason}`
-          : DETAIL[params.decision],
+        detail: describeDecision(params.decision, write.quarantineReason),
         createdAt: now,
       },
     })
@@ -191,4 +192,109 @@ export const setQuarantine = async (
     override: write.quarantineOverride,
     changed: stateChanged || identity.quarantineOverride !== write.quarantineOverride,
   }
+}
+
+export interface QuarantinesBeforeMerge {
+  source: QuarantineWrite
+  target: QuarantineWrite | null
+}
+
+export interface QuarantineMerge {
+  before: QuarantinesBeforeMerge
+  droppedDecision: string | null
+}
+
+export const planQuarantineMerge = (
+  source: QuarantineWrite,
+  target: QuarantineWrite,
+): QuarantineMerge => {
+  const isDecided = target.quarantineOverride !== null
+  const isTakenOver =
+    !isDecided &&
+    (source.quarantineOverride !== null || (source.quarantined && !target.quarantined))
+  return {
+    before: { source, target: isTakenOver ? target : null },
+    droppedDecision:
+      isDecided && source.quarantineOverride !== null
+        ? describeDecision(source.quarantineOverride, source.quarantineReason)
+        : null,
+  }
+}
+
+const readQuarantine = (
+  tx: Prisma.TransactionClient,
+  testIdentityId: string,
+): Promise<QuarantineWrite> =>
+  tx.testIdentity.findUniqueOrThrow({
+    where: { id: testIdentityId },
+    select: {
+      quarantined: true,
+      quarantineOverride: true,
+      quarantineReason: true,
+      quarantineOverrideBy: true,
+      quarantineOverrideAt: true,
+    },
+  })
+
+export const mergeQuarantine = async (
+  tx: Prisma.TransactionClient,
+  sourceIdentityId: string,
+  targetIdentityId: string,
+): Promise<QuarantineMerge> => {
+  const source = await readQuarantine(tx, sourceIdentityId)
+  const merge = planQuarantineMerge(source, await readQuarantine(tx, targetIdentityId))
+  if (merge.before.target) {
+    await tx.testIdentity.update({ where: { id: targetIdentityId }, data: source })
+  }
+  return merge
+}
+
+const isSameDecision = (left: QuarantineWrite, right: QuarantineWrite): boolean =>
+  left.quarantineOverride === right.quarantineOverride &&
+  left.quarantineOverrideBy === right.quarantineOverrideBy &&
+  left.quarantineOverrideAt?.getTime() === right.quarantineOverrideAt?.getTime()
+
+export const giveBackQuarantine = async (
+  tx: Prisma.TransactionClient,
+  { source, target }: QuarantinesBeforeMerge,
+  targetIdentityId: string,
+  restoredIdentityId: string,
+): Promise<void> => {
+  await tx.testIdentity.update({ where: { id: restoredIdentityId }, data: source })
+  if (target && isSameDecision(await readQuarantine(tx, targetIdentityId), source)) {
+    await tx.testIdentity.update({ where: { id: targetIdentityId }, data: target })
+  }
+}
+
+export const alignQuarantineEvents = async (
+  tx: Prisma.TransactionClient,
+  tenant: { orgId: string; projectId: string },
+  testIdentityIds: readonly string[],
+  now: Date = new Date(),
+): Promise<void> => {
+  const tests = await tx.testIdentity.findMany({
+    where: { id: { in: [...testIdentityIds] } },
+    select: {
+      id: true,
+      quarantined: true,
+      healthEvents: {
+        where: { kind: { in: ['quarantined', 'unquarantined'] } },
+        orderBy: { createdAt: 'desc' },
+        take: 1,
+        select: { kind: true, createdAt: true },
+      },
+    },
+  })
+  await tx.testHealthEvent.createMany({
+    data: tests.flatMap(({ id, quarantined, healthEvents: [latest] }) =>
+      quarantined === (latest?.kind === 'quarantined')
+        ? []
+        : {
+            ...tenant,
+            testIdentityId: id,
+            kind: quarantined ? 'quarantined' : 'unquarantined',
+            createdAt: new Date(Math.max(now.getTime(), (latest?.createdAt.getTime() ?? 0) + 1)),
+          },
+    ),
+  })
 }

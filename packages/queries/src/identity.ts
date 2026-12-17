@@ -10,6 +10,8 @@ import {
   readExecutionDays,
   undoMergedDailyStats,
 } from './daily-stats'
+import { giveBackPluginSignals, mergePluginSignals } from './plugins'
+import { alignQuarantineEvents, giveBackQuarantine, mergeQuarantine } from './quarantine'
 import { computeIdentityScore, type ScoringOptions } from './scoring'
 import { giveBackTrackerIssues, mergeTrackerIssues } from './tracker'
 import { parseUndoRecord, toUndoRecord } from './undo-record'
@@ -40,6 +42,26 @@ const lockTests = async (
   `
 }
 
+const findNestedMerges = async (
+  tx: Prisma.TransactionClient,
+  projectId: string,
+  testIdentityId: string,
+): Promise<string[]> => {
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    WITH RECURSIVE nested AS (
+      SELECT source_identity_id AS id FROM identity_merge
+      WHERE project_id = ${projectId}::uuid AND target_identity_id = ${testIdentityId}::uuid
+        AND undone_at IS NULL
+      UNION
+      SELECT deeper.source_identity_id FROM nested
+      JOIN identity_merge deeper ON deeper.target_identity_id = nested.id
+      WHERE deeper.project_id = ${projectId}::uuid AND deeper.undone_at IS NULL
+    )
+    SELECT id::text AS id FROM nested
+  `
+  return rows.map(({ id }) => id)
+}
+
 export const splitIdentity = async (
   prisma: PrismaClient,
   params: SplitIdentityParams,
@@ -55,6 +77,7 @@ export const splitIdentity = async (
       suite: true,
       title: true,
       paramsHash: true,
+      params: true,
       aliases: true,
       lastSeenAt: true,
     },
@@ -112,6 +135,7 @@ export const splitIdentity = async (
         suite: source.suite,
         title: stitch.toTitle,
         paramsHash: source.paramsHash,
+        params: source.params ?? Prisma.DbNull,
         firstSeenAt: boundary,
         lastSeenAt: source.lastSeenAt,
       },
@@ -193,7 +217,8 @@ export interface MergeIdentitiesParams {
 }
 
 export type MergeIdentitiesOutcome =
-  { status: 'merged'; movedExecutions: number } | { status: 'rejected'; reason: string }
+  | { status: 'merged'; movedExecutions: number; droppedDecision: string | null }
+  | { status: 'rejected'; reason: string }
 
 export interface MergeCandidate {
   id: string
@@ -259,14 +284,17 @@ export const mergeIdentities = async (
       reason: 'these are different parameterized cases; merging them would collide their histories',
     }
 
-  const movedExecutions = await prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     await lockTests(tx, [targetIdentityId, sourceIdentityId])
+    const nested = await findNestedMerges(tx, projectId, sourceIdentityId)
     const moved = await readExecutionDays(
       tx,
       Prisma.sql`
         UPDATE test_execution AS e
         SET test_identity_id = ${targetIdentityId}::uuid,
-            merged_from_identity_id = ${sourceIdentityId}::uuid,
+            merged_from_identity_id =
+              CASE WHEN e.merged_from_identity_id = ANY(${nested}::uuid[])
+              THEN e.merged_from_identity_id ELSE ${sourceIdentityId}::uuid END,
             matched_alias =
               CASE e.matched_alias WHEN '' THEN ${source.fingerprint} ELSE e.matched_alias END
         WHERE e.project_id = ${projectId}::uuid AND e.test_identity_id = ${sourceIdentityId}::uuid
@@ -277,6 +305,8 @@ export const mergeIdentities = async (
       `,
     )
     const trackerIssues = await mergeTrackerIssues(tx, sourceIdentityId, targetIdentityId)
+    const pluginSignals = await mergePluginSignals(tx, sourceIdentityId, targetIdentityId)
+    const quarantine = await mergeQuarantine(tx, sourceIdentityId, targetIdentityId)
     const history = await mergeDailyStats(
       tx,
       { orgId, projectId },
@@ -285,9 +315,18 @@ export const mergeIdentities = async (
       moved,
     )
     await tx.testHealthEvent.updateMany({
-      where: { projectId, testIdentityId: sourceIdentityId },
-      data: { testIdentityId: targetIdentityId, mergedFromIdentityId: sourceIdentityId },
+      where: {
+        projectId,
+        testIdentityId: sourceIdentityId,
+        OR: [{ mergedFromIdentityId: null }, { mergedFromIdentityId: { notIn: nested } }],
+      },
+      data: { mergedFromIdentityId: sourceIdentityId },
     })
+    await tx.testHealthEvent.updateMany({
+      where: { projectId, testIdentityId: sourceIdentityId },
+      data: { testIdentityId: targetIdentityId },
+    })
+    await alignQuarantineEvents(tx, { orgId, projectId }, [targetIdentityId])
     await tx.identityStitch.updateMany({
       where: { testIdentityId: sourceIdentityId, mergedFromIdentityId: null },
       data: { mergedFromIdentityId: sourceIdentityId },
@@ -327,7 +366,12 @@ export const mergeIdentities = async (
         sourceAliases: source.aliases,
         sourceFirstSeenAt: source.firstSeenAt,
         sourceLastSeenAt: source.lastSeenAt,
-        undoRecord: toUndoRecord({ history, trackerIssues }),
+        undoRecord: toUndoRecord({
+          history,
+          trackerIssues,
+          pluginSignals,
+          quarantine: quarantine.before,
+        }),
       },
     })
 
@@ -352,11 +396,16 @@ export const mergeIdentities = async (
         sourceIdentityId,
         targetIdentityId,
         fingerprint: source.fingerprint,
-        detail: `${source.title} → ${target.title}`,
+        detail: `${source.title} → ${target.title}${
+          quarantine.droppedDecision ? `; dropped: ${quarantine.droppedDecision}` : ''
+        }`,
       },
     })
 
-    return executionCount(moved)
+    return {
+      movedExecutions: executionCount(moved),
+      droppedDecision: quarantine.droppedDecision,
+    }
   })
 
   const scoring = params.scoring ?? { now: new Date() }
@@ -367,7 +416,7 @@ export const mergeIdentities = async (
     update: scored.data,
   })
 
-  return { status: 'merged', movedExecutions }
+  return { status: 'merged', ...result }
 }
 
 export interface IdentityChangeEntry {
@@ -446,8 +495,11 @@ export const unmergeIdentity = async (
 
   const result = await prisma.$transaction(async (tx) => {
     await lockTests(tx, [targetIdentityId])
+    const nested = await findNestedMerges(tx, projectId, merge.sourceIdentityId)
+    const contributors = [merge.sourceIdentityId, ...nested]
     const restored = await tx.testIdentity.create({
       data: {
+        id: merge.sourceIdentityId,
         orgId,
         projectId,
         fingerprint: merge.sourceFingerprint,
@@ -464,25 +516,30 @@ export const unmergeIdentity = async (
     })
 
     const undoRecord = parseUndoRecord(merge.undoRecord)
+    const isMerged = undoRecord?.marksOfNestedMergesKept
+      ? Prisma.sql`given.merged_from_identity_id = ANY(${contributors}::uuid[])`
+      : Prisma.sql`(
+          given.merged_from_identity_id IS NOT NULL
+          OR given.started_at < ${merge.createdAt}::timestamp(3)
+        )`
     const portion = undoRecord
-      ? Prisma.sql`
-          CASE WHEN given.merged_from_identity_id = ${merge.sourceIdentityId}::uuid
-          THEN ${MERGED} ELSE ${ARRIVED_AFTER_MERGE} END
-        `
+      ? Prisma.sql`CASE WHEN ${isMerged} THEN ${MERGED} ELSE ${ARRIVED_AFTER_MERGE} END`
       : Prisma.sql`${restored.id}`
     const movedBack = await readExecutionDays(
       tx,
       Prisma.sql`
         UPDATE test_execution AS e
         SET test_identity_id = ${restored.id}::uuid,
-            merged_from_identity_id = NULL,
+            merged_from_identity_id =
+              CASE WHEN given.merged_from_identity_id = ANY(${nested}::uuid[])
+              THEN given.merged_from_identity_id END,
             matched_alias =
               CASE e.matched_alias WHEN ${merge.sourceFingerprint} THEN '' ELSE e.matched_alias END
         FROM test_execution AS given
         WHERE given.id = e.id
           AND e.project_id = ${projectId}::uuid AND e.test_identity_id = ${targetIdentityId}::uuid
           AND (
-            e.merged_from_identity_id = ${merge.sourceIdentityId}::uuid
+            e.merged_from_identity_id = ANY(${contributors}::uuid[])
             OR e.matched_alias = ANY(${[merge.sourceFingerprint, ...merge.sourceAliases]}::text[])
           )
         RETURNING ${targetIdentityId}::uuid AS test_identity_id, (${portion})::text AS portion,
@@ -493,9 +550,13 @@ export const unmergeIdentity = async (
       where: {
         projectId,
         testIdentityId: targetIdentityId,
-        mergedFromIdentityId: merge.sourceIdentityId,
+        mergedFromIdentityId: { in: contributors },
       },
-      data: { testIdentityId: restored.id, mergedFromIdentityId: null },
+      data: { testIdentityId: restored.id },
+    })
+    await tx.testHealthEvent.updateMany({
+      where: { testIdentityId: restored.id, mergedFromIdentityId: merge.sourceIdentityId },
+      data: { mergedFromIdentityId: null },
     })
     // The stitch this merge wrote is the newest manual one carrying the marker,
     // because the merge created it after moving the source's own stitches across.
@@ -533,7 +594,19 @@ export const unmergeIdentity = async (
       data: { aliases: target.aliases.filter((alias) => !givenBack.has(alias)) },
     })
 
+    if (undoRecord?.quarantine) {
+      await giveBackQuarantine(tx, undoRecord.quarantine, targetIdentityId, restored.id)
+    }
+    await alignQuarantineEvents(tx, { orgId, projectId }, [targetIdentityId, restored.id])
+
     if (undoRecord) {
+      await giveBackPluginSignals(
+        tx,
+        { orgId, projectId },
+        undoRecord.pluginSignals,
+        targetIdentityId,
+        restored.id,
+      )
       await giveBackTrackerIssues(tx, undoRecord.trackerIssues, targetIdentityId, restored.id)
       await undoMergedDailyStats(
         tx,
