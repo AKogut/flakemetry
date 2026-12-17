@@ -1,56 +1,11 @@
-import { execFileSync } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
-import { cpSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
+import { rehearseMigration } from '../../test/migration'
 import { createPrismaClient, deleteExecutions, executionsWithIds } from '../index'
 
-const packageDir = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
-const migrationsDir = join(packageDir, 'prisma', 'migrations')
 const hasDb = Boolean(process.env.DATABASE_URL)
 const MIGRATION = '20261130120000_rca_report_outlives_execution'
 const SIGNATURES = 200
-
-const schema = `rca_migration_${randomUUID().slice(0, 8)}`
-const databaseUrl = (): string => {
-  const url = new URL(process.env.DATABASE_URL ?? '')
-  url.searchParams.set('schema', schema)
-  return url.toString()
-}
-
-const deploy = (config: string): void => {
-  execFileSync('pnpm', ['exec', 'prisma', 'migrate', 'deploy', '--config', config], {
-    cwd: packageDir,
-    env: { ...process.env, DATABASE_URL: databaseUrl() },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
-}
-
-const migrateToTheStateBefore = (workdir: string): void => {
-  const earlier = join(workdir, 'migrations')
-  for (const entry of readdirSync(migrationsDir)) {
-    if (entry < MIGRATION || entry === 'migration_lock.toml') {
-      cpSync(join(migrationsDir, entry), join(earlier, entry), { recursive: true })
-    }
-  }
-  const config = join(workdir, 'prisma.config.mjs')
-  writeFileSync(
-    config,
-    [
-      'export default {',
-      `  schema: ${JSON.stringify(join(packageDir, 'prisma', 'schema.prisma'))},`,
-      `  migrations: { path: ${JSON.stringify(earlier)} },`,
-      '  datasource: { url: process.env.DATABASE_URL },',
-      '}',
-      '',
-    ].join('\n'),
-  )
-  deploy(config)
-}
 
 interface ReportRow {
   id: string
@@ -65,14 +20,14 @@ interface ReportRow {
 }
 
 describe.skipIf(!hasDb)('the migration that lets a report outlive its execution', () => {
-  const workdir = hasDb ? mkdtempSync(join(tmpdir(), 'rca-migration-')) : ''
-  const prisma = createPrismaClient(hasDb ? databaseUrl() : undefined)
+  const rehearsal = hasDb ? rehearseMigration(MIGRATION, 'rca_migration') : null
+  const prisma = createPrismaClient(rehearsal?.databaseUrl)
   let before: Omit<ReportRow, 'execution_started_at' | 'started_at'>[] = []
   let first: { id: string; started_at: Date }[] = []
   let projectId = ''
 
   beforeAll(async () => {
-    migrateToTheStateBefore(workdir)
+    rehearsal!.migrateToTheStateBefore()
 
     const [tenant] = await prisma.$queryRaw<{ org_id: string; project_id: string }[]>`
       WITH org AS (
@@ -148,13 +103,13 @@ describe.skipIf(!hasDb)('the migration that lets a report outlive its execution'
       WHERE report.llm_model = 'claude-test' ORDER BY execution.id
     `
 
-    deploy(join(packageDir, 'prisma.config.ts'))
+    rehearsal!.migrateToTheLatest()
   }, 180_000)
 
   afterAll(async () => {
-    await prisma.$executeRawUnsafe(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`)
+    await prisma.$executeRawUnsafe(`DROP SCHEMA IF EXISTS "${rehearsal!.schema}" CASCADE`)
     await prisma.$disconnect()
-    rmSync(workdir, { recursive: true, force: true })
+    rehearsal!.cleanUp()
   })
 
   it('applies on top of a populated database and changes no report', async () => {

@@ -17,12 +17,34 @@ Identity is resolved in levels, from strongest to weakest signal. The first leve
 matches wins, and history is stitched onto the existing identity:
 
 - **L1 — exact.** Same file path, suite, title, and parameters. The common case.
-- **L2 — moved.** Same suite, title, and params but a different file path — the test moved.
-  Matched by content so a file move keeps its history.
+- **L2 — moved.** Same suite, title, and params but a different file path, and the known test is
+  no longer in its old file. Matched by content so a file move keeps its history.
 - **L3 — renamed.** Same file and suite but a changed title, matched by structural
   similarity so a rename does not fork the history.
 
 Anything else starts a new identity.
+
+## The same name in two files
+
+`renders` in `src/cart.test.ts` and `renders` in `src/login.test.ts` are two tests. A new path with a
+known name is a move only when the known test is gone, so Flakemetry first looks for it in the same
+code: in the run itself and in the other runs of that commit, which covers shards and re-runs. A test
+that is still there did not move, and the new path starts its own history. Runs from a laptop are
+compared only with themselves, because the commit does not say what was on disk.
+
+When more than one known test could be the one that moved, or more than one new path could be where
+it went, the file name decides. A folder that moves keeps the history of every file in it, also when
+they all have a test called `renders`. If the names do not give exactly one pair, every new path
+starts a new history.
+
+Shards arrive in any order, and a run can hold only some of the files. Then a new file can look like
+a move at first, because the old one has not been seen yet. The first run that shows both puts it
+right: the new file gets its own identity and takes the runs that came through it, and the old one
+keeps the rest. It is recorded as a split without a user. Two tests that a person merged stay merged.
+
+Earlier versions did not look for the old file and joined such tests. They are separate again from
+their next run on. Their old runs stay with one of them, because nothing recorded which file each run
+came from, and the score of that test recovers as new runs replace them.
 
 ## Parameters and variants
 
@@ -46,6 +68,11 @@ one was missed, an owner or admin of the workspace corrects it on the test's pag
 stitched history back its own identity, and **merge** joins two identities that are one test. Both
 are recorded, and a merge can be undone.
 
+Every execution keeps how it was matched to its test. A split takes the runs that came through that
+stitch, and undoing a merge gives back the runs of the merged test, also those that arrived after the
+merge. For runs stored before this was kept, a split goes by date and takes everything since the
+stitch.
+
 To look for missed stitches in history that is already stored, the worker has a command. It only
 prints what it would join until `--apply` is added:
 
@@ -66,4 +93,5 @@ Every stitch is stored with its level and its confidence, so an identity decisio
 back and undone. The resolver is pure code in
 [`packages/core/src/identity.ts`](https://github.com/AKogut/flakemetry/blob/main/packages/core/src/identity.ts),
 with property-based tests: a moved file keeps its identity, a different title at the same path
-does not, and parameter order never changes the hash.
+does not, two tests of one run never get the same identity, and parameter order never changes the
+hash.

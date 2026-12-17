@@ -182,8 +182,17 @@ export const splitIdentity = async (
       select: { id: true },
     })
 
-    const moved = await tx.testExecution.updateMany({
-      where: { projectId, testIdentityId: sourceIdentityId, startedAt: { gte: boundary } },
+    const matchedThroughAlias = await tx.testExecution.updateMany({
+      where: { projectId, testIdentityId: sourceIdentityId, matchedAlias: fingerprint },
+      data: { testIdentityId: target.id, matchedAlias: '' },
+    })
+    const unmatchedSinceStitch = await tx.testExecution.updateMany({
+      where: {
+        projectId,
+        testIdentityId: sourceIdentityId,
+        matchedAlias: null,
+        startedAt: { gte: boundary },
+      },
       data: { testIdentityId: target.id },
     })
 
@@ -219,7 +228,10 @@ export const splitIdentity = async (
       },
     })
 
-    return { targetIdentityId: target.id, movedExecutions: moved.count }
+    return {
+      targetIdentityId: target.id,
+      movedExecutions: matchedThroughAlias.count + unmatchedSinceStitch.count,
+    }
   })
 
   const scoring = params.scoring ?? { now: new Date() }
@@ -313,17 +325,24 @@ export const mergeIdentities = async (
     }
 
   const movedExecutions = await prisma.$transaction(async (tx) => {
-    const moved = await tx.testExecution.updateMany({
-      where: { projectId, testIdentityId: sourceIdentityId },
-      data: { testIdentityId: targetIdentityId, mergedFromIdentityId: sourceIdentityId },
-    })
+    const moved = await tx.$executeRaw`
+      UPDATE test_execution
+      SET test_identity_id = ${targetIdentityId}::uuid,
+          merged_from_identity_id = ${sourceIdentityId}::uuid,
+          matched_alias = CASE matched_alias WHEN '' THEN ${source.fingerprint} ELSE matched_alias END
+      WHERE project_id = ${projectId}::uuid AND test_identity_id = ${sourceIdentityId}::uuid
+    `
     await tx.testHealthEvent.updateMany({
       where: { projectId, testIdentityId: sourceIdentityId },
       data: { testIdentityId: targetIdentityId, mergedFromIdentityId: sourceIdentityId },
     })
     await tx.identityStitch.updateMany({
+      where: { testIdentityId: sourceIdentityId, mergedFromIdentityId: null },
+      data: { mergedFromIdentityId: sourceIdentityId },
+    })
+    await tx.identityStitch.updateMany({
       where: { testIdentityId: sourceIdentityId },
-      data: { testIdentityId: targetIdentityId, mergedFromIdentityId: sourceIdentityId },
+      data: { testIdentityId: targetIdentityId },
     })
 
     await tx.identityStitch.create({
@@ -386,7 +405,7 @@ export const mergeIdentities = async (
       },
     })
 
-    return moved.count
+    return moved
   })
 
   const scoring = params.scoring ?? { now: new Date() }
@@ -496,9 +515,16 @@ export const unmergeIdentity = async (
       where: {
         projectId,
         testIdentityId: targetIdentityId,
-        mergedFromIdentityId: merge.sourceIdentityId,
+        OR: [
+          { mergedFromIdentityId: merge.sourceIdentityId },
+          { matchedAlias: { in: [merge.sourceFingerprint, ...merge.sourceAliases] } },
+        ],
       },
       data: { testIdentityId: restored.id, mergedFromIdentityId: null },
+    })
+    await tx.testExecution.updateMany({
+      where: { projectId, testIdentityId: restored.id, matchedAlias: merge.sourceFingerprint },
+      data: { matchedAlias: '' },
     })
     await tx.testHealthEvent.updateMany({
       where: {
@@ -526,9 +552,16 @@ export const unmergeIdentity = async (
     await tx.identityStitch.updateMany({
       where: {
         testIdentityId: targetIdentityId,
-        mergedFromIdentityId: merge.sourceIdentityId,
+        OR: [
+          { mergedFromIdentityId: merge.sourceIdentityId },
+          { fromFingerprint: { in: merge.sourceAliases } },
+        ],
       },
-      data: { testIdentityId: restored.id, mergedFromIdentityId: null },
+      data: { testIdentityId: restored.id },
+    })
+    await tx.identityStitch.updateMany({
+      where: { testIdentityId: restored.id, mergedFromIdentityId: merge.sourceIdentityId },
+      data: { mergedFromIdentityId: null },
     })
 
     const givenBack = new Set([...merge.sourceAliases, merge.sourceFingerprint])

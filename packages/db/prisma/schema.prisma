@@ -458,6 +458,7 @@ model TestExecution {
   runId            String     @map("run_id") @db.Uuid
   testIdentityId   String     @map("test_identity_id") @db.Uuid
   mergedFromIdentityId String? @map("merged_from_identity_id") @db.Uuid
+  matchedAlias     String?    @map("matched_alias")
   ordinal          Int?
   attempt          Int        @default(1)
   retryOf          String?    @map("retry_of") @db.Uuid

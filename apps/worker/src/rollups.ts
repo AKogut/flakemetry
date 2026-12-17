@@ -121,114 +121,69 @@ const bucketsFrom = (rows: readonly StatusRow[]): Map<string, Bucket> => {
 const rerunsFrom = (rows: readonly RerunRow[]): Map<string, { count: number; ms: number }> =>
   new Map(rows.map((row) => [row.key, { count: Number(row.count), ms: Number(row.duration ?? 0) }]))
 
-/**
- * Every rollup for the day in five aggregates and two upserts, rather than two queries per
- * test and two per suite. The counts are identical — the grouping simply moved from a loop
- * in Node into the GROUP BY that was always going to do it better.
- */
-const rollupDay = async (
-  prisma: PrismaClient,
+const timedRuns = (day: Date, end: Date): Prisma.Sql => Prisma.sql`
+  SELECT scoped.run_id
+  FROM scoped
+  WHERE EXISTS (
+    SELECT 1
+    FROM test_execution timed_execution
+    WHERE timed_execution.run_id = scoped.run_id
+      AND timed_execution.started_at >= ${day} AND timed_execution.started_at < ${end}
+      AND timed_execution.status <> 'skip' AND timed_execution.duration_ms > 0
+  )
+`
+
+const rollupIdentities = async (
+  prisma: Prisma.TransactionClient,
   ctx: RollupContext,
   day: Date,
-  suites: readonly string[],
   testIdentityIds: readonly string[],
 ): Promise<void> => {
   const end = new Date(day.getTime() + DAY_MS)
   const ids = [...testIdentityIds]
-  const suiteNames = [...suites]
-  const timedRuns = Prisma.sql`
-    SELECT scoped.run_id
-    FROM scoped
-    WHERE EXISTS (
-      SELECT 1
-      FROM test_execution timed_execution
-      WHERE timed_execution.run_id = scoped.run_id
-        AND timed_execution.started_at >= ${day} AND timed_execution.started_at < ${end}
-        AND timed_execution.status <> 'skip' AND timed_execution.duration_ms > 0
-    )
-  `
-
-  const [identityStatuses, identityReruns, identityFirstAttempts, suiteStatuses, suiteReruns] =
-    await Promise.all([
-      prisma.$queryRaw<StatusRow[]>`
-      WITH scoped AS (
-        SELECT DISTINCT run_id
-        FROM test_execution
-        WHERE project_id = ${ctx.projectId}::uuid
-          AND started_at >= ${day} AND started_at < ${end}
-          AND test_identity_id = ANY(${ids}::uuid[])
-      ),
-      timed AS (${timedRuns})
-      SELECT e.test_identity_id::text AS key, e.status::text AS status, count(*) AS count,
-             count(*) FILTER (WHERE e.status <> 'skip' AND timed.run_id IS NOT NULL) AS samples,
-             sum(e.duration_ms) FILTER (WHERE e.status <> 'skip' AND timed.run_id IS NOT NULL) AS duration
-      FROM test_execution e
-      LEFT JOIN timed ON timed.run_id = e.run_id
-      WHERE e.project_id = ${ctx.projectId}::uuid
-        AND e.started_at >= ${day} AND e.started_at < ${end}
-        AND e.test_identity_id = ANY(${ids}::uuid[])
-      GROUP BY 1, 2
-    `,
-      prisma.$queryRaw<RerunRow[]>`
-      SELECT e.test_identity_id::text AS key, count(*) AS count, sum(e.duration_ms) AS duration
-      FROM test_execution e
-      WHERE e.project_id = ${ctx.projectId}::uuid
-        AND e.started_at >= ${day} AND e.started_at < ${end}
-        AND ${IS_RETRY_AFTER_FAILURE}
-        AND e.test_identity_id = ANY(${ids}::uuid[])
-      GROUP BY 1
-    `,
-      prisma.$queryRaw<FirstAttemptRow[]>`
-      SELECT test_identity_id::text AS key,
-             count(DISTINCT run_id) FILTER (WHERE status <> 'skip') AS runs,
-             count(DISTINCT run_id) FILTER (WHERE status IN ('fail', 'flaky')) AS failed_runs
+  const identityStatuses = await prisma.$queryRaw<StatusRow[]>`
+    WITH scoped AS (
+      SELECT DISTINCT run_id
       FROM test_execution
       WHERE project_id = ${ctx.projectId}::uuid
         AND started_at >= ${day} AND started_at < ${end}
-        AND attempt = 1
         AND test_identity_id = ANY(${ids}::uuid[])
-      GROUP BY 1
-    `,
-      prisma.$queryRaw<StatusRow[]>`
-      WITH scoped AS (
-        SELECT DISTINCT e.run_id
-        FROM test_execution e
-        JOIN test_identity i ON i.id = e.test_identity_id
-        WHERE e.project_id = ${ctx.projectId}::uuid
-          AND e.started_at >= ${day} AND e.started_at < ${end}
-          AND i.suite = ANY(${suiteNames}::text[])
-      ),
-      timed AS (${timedRuns})
-      SELECT i.suite AS key, e.status::text AS status, count(*) AS count,
-             count(*) FILTER (WHERE e.status <> 'skip' AND timed.run_id IS NOT NULL) AS samples,
-             sum(e.duration_ms) FILTER (WHERE e.status <> 'skip' AND timed.run_id IS NOT NULL) AS duration
-      FROM test_execution e
-      JOIN test_identity i ON i.id = e.test_identity_id
-      LEFT JOIN timed ON timed.run_id = e.run_id
-      WHERE e.project_id = ${ctx.projectId}::uuid
-        AND e.started_at >= ${day} AND e.started_at < ${end}
-        AND i.suite = ANY(${suiteNames}::text[])
-        AND i.title !~ ${HOOK_TITLE}
-      GROUP BY 1, 2
-    `,
-      prisma.$queryRaw<RerunRow[]>`
-      SELECT i.suite AS key, count(*) AS count, sum(e.duration_ms) AS duration
-      FROM test_execution e
-      JOIN test_identity i ON i.id = e.test_identity_id
-      WHERE e.project_id = ${ctx.projectId}::uuid
-        AND e.started_at >= ${day} AND e.started_at < ${end}
-        AND ${IS_RETRY_AFTER_FAILURE}
-        AND i.suite = ANY(${suiteNames}::text[])
-        AND i.title !~ ${HOOK_TITLE}
-      GROUP BY 1
-    `,
-    ])
+    ),
+    timed AS (${timedRuns(day, end)})
+    SELECT e.test_identity_id::text AS key, e.status::text AS status, count(*) AS count,
+           count(*) FILTER (WHERE e.status <> 'skip' AND timed.run_id IS NOT NULL) AS samples,
+           sum(e.duration_ms) FILTER (WHERE e.status <> 'skip' AND timed.run_id IS NOT NULL) AS duration
+    FROM test_execution e
+    LEFT JOIN timed ON timed.run_id = e.run_id
+    WHERE e.project_id = ${ctx.projectId}::uuid
+      AND e.started_at >= ${day} AND e.started_at < ${end}
+      AND e.test_identity_id = ANY(${ids}::uuid[])
+    GROUP BY 1, 2
+  `
+  const identityReruns = await prisma.$queryRaw<RerunRow[]>`
+    SELECT e.test_identity_id::text AS key, count(*) AS count, sum(e.duration_ms) AS duration
+    FROM test_execution e
+    WHERE e.project_id = ${ctx.projectId}::uuid
+      AND e.started_at >= ${day} AND e.started_at < ${end}
+      AND ${IS_RETRY_AFTER_FAILURE}
+      AND e.test_identity_id = ANY(${ids}::uuid[])
+    GROUP BY 1
+  `
+  const identityFirstAttempts = await prisma.$queryRaw<FirstAttemptRow[]>`
+    SELECT test_identity_id::text AS key,
+           count(DISTINCT run_id) FILTER (WHERE status <> 'skip') AS runs,
+           count(DISTINCT run_id) FILTER (WHERE status IN ('fail', 'flaky')) AS failed_runs
+    FROM test_execution
+    WHERE project_id = ${ctx.projectId}::uuid
+      AND started_at >= ${day} AND started_at < ${end}
+      AND attempt = 1
+      AND test_identity_id = ANY(${ids}::uuid[])
+    GROUP BY 1
+  `
 
   const identityBuckets = bucketsFrom(identityStatuses)
   const identityRerun = rerunsFrom(identityReruns)
   const identityFirstAttempt = new Map(identityFirstAttempts.map((row) => [row.key, row]))
-  const suiteBuckets = bucketsFrom(suiteStatuses)
-  const suiteRerun = rerunsFrom(suiteReruns)
 
   const identityRows = ids
     .filter((id) => (identityBuckets.get(id)?.total ?? 0) > 0)
@@ -254,38 +209,11 @@ const rollupDay = async (
     })
   const identityEmpties = ids.filter((id) => (identityBuckets.get(id)?.total ?? 0) === 0)
 
-  const suiteRows = suiteNames
-    .filter((suite) => (suiteBuckets.get(suite)?.total ?? 0) > 0)
-    .map((suite) => {
-      const bucket = suiteBuckets.get(suite) as Bucket
-      return {
-        suite,
-        orgId: ctx.orgId,
-        projectId: ctx.projectId,
-        total: bucket.total,
-        passed: bucket.passed,
-        failed: bucket.failed,
-        flaky: bucket.flaky,
-        skipped: bucket.skipped,
-        avgDurationMs: avg(bucket.sumDuration, bucket.durationSamples),
-        durationSamples: bucket.durationSamples,
-        rerunCount: suiteRerun.get(suite)?.count ?? 0,
-        rerunMs: suiteRerun.get(suite)?.ms ?? 0,
-      }
-    })
-  const suiteEmpties = suiteNames.filter((suite) => (suiteBuckets.get(suite)?.total ?? 0) === 0)
-
   if (identityEmpties.length > 0) {
     await prisma.dailyTestStats.deleteMany({
       where: { testIdentityId: { in: identityEmpties }, day },
     })
   }
-  if (suiteEmpties.length > 0) {
-    await prisma.suiteDaily.deleteMany({
-      where: { projectId: ctx.projectId, suite: { in: suiteEmpties }, day },
-    })
-  }
-
   if (identityRows.length > 0) {
     await prisma.$executeRaw`
       INSERT INTO daily_test_stats (
@@ -311,6 +239,79 @@ const rollupDay = async (
         rerun_ms = EXCLUDED.rerun_ms, updated_at = now()
     `
   }
+}
+
+const rollupSuites = async (
+  prisma: PrismaClient,
+  ctx: RollupContext,
+  day: Date,
+  suites: readonly string[],
+): Promise<void> => {
+  const end = new Date(day.getTime() + DAY_MS)
+  const suiteNames = [...suites]
+  const suiteStatuses = await prisma.$queryRaw<StatusRow[]>`
+    WITH scoped AS (
+      SELECT DISTINCT e.run_id
+      FROM test_execution e
+      JOIN test_identity i ON i.id = e.test_identity_id
+      WHERE e.project_id = ${ctx.projectId}::uuid
+        AND e.started_at >= ${day} AND e.started_at < ${end}
+        AND i.suite = ANY(${suiteNames}::text[])
+    ),
+    timed AS (${timedRuns(day, end)})
+    SELECT i.suite AS key, e.status::text AS status, count(*) AS count,
+           count(*) FILTER (WHERE e.status <> 'skip' AND timed.run_id IS NOT NULL) AS samples,
+           sum(e.duration_ms) FILTER (WHERE e.status <> 'skip' AND timed.run_id IS NOT NULL) AS duration
+    FROM test_execution e
+    JOIN test_identity i ON i.id = e.test_identity_id
+    LEFT JOIN timed ON timed.run_id = e.run_id
+    WHERE e.project_id = ${ctx.projectId}::uuid
+      AND e.started_at >= ${day} AND e.started_at < ${end}
+      AND i.suite = ANY(${suiteNames}::text[])
+      AND i.title !~ ${HOOK_TITLE}
+    GROUP BY 1, 2
+  `
+  const suiteReruns = await prisma.$queryRaw<RerunRow[]>`
+    SELECT i.suite AS key, count(*) AS count, sum(e.duration_ms) AS duration
+    FROM test_execution e
+    JOIN test_identity i ON i.id = e.test_identity_id
+    WHERE e.project_id = ${ctx.projectId}::uuid
+      AND e.started_at >= ${day} AND e.started_at < ${end}
+      AND ${IS_RETRY_AFTER_FAILURE}
+      AND i.suite = ANY(${suiteNames}::text[])
+      AND i.title !~ ${HOOK_TITLE}
+    GROUP BY 1
+  `
+
+  const suiteBuckets = bucketsFrom(suiteStatuses)
+  const suiteRerun = rerunsFrom(suiteReruns)
+
+  const suiteRows = suiteNames
+    .filter((suite) => (suiteBuckets.get(suite)?.total ?? 0) > 0)
+    .map((suite) => {
+      const bucket = suiteBuckets.get(suite) as Bucket
+      return {
+        suite,
+        orgId: ctx.orgId,
+        projectId: ctx.projectId,
+        total: bucket.total,
+        passed: bucket.passed,
+        failed: bucket.failed,
+        flaky: bucket.flaky,
+        skipped: bucket.skipped,
+        avgDurationMs: avg(bucket.sumDuration, bucket.durationSamples),
+        durationSamples: bucket.durationSamples,
+        rerunCount: suiteRerun.get(suite)?.count ?? 0,
+        rerunMs: suiteRerun.get(suite)?.ms ?? 0,
+      }
+    })
+  const suiteEmpties = suiteNames.filter((suite) => (suiteBuckets.get(suite)?.total ?? 0) === 0)
+
+  if (suiteEmpties.length > 0) {
+    await prisma.suiteDaily.deleteMany({
+      where: { projectId: ctx.projectId, suite: { in: suiteEmpties }, day },
+    })
+  }
 
   if (suiteRows.length > 0) {
     await prisma.$executeRaw`
@@ -331,6 +332,36 @@ const rollupDay = async (
         rerun_count = EXCLUDED.rerun_count,
         rerun_ms = EXCLUDED.rerun_ms, updated_at = now()
     `
+  }
+}
+
+/**
+ * Every rollup for the day in five aggregates and two upserts, rather than two queries per
+ * test and two per suite. The counts are identical — the grouping simply moved from a loop
+ * in Node into the GROUP BY that was always going to do it better.
+ */
+const rollupDay = async (
+  prisma: PrismaClient,
+  ctx: RollupContext,
+  day: Date,
+  suites: readonly string[],
+  testIdentityIds: readonly string[],
+): Promise<void> => {
+  await Promise.all([
+    rollupIdentities(prisma, ctx, day, testIdentityIds),
+    rollupSuites(prisma, ctx, day, suites),
+  ])
+}
+
+export type RollupDays = Map<number, Set<string>>
+
+export const rollupIdentityDays = async (
+  prisma: Prisma.TransactionClient,
+  ctx: RollupContext,
+  days: RollupDays,
+): Promise<void> => {
+  for (const [day, testIdentityIds] of days) {
+    await rollupIdentities(prisma, ctx, new Date(day), [...testIdentityIds])
   }
 }
 
