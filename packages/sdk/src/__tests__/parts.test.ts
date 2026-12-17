@@ -84,6 +84,37 @@ describe('planParts', () => {
     expect(parts.map((part) => part.status)).toEqual(['passed', 'failed'])
   })
 
+  it('does not call failed a part whose failed attempt passed on a retry', () => {
+    const parts = planParts(
+      run([{ status: 'fail' }, { status: 'flaky', retryOfIndex: 0 }, { status: 'fail' }], {
+        status: 'failed',
+      }),
+      { maxExecutions: 2 },
+    )
+
+    expect(parts.map((part) => part.status)).toEqual(['passed', 'failed'])
+  })
+
+  it('keeps every part of a passed run passed, also the one with a failed first attempt', () => {
+    const parts = planParts(
+      run([{ status: 'fail' }, { status: 'flaky', retryOfIndex: 0 }, passed]),
+      { maxExecutions: 2 },
+    )
+
+    expect(parts.map((part) => part.status)).toEqual(['passed', 'passed'])
+  })
+
+  it('calls every part failed when the run failed and every test recovered', () => {
+    const parts = planParts(
+      run([{ status: 'fail' }, { status: 'flaky', retryOfIndex: 0 }, passed], {
+        status: 'failed',
+      }),
+      { maxExecutions: 2 },
+    )
+
+    expect(parts.map((part) => part.status)).toEqual(['failed', 'failed'])
+  })
+
   it('calls every part failed when the run failed and no test says why', () => {
     const parts = planParts(run([passed, passed], { status: 'failed' }), { maxExecutions: 1 })
 

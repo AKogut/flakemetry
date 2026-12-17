@@ -5,7 +5,12 @@ import {
   buildIdempotencyKey,
   deliverRun,
   deliverSafely,
+  type FailureOutsideTests,
+  failuresOutsideTests,
   type FlakemetryDeliveryOptions,
+  lastingFailures,
+  OUTSIDE_THE_TESTS,
+  type RecordedError,
   type RecordedTest,
   recordSafely,
   resolveRunContext,
@@ -18,6 +23,7 @@ import type {
   Reporter,
   Suite,
   TestCase,
+  TestError,
   TestResult,
 } from '@playwright/test/reporter'
 
@@ -43,15 +49,15 @@ const collectAncestors = (test: TestCase): SuiteNode[] => {
 
 const UNEXPECTED_PASS = 'Expected to fail, but passed.'
 
+const recordedError = ({ value, message, stack }: TestError): RecordedError => ({
+  type: value ?? undefined,
+  message: message ?? 'unknown error',
+  stack: stack ?? undefined,
+})
+
 const errorOf = (result: TestResult, status: TestStatus): RecordedTest['error'] => {
-  if (status === 'pass' || status === 'flaky') return null
-  if (result.error) {
-    return {
-      type: result.error.value ?? undefined,
-      message: result.error.message ?? 'unknown error',
-      stack: result.error.stack ?? undefined,
-    }
-  }
+  if (status !== 'fail') return null
+  if (result.error) return recordedError(result.error)
   return result.status === 'passed' ? { message: UNEXPECTED_PASS } : null
 }
 
@@ -62,7 +68,9 @@ export default class FlakemetryReporter implements Reporter {
   private context: RunContext | null = null
   private rootDir = process.cwd()
   private hasSeveralProjects = false
+  private configFile: string | undefined
   private readonly firstAttemptIndex = new Map<string, number>()
+  private readonly errors: { error: TestError; at: Date }[] = []
 
   constructor(options: FlakemetryReporterOptions = {}) {
     this.options = options
@@ -72,6 +80,7 @@ export default class FlakemetryReporter implements Reporter {
   onBegin(config: FullConfig, _suite: Suite): void {
     recordSafely(() => {
       this.rootDir = config.rootDir
+      this.configFile = config.configFile
       this.hasSeveralProjects = (config.projects ?? []).length > 1
       this.context = resolveRunContext(this.env, config.shard)
       this.recorder = new TestRunRecorder(this.context)
@@ -124,12 +133,34 @@ export default class FlakemetryReporter implements Reporter {
       }))
   }
 
+  onError(error: TestError): void {
+    this.errors.push({ error, at: new Date() })
+  }
+
   async onEnd(result: FullResult): Promise<void> {
     await deliverSafely(() => this.report(result))
   }
 
+  private failuresOutsideTests(): RecordedTest[] {
+    const located = this.errors.filter(({ error }) => error.location)
+    const explained =
+      located.length > 0 || lastingFailures(this.recorder?.recorded ?? []).length > 0
+    return failuresOutsideTests(
+      (explained ? located : this.errors).map(({ error, at }): FailureOutsideTests => {
+        const file = error.location?.file ?? this.configFile
+        return {
+          filePath: file ? relative(this.rootDir, file) : 'unknown',
+          title: OUTSIDE_THE_TESTS,
+          startedAt: at,
+          error: recordedError(error),
+        }
+      }),
+    )
+  }
+
   private async report(result: FullResult): Promise<void> {
     if (!this.recorder || !this.context) return
+    for (const failure of this.failuresOutsideTests()) this.recorder.record(failure)
     this.recorder.finishRun(result.status === 'passed' ? 'passed' : 'failed', new Date())
     const idempotencyKey = buildIdempotencyKey(this.context, this.env)
     await deliverRun(this.recorder, idempotencyKey, this.options, this.env, this.rootDir)

@@ -1,15 +1,15 @@
-import { spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import { runSuite } from './run-suite.mjs'
+import { startIngest } from './stub-servers.mjs'
+
 const HERE = import.meta.dirname
 const LARGE_RUN = 5400
 const BUDGET_MS = 2_000
 const BUDGET_SLACK_MS = 10_000
-const HUNG_RUNNER_MS = 180_000
-const CI_VARIABLES = /^(FLAKEMETRY_|GITHUB_|GITLAB_|CI_|CIRCLE|JENKINS_)/
 
 const RUNNERS = {
   jest: {
@@ -30,26 +30,14 @@ const directory = mkdtempSync(join(tmpdir(), 'flakemetry-exit-codes-'))
 const fileInTheWay = join(directory, 'taken')
 writeFileSync(fileInTheWay, 'a file, not a directory')
 
-const received = []
-const server = createServer((request, response) => {
-  const chunks = []
-  request.on('data', (chunk) => chunks.push(chunk))
-  request.on('end', () => {
-    response.writeHead(202, { 'content-type': 'application/json' })
-    if (request.url !== '/v1/ingest') return response.end('{"items":[]}')
-    const batch = JSON.parse(Buffer.concat(chunks).toString('utf8'))
-    received.push(batch)
-    const ack = { receiptId: 'receipt-1', acceptedExecutions: batch.executions.length }
-    return response.end(JSON.stringify(ack))
-  })
-})
-await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+const server = await startIngest()
+const received = server.batches
 
 const silent = createServer(() => {})
 await new Promise((resolve) => silent.listen(0, '127.0.0.1', resolve))
 
 const delivery = {
-  FLAKEMETRY_ENDPOINT: `http://127.0.0.1:${server.address().port}`,
+  FLAKEMETRY_ENDPOINT: `http://127.0.0.1:${server.port}`,
   FLAKEMETRY_TOKEN: 'fmk_smoke',
   FLAKEMETRY_TRANSPORT: 'json',
 }
@@ -114,32 +102,10 @@ const CASES = [
   },
 ]
 
-const cleanEnv = Object.fromEntries(
-  Object.entries(process.env).filter(([name]) => !CI_VARIABLES.test(name)),
-)
-
-const run = (runner, suite, reporter, env) =>
-  new Promise((resolve, reject) => {
-    const startedAt = performance.now()
-    const [bin, ...args] = RUNNERS[runner].command
-    const child = spawn(join(HERE, 'node_modules', '.bin', bin), [...args, suite, ...reporter], {
-      cwd: HERE,
-      env: { ...cleanEnv, ...env },
-      stdio: ['ignore', 'pipe', 'pipe'],
-      timeout: HUNG_RUNNER_MS,
-    })
-    let output = ''
-    let stderr = ''
-    child.stdout.on('data', (chunk) => (output += chunk))
-    child.stderr.on('data', (chunk) => {
-      output += chunk
-      stderr += chunk
-    })
-    child.on('error', reject)
-    child.on('close', (exit) =>
-      resolve({ exit, output, stderr, tookMs: performance.now() - startedAt }),
-    )
-  })
+const run = (runner, suite, reporter, env) => {
+  const [bin, ...args] = RUNNERS[runner].command
+  return runSuite(join(HERE, 'node_modules', '.bin', bin), [...args, suite, ...reporter], env)
+}
 
 const problemsOf = (wanted, { alone, reported, resultsFile }) => {
   const problems = []

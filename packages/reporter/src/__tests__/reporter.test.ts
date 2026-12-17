@@ -3,7 +3,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { ingestRunBatchSchema } from '@flakemetry/contracts'
-import type { FullConfig, FullResult, Suite, TestCase, TestResult } from '@playwright/test/reporter'
+import type {
+  FullConfig,
+  FullResult,
+  Suite,
+  TestCase,
+  TestError,
+  TestResult,
+} from '@playwright/test/reporter'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import FlakemetryReporter from '../reporter'
@@ -214,6 +221,99 @@ describe('FlakemetryReporter lifecycle', () => {
       { name: 'screenshot', contentType: 'image/png', path: 'test-results/shot.png' },
     ])
     expect(batch.executions[0]?.artifacts ?? []).toHaveLength(0)
+  })
+})
+
+describe('the verdict Playwright gives', () => {
+  const runWith = async (
+    status: FullResult['status'],
+    act: (reporter: FlakemetryReporter) => void,
+  ) => {
+    const outputFile = join(tmpdir(), `flakemetry-verdict-${process.hrtime.bigint()}.json`)
+    const reporter = new FlakemetryReporter({ outputFile })
+    reporter.onBegin(
+      { rootDir, configFile: `${rootDir}/playwright.config.ts` } as FullConfig,
+      {} as Suite,
+    )
+    act(reporter)
+    await reporter.onEnd({ status } as FullResult)
+    return ingestRunBatchSchema.parse(JSON.parse(readFileSync(outputFile, 'utf8')))
+  }
+
+  const locatedError = (message: string, file: string): TestError => ({
+    message,
+    stack: `Error: ${message}\n    at ${file}:1:7`,
+    location: { file: `${rootDir}/${file}`, line: 1, column: 7 },
+  })
+
+  const noTestsFound: TestError = {
+    message: 'Error: No tests found',
+    stack: 'Error: No tests found\n    at runner.js:1:1',
+  }
+
+  const failuresOf = ({ executions }: Awaited<ReturnType<typeof runWith>>) =>
+    executions
+      .filter(({ status }) => status === 'fail')
+      .map(({ filePath, title, error }) => [filePath, title, error?.message])
+
+  it('is passed when a test passed on a retry', async () => {
+    const batch = await runWith('passed', (reporter) => {
+      const test = makeTest('t1', 'logs in', 'auth')
+      reporter.onTestEnd(test, makeResult('failed', 0, { message: 'race' }))
+      reporter.onTestEnd(test, makeResult('passed', 1))
+    })
+
+    expect(batch.run.status).toBe('passed')
+  })
+
+  it('comes with the error of a file that did not load, and without the notice it causes', async () => {
+    const batch = await runWith('failed', (reporter) => {
+      reporter.onError(locatedError('Cannot find module', 'e2e/broken.spec.ts'))
+      reporter.onError(noTestsFound)
+    })
+
+    expect(batch.run.status).toBe('failed')
+    expect(failuresOf(batch)).toEqual([
+      ['e2e/broken.spec.ts', '(error outside the tests)', 'Cannot find module'],
+    ])
+  })
+
+  it('comes with the error of a failed global teardown next to the tests that passed', async () => {
+    const batch = await runWith('failed', (reporter) => {
+      reporter.onTestEnd(makeTest('t1', 'logs in', 'auth'), makeResult('passed', 0))
+      reporter.onError(locatedError('the database is gone', 'global-teardown.ts'))
+    })
+
+    expect(batch.executions).toHaveLength(2)
+    expect(failuresOf(batch)).toEqual([
+      ['global-teardown.ts', '(error outside the tests)', 'the database is gone'],
+    ])
+  })
+
+  it('puts an error without a place under the config file when nothing else explains the run', async () => {
+    const batch = await runWith('failed', (reporter) => reporter.onError(noTestsFound))
+
+    expect(failuresOf(batch)).toEqual([
+      ['playwright.config.ts', '(error outside the tests)', 'Error: No tests found'],
+    ])
+  })
+
+  it('adds no failure for the notice that the run stopped early, and skips the test it cut', async () => {
+    const batch = await runWith('failed', (reporter) => {
+      reporter.onTestEnd(
+        makeTest('t1', 'logs in', 'auth'),
+        makeResult('failed', 0, { message: 'expected true' }),
+      )
+      reporter.onError({ message: 'Testing stopped early after 1 maximum allowed failures.' })
+      reporter.onTestEnd(
+        makeTest('t2', 'pays', 'checkout'),
+        makeResult('interrupted', 0, { message: 'Test was interrupted.' }),
+      )
+    })
+
+    expect(failuresOf(batch)).toEqual([['e2e/login.spec.ts', 'logs in', 'expected true']])
+    expect(batch.executions[1]).toMatchObject({ title: 'pays', status: 'skip' })
+    expect(batch.executions[1]?.error).toBeUndefined()
   })
 })
 

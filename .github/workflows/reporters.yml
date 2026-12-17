@@ -253,6 +253,10 @@ jobs:
         working-directory: examples/reporter-smoke
         run: pnpm exit-codes
 
+      - name: The stored status of a run must be the one its runner gave
+        working-directory: examples/reporter-smoke
+        run: pnpm verdicts
+
       - name: Every reporter's run must have landed
         working-directory: examples/reporter-smoke
         run: pnpm verify

@@ -2,7 +2,9 @@ import {
   buildIdempotencyKey,
   deliverRun,
   deliverSafely,
+  failuresOutsideTests,
   type FlakemetryDeliveryOptions,
+  OUTSIDE_THE_TESTS,
   recordSafely,
   resolveRunContext,
   TestRunRecorder,
@@ -20,9 +22,11 @@ import {
 } from './collector'
 import {
   type Capabilities,
+  relativize,
   resolveVariant,
-  runFailed,
   shardOf,
+  toFilePath,
+  verdictOf,
   workerIdempotencyKey,
   workerOutputFile,
 } from './mapping'
@@ -38,6 +42,7 @@ export interface WdioRunner {
   capabilities?: unknown
   isMultiremote?: boolean
   isMultiRemote?: boolean
+  failures?: number
 }
 
 interface WdioReporterOptions extends FlakemetryWdioReporterOptions {
@@ -49,6 +54,9 @@ interface WdioReporterOptions extends FlakemetryWdioReporterOptions {
 
 const WDIOReporter = ((WDIOReporterExport as unknown as { default?: typeof WDIOReporterExport })
   .default ?? WDIOReporterExport) as typeof WDIOReporterExport
+
+const NO_REASON =
+  'WebdriverIO counted a failure outside the tests and gave the reporter no error. The output of the worker says why.'
 
 const SILENT = { write: (): boolean => true }
 
@@ -181,14 +189,30 @@ export default class FlakemetryWdioReporter extends WDIOReporter {
       multiremote: Boolean(runner.isMultiremote ?? runner.isMultiRemote),
     })
     const tests = this.collector.finish({ rootDir, variant })
-    if (tests.length === 0) return
+    const { failed, unexplained } = verdictOf(tests, runner.failures)
+    if (tests.length === 0 && !failed) return
+    const startedAt = this.startedAt ?? tests[0]?.startedAt ?? new Date()
+    if (unexplained) {
+      const spec = toFilePath(runner.specs?.[0])
+      tests.push(
+        ...failuresOutsideTests([
+          {
+            filePath: spec ? relativize(rootDir, spec) : 'unknown',
+            title: OUTSIDE_THE_TESTS,
+            variant,
+            startedAt,
+            error: { message: NO_REASON },
+          },
+        ]),
+      )
+    }
 
     const context = resolveRunContext(this.env, shardOf(config.shard))
     const recorder = new TestRunRecorder(context)
-    recorder.startRun(this.startedAt ?? tests[0]?.startedAt ?? new Date())
+    recorder.startRun(startedAt)
     for (const test of tests) recorder.record(test)
     recorder.finishRun(
-      runFailed(tests) ? 'failed' : 'passed',
+      failed ? 'failed' : 'passed',
       runner.end instanceof Date ? runner.end : new Date(),
     )
 

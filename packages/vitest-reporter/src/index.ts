@@ -8,7 +8,12 @@ import {
   TestRunRecorder,
 } from '@flakemetry/sdk'
 
-import { mapVitestFiles, type VitestFile } from './mapping'
+import {
+  mapUnhandledErrors,
+  mapVitestFiles,
+  type VitestFile,
+  type VitestUnhandledError,
+} from './mapping'
 
 export type FlakemetryVitestReporterOptions = FlakemetryDeliveryOptions
 
@@ -20,6 +25,7 @@ export default class FlakemetryVitestReporter {
   private shard: ShardInfo | null = null
   private startedAt: Date | null = null
   private severalProjects = false
+  private ignoresUnhandledErrors = false
 
   constructor(options: FlakemetryVitestReporterOptions = {}) {
     this.options = options
@@ -27,10 +33,15 @@ export default class FlakemetryVitestReporter {
   }
 
   onInit(context?: {
-    config?: { root?: string; shard?: { index: number; count: number } }
+    config?: {
+      root?: string
+      shard?: { index: number; count: number }
+      dangerouslyIgnoreUnhandledErrors?: boolean
+    }
     projects?: readonly unknown[]
   }): void {
     this.severalProjects = (context?.projects?.length ?? 0) > 1
+    this.ignoresUnhandledErrors = context?.config?.dangerouslyIgnoreUnhandledErrors ?? false
     if (context?.config?.root) this.rootDir = context.config.root
     const shard = context?.config?.shard
     this.shard = shard ? { current: shard.index, total: shard.count } : null
@@ -55,20 +66,28 @@ export default class FlakemetryVitestReporter {
    * and because a reporter that silently delivers nothing is the worst failure this
    * package can have: the suite passes, and no data ever arrives.
    */
-  async onTestRunEnd(testModules: readonly unknown[] = []): Promise<void> {
+  async onTestRunEnd(
+    testModules: readonly unknown[] = [],
+    unhandledErrors: readonly unknown[] = [],
+    reason?: string,
+  ): Promise<void> {
     await deliverSafely(async () => {
       const files = testModules
         .map((module) => (module as { task?: VitestFile }).task)
         .filter((file): file is VitestFile => Boolean(file))
-      await this.report(files)
+      await this.report(files, unhandledErrors as VitestUnhandledError[], reason)
     })
   }
 
-  async onFinished(files: VitestFile[] = []): Promise<void> {
-    await deliverSafely(() => this.report(files))
+  async onFinished(files: VitestFile[] = [], unhandledErrors: unknown[] = []): Promise<void> {
+    await deliverSafely(() => this.report(files, unhandledErrors as VitestUnhandledError[]))
   }
 
-  private async report(files: VitestFile[]): Promise<void> {
+  private async report(
+    files: VitestFile[],
+    unhandledErrors: readonly VitestUnhandledError[],
+    reason = 'passed',
+  ): Promise<void> {
     if (this.reported) return
     this.reported = true
     const startedAt = this.startedAt ?? new Date()
@@ -76,10 +95,14 @@ export default class FlakemetryVitestReporter {
     const recorder = new TestRunRecorder(context)
     recorder.startRun(startedAt)
 
-    const cases = mapVitestFiles(files, this.rootDir, startedAt, this.severalProjects)
+    const unhandled = this.ignoresUnhandledErrors ? [] : unhandledErrors
+    const cases = [
+      ...mapVitestFiles(files, this.rootDir, startedAt, this.severalProjects),
+      ...mapUnhandledErrors(unhandled, this.rootDir, startedAt),
+    ]
     for (const test of cases) recorder.record(test)
 
-    const failed = cases.some((test) => test.status === 'fail')
+    const failed = reason !== 'passed' || cases.some((test) => test.status === 'fail')
     recorder.finishRun(failed ? 'failed' : 'passed', new Date())
 
     const idempotencyKey = buildIdempotencyKey(context, this.env)

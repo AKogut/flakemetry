@@ -37,7 +37,8 @@ export default defineConfig({
 
 A test marked `test.fail()` is recorded as Playwright counts it: a failure it expected is a pass,
 and a pass it did not expect is a failure, with Playwright's message `Expected to fail, but passed.`
-So a known defect covered by such a test does not read as flaky.
+So a known defect covered by such a test does not read as flaky. A test that `maxFailures` or Ctrl+C
+cut short is skipped, as Playwright counts it.
 
 ## Vitest
 
@@ -136,6 +137,30 @@ The plugin does less than the JavaScript reporters:
 - It folds the attempts of a retried test into one execution, `flaky` when the last one passed.
 - It sends results only: no screenshots or other artifacts, and no CODEOWNERS or notification
   routing.
+
+## The status of a run
+
+The status of a run in Flakemetry is the one the runner gave it. A run that went green because a
+retry rescued a test is stored as passed, and the first try is still there as a failed attempt.
+
+A run can also fail with every test green: a file that does not load, a hook that throws, an error
+nobody caught. The Playwright, Vitest, Jest and WebdriverIO reporters record such a failure as one
+more failed execution, so the run shows why it is red:
+
+| Title | What it is |
+| --- | --- |
+| `(failed to load)` | Vitest and Jest: the test file could not be loaded, or holds no tests |
+| `(error outside the tests)` | A hook that threw outside a test, an unhandled error, a global setup or teardown. In Playwright and WebdriverIO also a file that did not load |
+
+It stands under the file it came from, or under the Playwright config file when the error names no
+file. Its suite starts with the path of that file, so each file has a history of its own. WebdriverIO
+does not give a reporter the error of a spec file that did not load, so the execution says only that,
+and the output of the worker has the reason. A failed hook that a runner reports as a test keeps the
+name the runner gave it.
+
+Some failures no reporter can see. A Jest `globalSetup` that throws ends the run before the reporter
+starts, so no run is stored. A Jest or Vitest global teardown and the coverage thresholds of both
+fail after the reporter has finished, so the run is stored without them.
 
 ## Variants
 

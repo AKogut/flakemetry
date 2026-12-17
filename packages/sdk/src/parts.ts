@@ -8,9 +8,9 @@ import {
   MAX_SPANS_PER_TRACE,
   MIN_IDEMPOTENCY_KEY_LENGTH,
   type RunStatus,
-  type TestStatus,
 } from '@flakemetry/contracts'
 
+import { type Attempt, groupAttemptsOfOneTest, lastingFailures } from './failures'
 import { type Cut, fitExecutions } from './fit'
 
 const KEY_DIGEST_LENGTH = 12
@@ -27,11 +27,6 @@ export const PART_LIMITS: PartLimits = {
   maxSpans: MAX_SPANS_PER_TRACE - 1,
   maxBytes: 3 * MAX_REQUEST_BYTES,
   maxExecutionBytes: MAX_REQUEST_BYTES - 64 * 1024,
-}
-
-interface Attempt {
-  status: TestStatus
-  retryOfIndex?: number | null
 }
 
 export interface Weight {
@@ -62,19 +57,6 @@ export const fitIdempotencyKey = (key: string, suffix = ''): string => {
   const digest = createHash('sha256').update(key).digest('hex').slice(0, KEY_DIGEST_LENGTH)
   const room = MAX_IDEMPOTENCY_KEY_LENGTH - suffix.length - digest.length - 1
   return `${key.slice(0, room)}-${digest}${suffix}`
-}
-
-const groupAttemptsOfOneTest = (executions: readonly Attempt[]): number[][] => {
-  const groups: number[][] = []
-  const groupOf: number[][] = []
-  for (const [index, { retryOfIndex }] of executions.entries()) {
-    const known = retryOfIndex == null ? undefined : groupOf[retryOfIndex]
-    const group = known ?? []
-    if (!known) groups.push(group)
-    group.push(index)
-    groupOf.push(group)
-  }
-  return groups
 }
 
 const planIndices = (
@@ -112,9 +94,10 @@ export const planParts = (run: SplittableRun, limits: Partial<PartLimits> = {}):
   const plan = planIndices(run, { ...PART_LIMITS, ...limits })
   if (plan.length === 1) return [{ idempotencyKey, ciRunId, status, indices: plan[0]! }]
 
+  const failures = new Set(lastingFailures(executions))
   const failedHere = (indices: readonly number[]): boolean =>
-    indices.some((index) => executions[index]!.status === 'fail')
-  const failuresAreKnown = status === 'failed' && executions.some((test) => test.status === 'fail')
+    indices.some((index) => failures.has(executions[index]!))
+  const failuresAreKnown = status === 'failed' && failures.size > 0
 
   return plan.map((indices, position) => ({
     idempotencyKey: fitIdempotencyKey(idempotencyKey, `-part${position + 1}`),

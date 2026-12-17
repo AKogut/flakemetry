@@ -381,6 +381,13 @@ const caseFields = (span: OtlpSpan): CaseFields => {
   }
 }
 
+const runStatusOf = (runSpan: OtlpSpan, executions: readonly IngestExecution[]): RunStatus => {
+  const verdict = spanStatusFromCode(runSpan.status?.code)
+  if (verdict === 'ok') return 'passed'
+  if (verdict === 'error') return 'failed'
+  return executions.some(({ status }) => status === 'fail') ? 'failed' : 'passed'
+}
+
 export const otlpToIngestBatch = (request: OtlpTraceRequest): IngestRunBatch => {
   const resourceAttrs = mergedResourceAttributes(
     request.resourceSpans.map((resourceSpan) => resourceSpan.resource?.attributes ?? []),
@@ -425,14 +432,12 @@ export const otlpToIngestBatch = (request: OtlpTraceRequest): IngestRunBatch => 
     lastIndexByFingerprint.set(fingerprint, executions.length - 1)
   }
 
-  const runFailed = runSpan.status?.code === 2 || executions.some((e) => e.status === 'fail')
-
   return {
     contractVersion: run.contractVersion,
     idempotencyKey: run.idempotencyKey,
     resource: run.resource,
     run: {
-      status: (runFailed ? 'failed' : 'passed') as RunStatus,
+      status: runStatusOf(runSpan, executions),
       startedAt: nanoToDate(runSpan.startTimeUnixNano),
       finishedAt: nanoToDate(runSpan.endTimeUnixNano),
       traceId: runSpan.traceId ?? undefined,

@@ -1,5 +1,12 @@
 import type { TestStatus } from '@flakemetry/contracts'
-import type { RecordedTest } from '@flakemetry/sdk'
+import {
+  FAILED_TO_LOAD,
+  type FailureOutsideTests,
+  failuresOutsideTests,
+  OUTSIDE_THE_TESTS,
+  type RecordedError,
+  type RecordedTest,
+} from '@flakemetry/sdk'
 
 export interface JestAssertionResult {
   title: string
@@ -15,11 +22,16 @@ export interface JestFileResult {
   testFilePath: string
   testResults: JestAssertionResult[]
   displayName?: { name?: string } | null
+  testExecError?: { message?: string; stack?: string } | null
+  failureMessage?: string | null
 }
 
 export interface JestAggregatedResult {
   startTime?: number
   testResults: JestFileResult[]
+  numFailedTests?: number
+  numRuntimeErrorTestSuites?: number
+  snapshot?: { failure?: boolean }
 }
 
 const statusFromJest = (status: string, failedBefore: boolean): TestStatus => {
@@ -67,6 +79,20 @@ const summarizeFailure = (failure: string): string => {
   return summary.length > 0 ? summary.slice(0, MAX_MESSAGE_LENGTH) : 'test failed'
 }
 
+const recordedError = (failure: string, stack = failure): RecordedError => ({
+  type: null,
+  message: summarizeFailure(failure),
+  stack: stack.replace(ANSI, ''),
+})
+
+const errorOutsideTests = ({ testExecError, failureMessage }: JestFileResult): RecordedError => {
+  const { message, stack } = testExecError ?? {}
+  return recordedError(message || stack || failureMessage || '', stack || failureMessage || '')
+}
+
+export const jestRunFailed = (results: JestAggregatedResult): boolean =>
+  Boolean(results.numFailedTests || results.numRuntimeErrorTestSuites || results.snapshot?.failure)
+
 const relativize = (rootDir: string, filePath: string): string => {
   if (rootDir && filePath.startsWith(rootDir)) {
     return filePath.slice(rootDir.length).replace(/^[/\\]+/, '')
@@ -81,6 +107,7 @@ export const mapJestResults = (
   severalProjects = false,
 ): RecordedTest[] => {
   const out: RecordedTest[] = []
+  const outside: FailureOutsideTests[] = []
   for (const file of results.testResults ?? []) {
     const filePath = relativize(rootDir, file.testFilePath)
     const variant = severalProjects ? file.displayName?.name || undefined : undefined
@@ -99,11 +126,18 @@ export const mapJestResults = (
         retryOfIndex: null,
         startedAt: fallbackStart,
         durationMs: Math.max(0, Math.round(assertion.duration ?? 0)),
-        error: failure
-          ? { type: null, message: summarizeFailure(failure), stack: failure.replace(ANSI, '') }
-          : null,
+        error: failure ? recordedError(failure) : null,
+      })
+    }
+    if (file.testExecError) {
+      outside.push({
+        filePath,
+        title: assertions.length > 0 ? OUTSIDE_THE_TESTS : FAILED_TO_LOAD,
+        variant,
+        startedAt: fallbackStart,
+        error: errorOutsideTests(file),
       })
     }
   }
-  return out
+  return [...out, ...failuresOutsideTests(outside)]
 }

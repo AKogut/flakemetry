@@ -137,7 +137,7 @@ export const emitRunSpans = (
   }
 
   runSpan.setAttribute(SPAN_ATTR.traceSpanCount, emitted)
-  const failed = options.failed || recorded.some((t) => t.status === 'fail')
+  const failed = options.failed ?? recorded.some((t) => t.status === 'fail')
   runSpan.setStatus({ code: failed ? SpanStatusCode.ERROR : SpanStatusCode.OK })
   runSpan.end(new Date(lastEnd))
 }

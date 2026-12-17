@@ -1,4 +1,9 @@
-import { type IngestRunBatch, type IngestSpan, MAX_REQUEST_BYTES } from '@flakemetry/contracts'
+import {
+  type IngestRunBatch,
+  type IngestSpan,
+  MAX_REQUEST_BYTES,
+  type RunStatus,
+} from '@flakemetry/contracts'
 import { JsonTraceSerializer } from '@opentelemetry/otlp-transformer'
 import { type Resource } from '@opentelemetry/resources'
 import { type ReadableSpan, type SpanProcessor, TracerProvider } from '@opentelemetry/sdk-trace'
@@ -93,6 +98,12 @@ class BodyPacker implements SpanProcessor {
   }
 }
 
+const verdictOf = (status: RunStatus): boolean | undefined => {
+  if (status === 'failed') return true
+  if (status === 'passed') return false
+  return undefined
+}
+
 export const toOtlpBodies = (
   batch: IngestRunBatch,
   project: string,
@@ -104,7 +115,7 @@ export const toOtlpBodies = (
   const run = { context: { project, ...batch.resource }, recorded: recordedOf(batch) }
   emitRunSpans(provider.getTracer('@flakemetry/sdk', CONVENTIONS_VERSION), run, {
     idempotencyKey: batch.idempotencyKey,
-    failed: batch.run.status === 'failed',
+    failed: verdictOf(batch.run.status),
   })
   return packer.finish()
 }

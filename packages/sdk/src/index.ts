@@ -3,6 +3,13 @@ export * from './client'
 export * from './codeowners'
 export * from './conventions'
 export * from './exporter'
+export {
+  FAILED_TO_LOAD,
+  type FailureOutsideTests,
+  failuresOutsideTests,
+  lastingFailures,
+  OUTSIDE_THE_TESTS,
+} from './failures'
 export * from './fingerprint'
 export { deliverSafely, reasonOf, recordSafely } from './guard'
 export * from './notifications'

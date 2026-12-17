@@ -54,11 +54,11 @@ describe('statusFromResult', () => {
   it('maps every failure kind to fail', () => {
     expect(statusFromResult('failed', 0)).toBe('fail')
     expect(statusFromResult('timedOut', 0)).toBe('fail')
-    expect(statusFromResult('interrupted', 0)).toBe('fail')
   })
 
-  it('maps skipped to skip', () => {
+  it('maps skipped, and a test Playwright cut short, to skip', () => {
     expect(statusFromResult('skipped', 0)).toBe('skip')
+    expect(statusFromResult('interrupted', 0)).toBe('skip')
   })
 
   it('maps a failure that test.fail expected to pass, and to flaky on a retry', () => {
@@ -69,12 +69,12 @@ describe('statusFromResult', () => {
   it('maps a pass that test.fail did not expect, and any other result, to fail', () => {
     expect(statusFromResult('passed', 0, 'failed')).toBe('fail')
     expect(statusFromResult('timedOut', 0, 'failed')).toBe('fail')
-    expect(statusFromResult('interrupted', 0, 'failed')).toBe('fail')
   })
 
   it('maps a skip to skip whatever was expected', () => {
     expect(statusFromResult('skipped', 0, 'failed')).toBe('skip')
     expect(statusFromResult('skipped', 0, 'skipped')).toBe('skip')
+    expect(statusFromResult('interrupted', 0, 'failed')).toBe('skip')
   })
 })
 
