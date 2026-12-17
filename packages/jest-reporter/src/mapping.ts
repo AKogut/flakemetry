@@ -7,6 +7,7 @@ export interface JestAssertionResult {
   status: string
   duration?: number | null
   failureMessages?: string[]
+  invocations?: number
   retryReasons?: string[]
 }
 
@@ -21,10 +22,25 @@ export interface JestAggregatedResult {
   testResults: JestFileResult[]
 }
 
-const statusFromJest = (status: string, retries: number): TestStatus => {
+const statusFromJest = (status: string, failedBefore: boolean): TestStatus => {
   if (status === 'failed') return 'fail'
-  if (status === 'passed' || status === 'focused') return retries > 0 ? 'flaky' : 'pass'
+  if (status === 'passed' || status === 'focused') return failedBefore ? 'flaky' : 'pass'
   return 'skip'
+}
+
+const hasRetryReasons = ({ retryReasons }: JestAssertionResult): boolean =>
+  (retryReasons?.length ?? 0) > 0
+
+const failedBefore = (assertion: JestAssertionResult, reasonsKept: boolean): boolean =>
+  (assertion.invocations ?? 1) > 1 && (!reasonsKept || hasRetryReasons(assertion))
+
+const failureFrom = (
+  status: TestStatus,
+  { failureMessages, retryReasons }: JestAssertionResult,
+): string | undefined => {
+  if (status === 'fail') return failureMessages?.[0]
+  if (status === 'flaky') return retryReasons?.[0]
+  return undefined
 }
 
 const ANSI = /\[[0-9;]*m/g
@@ -68,10 +84,11 @@ export const mapJestResults = (
   for (const file of results.testResults ?? []) {
     const filePath = relativize(rootDir, file.testFilePath)
     const variant = severalProjects ? file.displayName?.name || undefined : undefined
-    for (const assertion of file.testResults ?? []) {
-      const retries = assertion.retryReasons?.length ?? 0
-      const status = statusFromJest(assertion.status, retries)
-      const failure = assertion.failureMessages?.[0]
+    const assertions = file.testResults ?? []
+    const reasonsKept = assertions.some(hasRetryReasons)
+    for (const assertion of assertions) {
+      const status = statusFromJest(assertion.status, failedBefore(assertion, reasonsKept))
+      const failure = failureFrom(status, assertion)
       out.push({
         filePath,
         suite: (assertion.ancestorTitles ?? []).filter((title) => title.length > 0).join(' > '),
@@ -82,10 +99,9 @@ export const mapJestResults = (
         retryOfIndex: null,
         startedAt: fallbackStart,
         durationMs: Math.max(0, Math.round(assertion.duration ?? 0)),
-        error:
-          status === 'fail' && failure
-            ? { type: null, message: summarizeFailure(failure), stack: failure.replace(ANSI, '') }
-            : null,
+        error: failure
+          ? { type: null, message: summarizeFailure(failure), stack: failure.replace(ANSI, '') }
+          : null,
       })
     }
   }
