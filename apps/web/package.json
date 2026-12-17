@@ -1,6 +1,6 @@
 {
   "name": "@flakemetry/web",
-  "version": "0.0.14",
+  "version": "0.0.15",
   "private": true,
   "description": "Next.js dashboard",
   "type": "module",
