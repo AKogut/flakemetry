@@ -36,8 +36,8 @@ describe('a sharded Jest run', () => {
     const first = await keyForShard(1)
     const second = await keyForShard(2)
 
-    expect(first).toBe('github_actions-9000001-1-shard1')
-    expect(second).toBe('github_actions-9000001-1-shard2')
+    expect(first).toMatch(/^github_actions-9000001-1-shard1-[0-9a-f]{12}$/)
+    expect(second).toMatch(/^github_actions-9000001-1-shard2-[0-9a-f]{12}$/)
   })
 })
 

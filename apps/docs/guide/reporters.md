@@ -209,13 +209,17 @@ runs are not included.
 
 ## Sharded suites
 
-A suite split across parallel jobs sends one run per shard, and the key says which shard it
-is. A matrix that runs the same suite several ways, such as one job per browser, needs nothing
-extra: the reporters add a digest of the results to the key, so no two jobs share one.
+A suite split across parallel jobs sends one run per shard. In CI the key says which shard it is,
+and the Playwright, Vitest, Jest and WebdriverIO reporters end it with a digest of the results, as
+in `github_actions-9000001-1-shard2-3f9a1c0b7d42`. So two jobs with the same shard number, such as
+shard 2 in Chromium and shard 2 in WebKit, send two runs, and each keeps its own attachments. A
+matrix without shards works the same way. There is nothing to set. A run with no tests has nothing
+to digest, so its key has no digest.
 
 Delivering the same results twice stores them once. The server compares content as well as the
 key, so a batch with different results is kept even when its key repeats, which also protects
-reporters published before this behaviour.
+reporters published before this behaviour. With `FLAKEMETRY_IDEMPOTENCY_KEY` you choose the key
+yourself and it gets no digest. Give every job its own, because attachments are stored under it.
 
 The reporters work out the shard on their own, except the one for [pytest](#pytest):
 

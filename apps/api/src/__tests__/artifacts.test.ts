@@ -1,3 +1,4 @@
+import { artifactPresignResponseSchema } from '@flakemetry/contracts'
 import { createPrismaClient, generateToken, hashToken } from '@flakemetry/db'
 import { signArtifacts } from '@flakemetry/queries'
 import { createMemoryObjectStore } from '@flakemetry/storage'
@@ -57,6 +58,37 @@ describe.skipIf(!hasDb)('POST /v1/artifacts/presign', () => {
     expect(body.items[0]?.key).toContain(`proj/${projectId}/run/gh-990001-1/0/shot.png`)
     expect(body.items[0]?.uploadUrl).toContain('upload=1')
     expect(body.items[0]?.uploadUrl).toContain('len=2048')
+  })
+
+  it('gives each attachment its own object, also to a client that asks for one name twice', async () => {
+    const { raw } = await seedToken()
+    app = buildApp({ prisma, store: createMemoryObjectStore() })
+    const names = ['shot.png', 'shot.png', 'log file', 'log-file']
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/v1/artifacts/presign',
+      headers: { authorization: `Bearer ${raw}` },
+      payload: {
+        idempotencyKey: 'gh-990001-1',
+        artifacts: [
+          ...names.map((name) => ({ executionIndex: 0, name })),
+          { executionIndex: 1, name: 'shot.png' },
+        ].map((item) => ({ ...item, contentType: 'image/png', sizeBytes: 1 })),
+      },
+    })
+
+    expect(res.statusCode).toBe(200)
+    const { items } = artifactPresignResponseSchema.parse(res.json())
+    expect(items.map((item) => item.name)).toEqual([...names, 'shot.png'])
+    expect(items.map((item) => item.key.split('/run/gh-990001-1/')[1])).toEqual([
+      '0/shot.png',
+      '0/shot-2.png',
+      '0/log-file',
+      '0/log-file-2',
+      '1/shot.png',
+    ])
+    for (const item of items) expect(item.uploadUrl).toContain(`/${item.key}?`)
   })
 
   it('rate-limits presign requests per project', async () => {

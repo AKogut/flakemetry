@@ -307,8 +307,8 @@ describe('several workers of one CI run', () => {
     await runWorker({ cid: '1-0', env: ci })
 
     const [first, second] = [batchOf('0-0'), batchOf('1-0')]
-    expect(first.idempotencyKey).toBe('github_actions-4242-1-shard1-w0-0')
-    expect(second.idempotencyKey).toBe('github_actions-4242-1-shard1-w1-0')
+    expect(first.idempotencyKey).toMatch(/^github_actions-4242-1-shard1-w0-0-[0-9a-f]{12}$/)
+    expect(second.idempotencyKey).toMatch(/^github_actions-4242-1-shard1-w1-0-[0-9a-f]{12}$/)
     expect(first.executions).toHaveLength(4)
     expect(second.executions).toHaveLength(4)
   })

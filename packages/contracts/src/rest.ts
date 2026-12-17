@@ -101,7 +101,8 @@ export const REST_ENDPOINTS: readonly RestEndpoint[] = [
       'Request a presigned upload URL so a reporter can push screenshots, video and traces straight to object storage.',
     auth: 'ingest-token',
     request: { name: 'ArtifactPresignRequest', schema: artifactPresignRequestSchema },
-    response: '`{ url, key, headers }`, or `404` when artifact storage is disabled',
+    response:
+      '`200` with `{ items }`: one `{ executionIndex, name, key, uploadUrl }` for each artifact, in the order asked and with a `key` of its own. `501` when artifact storage is disabled',
   },
   {
     method: 'GET',

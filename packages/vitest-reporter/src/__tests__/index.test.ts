@@ -140,8 +140,8 @@ describe('a sharded Vitest run', () => {
   }
 
   it('gives each shard its own idempotency key, so the second is not dropped as a re-delivery', async () => {
-    expect(await keyForShard(1)).toBe('github_actions-9000001-1-shard1')
-    expect(await keyForShard(2)).toBe('github_actions-9000001-1-shard2')
+    expect(await keyForShard(1)).toMatch(/^github_actions-9000001-1-shard1-[0-9a-f]{12}$/)
+    expect(await keyForShard(2)).toMatch(/^github_actions-9000001-1-shard2-[0-9a-f]{12}$/)
   })
 })
 

@@ -61,6 +61,55 @@ export const artifactRefSchema = z.object({
   sizeBytes: z.number().int().nonnegative().max(MAX_ARTIFACT_BYTES).nullish(),
 })
 
+const MAX_OBJECT_KEY_SEGMENT_LENGTH = 120
+const UNNAMED_OBJECT = 'artifact'
+
+const keepSafeCharacters = (value: string): string =>
+  value
+    .replace(/[^a-zA-Z0-9._-]+/g, '-')
+    .replace(/\.\.+/g, '-')
+    .replace(/-{2,}/g, '-')
+    .replace(/^[-.]+|(?<![-.])[-.]+$/g, '')
+
+export const sanitizeObjectKeySegment = (value: string): string =>
+  keepSafeCharacters(value).slice(0, MAX_OBJECT_KEY_SEGMENT_LENGTH) || UNNAMED_OBJECT
+
+const numberedArtifactName = (name: string, copy: number): string => {
+  const whole = name.trimEnd()
+  const extension = /\.[a-zA-Z0-9]{1,16}$/.exec(whole)?.[0] ?? ''
+  const ending = `-${copy}${extension}`
+  const stem = keepSafeCharacters(whole.slice(0, whole.length - extension.length))
+  const room = MAX_OBJECT_KEY_SEGMENT_LENGTH - ending.length
+  return sanitizeObjectKeySegment(`${stem.slice(0, room) || UNNAMED_OBJECT}${ending}`)
+}
+
+export interface NamedArtifact {
+  executionIndex: number
+  name: string
+}
+
+export const distinctArtifactNames = (artifacts: readonly NamedArtifact[]): string[] => {
+  const objectOf = ({ executionIndex, name }: NamedArtifact): string =>
+    `${executionIndex}/${sanitizeObjectKeySegment(name)}`
+  const taken = new Set(artifacts.map(objectOf))
+  const copies = new Map<string, number>()
+
+  return artifacts.map((artifact) => {
+    const wanted = objectOf(artifact)
+    let copy = copies.get(wanted) ?? 0
+    let asked = artifact
+    if (copy > 0) {
+      do {
+        copy += 1
+        asked = { ...artifact, name: numberedArtifactName(artifact.name, copy) }
+      } while (taken.has(objectOf(asked)))
+      taken.add(objectOf(asked))
+    }
+    copies.set(wanted, Math.max(copy, 1))
+    return asked.name
+  })
+}
+
 export const MAX_SPANS_PER_EXECUTION = 500
 export const MAX_SPANS_PER_TRACE = 100_000
 

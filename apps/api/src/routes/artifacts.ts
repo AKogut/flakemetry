@@ -1,4 +1,8 @@
-import { artifactPresignRequestSchema, isAllowedArtifactContentType } from '@flakemetry/contracts'
+import {
+  artifactPresignRequestSchema,
+  distinctArtifactNames,
+  isAllowedArtifactContentType,
+} from '@flakemetry/contracts'
 import { artifactKey } from '@flakemetry/storage'
 import type { FastifyInstance } from 'fastify'
 
@@ -48,14 +52,15 @@ export const registerArtifactRoutes = (app: FastifyInstance, deps: RouteDeps): v
         .send({ error: 'unsupported_content_type', contentType: rejected.contentType })
     }
 
+    const objectNames = distinctArtifactNames(parsed.data.artifacts)
     const items = await Promise.all(
-      parsed.data.artifacts.map(async (artifact) => {
+      parsed.data.artifacts.map(async (artifact, index) => {
         const key = artifactKey({
           orgId: project.orgId,
           projectId: project.projectId,
           idempotencyKey: parsed.data.idempotencyKey,
           executionIndex: artifact.executionIndex,
-          name: artifact.name,
+          name: objectNames[index]!,
         })
         return {
           executionIndex: artifact.executionIndex,

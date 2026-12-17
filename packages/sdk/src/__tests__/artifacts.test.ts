@@ -1,7 +1,9 @@
 import {
+  type ArtifactPresignRequest,
   type ArtifactRef,
   MAX_ARTIFACT_BYTES,
   MAX_ARTIFACTS_PER_PRESIGN,
+  sanitizeObjectKeySegment,
 } from '@flakemetry/contracts'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -129,5 +131,89 @@ describe('uploadArtifacts', () => {
         deps: { fetchImpl, readFile },
       }),
     ).rejects.toThrow(/503/)
+  })
+})
+
+describe('attachments of one execution', () => {
+  const uploadTo = async (
+    stored: Map<string, string>,
+    executions: { artifacts: ArtifactRef[] }[],
+  ) => {
+    const asked: string[][] = []
+    const fetchImpl = (async (url: string, init: RequestInit) => {
+      if (!url.endsWith('/v1/artifacts/presign')) {
+        stored.set(url, new TextDecoder().decode(init.body as Uint8Array))
+        return { ok: true, status: 200 } as Response
+      }
+      const { artifacts } = JSON.parse(init.body as string) as ArtifactPresignRequest
+      asked.push(artifacts.map(({ name }) => name))
+      const items = artifacts.map(({ executionIndex, name }) => {
+        const key = `https://store.local/${executionIndex}/${sanitizeObjectKeySegment(name)}`
+        return { executionIndex, name, key, uploadUrl: key }
+      })
+      return { ok: true, status: 200, json: async () => ({ items }) } as Response
+    }) as unknown as typeof fetch
+
+    const result = await uploadArtifacts({
+      endpoint: 'http://api.local',
+      token: 'fmk_x',
+      idempotencyKey: 'k12345678',
+      rootDir: '/',
+      executions,
+      deps: { fetchImpl, readFile: (path) => new TextEncoder().encode(`bytes of ${path}`) },
+    })
+    return { ...result, asked }
+  }
+
+  const named = (...names: string[]): ArtifactRef[] =>
+    names.map((name, index) => ({ name, contentType: 'image/png', path: `/${index}.png` }))
+
+  const bytesOf = (stored: Map<string, string>, refs: ArtifactRef[]) =>
+    refs.map((ref) => stored.get(ref.key ?? ''))
+
+  const ownBytes = (refs: ArtifactRef[]) => refs.map((ref) => `bytes of ${ref.path}`)
+
+  it('keeps the bytes of each one when two have the same name', async () => {
+    const stored = new Map<string, string>()
+    const refs = named('shot.png', 'shot.png')
+
+    const { uploaded, skipped, asked } = await uploadTo(stored, [{ artifacts: refs }])
+
+    expect({ uploaded, skipped }).toEqual({ uploaded: 2, skipped: 0 })
+    expect(bytesOf(stored, refs)).toEqual(ownBytes(refs))
+    expect(asked).toEqual([['shot.png', 'shot-2.png']])
+    expect(refs.map((ref) => ref.name)).toEqual(['shot.png', 'shot.png'])
+  })
+
+  it('keeps the bytes of each one when two names become one object', async () => {
+    const stored = new Map<string, string>()
+    const refs = named('log file', 'log-file')
+
+    await uploadTo(stored, [{ artifacts: refs }])
+
+    expect(bytesOf(stored, refs)).toEqual(ownBytes(refs))
+    expect(refs.map((ref) => ref.name)).toEqual(['log file', 'log-file'])
+  })
+
+  it('keeps the bytes of each one when the same names meet across two requests', async () => {
+    const stored = new Map<string, string>()
+    const others = Array.from({ length: MAX_ARTIFACTS_PER_PRESIGN - 1 }, (_, index) => `n${index}`)
+    const refs = named(...others, 'shot', 'shot')
+
+    const { asked } = await uploadTo(stored, [{ artifacts: refs }])
+
+    expect(asked.map((names) => names.length)).toEqual([MAX_ARTIFACTS_PER_PRESIGN, 1])
+    expect(bytesOf(stored, refs)).toEqual(ownBytes(refs))
+  })
+
+  it('leaves what was sent before as it is when the rest goes later', async () => {
+    const stored = new Map<string, string>()
+    const refs = named('shot', 'shot')
+    refs[0]!.key = 'https://store.local/0/shot'
+    stored.set(refs[0]!.key, 'bytes of /0.png')
+
+    await uploadTo(stored, [{ artifacts: refs }])
+
+    expect(bytesOf(stored, refs)).toEqual(ownBytes(refs))
   })
 })

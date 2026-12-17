@@ -1,3 +1,7 @@
+import { createHash } from 'node:crypto'
+
+import { sanitizeObjectKeySegment } from '@flakemetry/contracts'
+
 export interface StoredObject {
   key: string
   size: number
@@ -21,17 +25,6 @@ export interface ObjectStore {
 export const DEFAULT_UPLOAD_TTL_SECONDS = 900
 export const DEFAULT_DOWNLOAD_TTL_SECONDS = 900
 
-const UNSAFE_SEGMENT = /[^a-zA-Z0-9._-]+/g
-
-export const sanitizeSegment = (value: string): string => {
-  const cleaned = value
-    .replace(UNSAFE_SEGMENT, '-')
-    .replace(/\.\.+/g, '-')
-    .replace(/-{2,}/g, '-')
-    .replace(/^[-.]+|[-.]+$/g, '')
-  return cleaned.length > 0 ? cleaned.slice(0, 120) : 'artifact'
-}
-
 export interface ArtifactKeyParts {
   orgId: string
   projectId: string
@@ -40,19 +33,29 @@ export interface ArtifactKeyParts {
   name: string
 }
 
+const KEY_DIGEST_LENGTH = 12
+
+const runSegment = (idempotencyKey: string): string => {
+  const segment = sanitizeObjectKeySegment(idempotencyKey)
+  if (segment === idempotencyKey) return segment
+  const digest = createHash('sha256').update(idempotencyKey).digest('hex')
+  return `${segment}-${digest.slice(0, KEY_DIGEST_LENGTH)}`
+}
+
 export const artifactKey = (parts: ArtifactKeyParts): string =>
   [
     'org',
-    sanitizeSegment(parts.orgId),
+    sanitizeObjectKeySegment(parts.orgId),
     'proj',
-    sanitizeSegment(parts.projectId),
+    sanitizeObjectKeySegment(parts.projectId),
     'run',
-    sanitizeSegment(parts.idempotencyKey),
+    runSegment(parts.idempotencyKey),
     String(parts.executionIndex),
-    sanitizeSegment(parts.name),
+    sanitizeObjectKeySegment(parts.name),
   ].join('/')
 
-export const orgArtifactPrefix = (orgId: string): string => `org/${sanitizeSegment(orgId)}/`
+export const orgArtifactPrefix = (orgId: string): string =>
+  `org/${sanitizeObjectKeySegment(orgId)}/`
 
 export const projectArtifactPrefix = (orgId: string, projectId: string): string =>
-  `org/${sanitizeSegment(orgId)}/proj/${sanitizeSegment(projectId)}/`
+  `org/${sanitizeObjectKeySegment(orgId)}/proj/${sanitizeObjectKeySegment(projectId)}/`

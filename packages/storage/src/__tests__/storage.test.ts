@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { createMemoryObjectStore } from '../memory'
 import { resolveObjectStore } from '../resolve'
 import { pruneArtifacts, pruneArtifactsToSize } from '../retention'
-import { artifactKey, projectArtifactPrefix, sanitizeSegment } from '../store'
+import { artifactKey, projectArtifactPrefix } from '../store'
 
 describe('artifact keys', () => {
   it('namespaces by org, project, run, execution index and sanitizes the name', () => {
@@ -21,9 +21,19 @@ describe('artifact keys', () => {
     expect(key.startsWith(projectArtifactPrefix('org-1', 'proj-1'))).toBe(true)
   })
 
+  const keyOf = (idempotencyKey: string, name = 'shot.png') =>
+    artifactKey({ orgId: 'o', projectId: 'p', idempotencyKey, executionIndex: 0, name })
+
   it('never lets a name escape its prefix', () => {
-    expect(sanitizeSegment('../../etc/passwd')).toBe('etc-passwd')
-    expect(sanitizeSegment('   ')).toBe('artifact')
+    expect(keyOf('gh-42-1', '../../etc/passwd')).toBe('org/o/proj/p/run/gh-42-1/0/etc-passwd')
+    expect(keyOf('gh-42-1', '   ')).toBe('org/o/proj/p/run/gh-42-1/0/artifact')
+  })
+
+  it('gives every run its own place, whatever its key looks like', () => {
+    const long = 'k'.repeat(120)
+    const keys = ['nightly a', 'nightly-a', 'nightly/a', long, `${long}-shard1`, `${long}-shard2`]
+    expect(new Set(keys.map((key) => keyOf(key))).size).toBe(keys.length)
+    expect(keyOf('nightly-a')).toBe('org/o/proj/p/run/nightly-a/0/shot.png')
   })
 })
 
