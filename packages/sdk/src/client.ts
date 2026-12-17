@@ -13,17 +13,26 @@ import {
   ingestAckSchema,
   type IngestRunBatch,
   ingestRunBatchSchema,
+  MAX_REQUEST_BYTES,
 } from '@flakemetry/contracts'
 
 import { trimTrailingSlashes } from './endpoint'
+import { exportBatchOverOtlp } from './exporter'
+import { reportCut } from './fit'
 import { reasonOf } from './guard'
 import { splitBatch } from './parts'
+import { OutOfTime, Requests } from './requests'
 
 export interface IngestClientOptions {
   endpoint: string
   token: string
   fetchImpl?: typeof fetch
   bufferDir?: string | null
+  transport?: 'otlp' | 'json'
+  project?: string
+  compression?: boolean
+  timeoutMs?: number
+  requests?: Requests
   now?: () => number
 }
 
@@ -34,11 +43,14 @@ export interface IngestResult {
   buffered?: boolean
   bufferError?: string
   error?: string
+  otlpError?: string
+  outOfTime?: boolean
 }
 
 export interface FlushResult {
   flushed: number
   remaining: number
+  outOfTime?: string
 }
 
 export const INGEST_PATH = '/v1/ingest'
@@ -47,6 +59,7 @@ export const combineResults = (results: readonly IngestResult[]): IngestResult =
   const [first] = results
   if (first && results.length === 1) return first
 
+  const otlpError = results.find((result) => result.otlpError)?.otlpError
   const failed = results.filter((result) => !result.ok)
   const [failure] = failed
   if (failure) {
@@ -57,6 +70,8 @@ export const combineResults = (results: readonly IngestResult[]): IngestResult =
       error: `${failed.length} of ${results.length} parts not sent: ${reason}`,
       buffered: failed.every((result) => result.buffered),
       bufferError: failed.find((result) => result.bufferError)?.bufferError,
+      ...(failed.some((result) => result.outOfTime) ? { outOfTime: true } : {}),
+      ...(otlpError ? { otlpError } : {}),
     }
   }
 
@@ -65,6 +80,7 @@ export const combineResults = (results: readonly IngestResult[]): IngestResult =
   return {
     ok: true,
     status: first?.status,
+    ...(otlpError ? { otlpError } : {}),
     ...(ack && acks.length === results.length
       ? {
           ack: {
@@ -77,19 +93,26 @@ export const combineResults = (results: readonly IngestResult[]): IngestResult =
   }
 }
 
+const failureOf = (error: unknown): IngestResult => ({
+  ok: false,
+  error: reasonOf(error),
+  ...(error instanceof OutOfTime ? { outOfTime: true } : {}),
+})
+
 export class IngestClient {
   private readonly endpoint: string
-  private readonly token: string
-  private readonly fetchImpl: typeof fetch
   private readonly bufferDir: string | null
   private readonly now: () => number
 
-  constructor(options: IngestClientOptions) {
+  constructor(private readonly options: IngestClientOptions) {
     this.endpoint = trimTrailingSlashes(options.endpoint)
-    this.token = options.token
-    this.fetchImpl = options.fetchImpl ?? globalThis.fetch
     this.bufferDir = options.bufferDir ?? null
     this.now = options.now ?? (() => Date.now())
+  }
+
+  private requests(): Requests {
+    const { requests, timeoutMs, fetchImpl } = this.options
+    return requests ?? new Requests({ timeoutMs, fetchImpl })
   }
 
   private buffer(batch: IngestRunBatch): Pick<IngestResult, 'buffered' | 'bufferError'> {
@@ -104,31 +127,78 @@ export class IngestClient {
     }
   }
 
-  private async post(batch: IngestRunBatch): Promise<IngestResult> {
+  private async post(
+    requests: Requests,
+    batch: IngestRunBatch,
+    body: string,
+  ): Promise<IngestResult> {
+    const headers = {
+      'content-type': 'application/json',
+      authorization: `Bearer ${this.options.token}`,
+      'idempotency-key': batch.idempotencyKey,
+    }
     try {
-      const response = await this.fetchImpl(`${this.endpoint}${INGEST_PATH}`, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          authorization: `Bearer ${this.token}`,
-          'idempotency-key': batch.idempotencyKey,
+      return await requests.send(
+        `${this.endpoint}${INGEST_PATH}`,
+        { method: 'POST', headers, body },
+        async (response) => {
+          const { ok, status } = response
+          return ok
+            ? { ok, status, ack: ingestAckSchema.parse(await response.json()) }
+            : { ok, status }
         },
-        body: JSON.stringify(batch),
-      })
-
-      if (!response.ok) return { ok: false, status: response.status }
-
-      const ack = ingestAckSchema.parse(await response.json())
-      return { ok: true, status: response.status, ack }
+      )
     } catch (error) {
-      return { ok: false, error: reasonOf(error) }
+      return failureOf(error)
     }
   }
 
+  private async export(requests: Requests, batch: IngestRunBatch): Promise<IngestResult> {
+    const { token, project = 'local/project', compression } = this.options
+    try {
+      await exportBatchOverOtlp(batch, {
+        endpoint: this.endpoint,
+        token,
+        project,
+        compression,
+        requests,
+      })
+      const ack = {
+        receiptId: batch.idempotencyKey,
+        acceptedExecutions: batch.executions.length,
+      }
+      return { ok: true, status: 200, ack }
+    } catch (error) {
+      return failureOf(error)
+    }
+  }
+
+  private async sendPart(
+    requests: Requests,
+    batch: IngestRunBatch,
+    earlierOtlpError?: string,
+  ): Promise<IngestResult> {
+    const startWithOtlp = this.options.transport === 'otlp' && !earlierOtlpError
+    const exported = startWithOtlp ? await this.export(requests, batch) : null
+    if (exported?.ok || exported?.outOfTime) return exported
+
+    const body = JSON.stringify(batch)
+    if (Buffer.byteLength(body) > MAX_REQUEST_BYTES) {
+      return exported ?? (await this.export(requests, batch))
+    }
+    const posted = await this.post(requests, batch, body)
+    const otlpError = exported?.error ?? earlierOtlpError
+    return otlpError ? { ...posted, otlpError } : posted
+  }
+
   async send(batch: IngestRunBatch): Promise<IngestResult> {
+    const requests = this.requests()
+    const { parts, cut } = splitBatch(batch)
+    reportCut(cut)
     const results: IngestResult[] = []
-    for (const part of splitBatch(batch)) {
-      const result = await this.post(part)
+    for (const part of parts) {
+      const otlpError = results.find((result) => result.otlpError)?.otlpError
+      const result = await this.sendPart(requests, part, otlpError)
       results.push(result.ok ? result : { ...result, ...this.buffer(part) })
     }
     return combineResults(results)
@@ -137,12 +207,18 @@ export class IngestClient {
   async flushBuffered(): Promise<FlushResult> {
     if (!this.bufferDir || !existsSync(this.bufferDir)) return { flushed: 0, remaining: 0 }
 
+    const requests = this.requests()
     const files = readdirSync(this.bufferDir).filter((name) => name.endsWith('.json'))
     let flushed = 0
     let remaining = 0
+    let outOfTime: string | undefined
 
     for (const name of files) {
       const path = join(this.bufferDir, name)
+      if (outOfTime) {
+        remaining += 1
+        continue
+      }
       let batch: IngestRunBatch
       try {
         const parsed = ingestRunBatchSchema.safeParse(JSON.parse(readFileSync(path, 'utf8')))
@@ -155,15 +231,16 @@ export class IngestClient {
         unlinkSync(path)
         continue
       }
-      const result = await this.post(batch)
+      const result = await this.sendPart(requests, batch)
       if (result.ok) {
         unlinkSync(path)
         flushed += 1
       } else {
         remaining += 1
+        if (result.outOfTime) outOfTime = result.error
       }
     }
 
-    return { flushed, remaining }
+    return { flushed, remaining, ...(outOfTime ? { outOfTime } : {}) }
   }
 }

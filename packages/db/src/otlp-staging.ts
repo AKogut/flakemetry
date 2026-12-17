@@ -1,11 +1,10 @@
 import { randomUUID } from 'node:crypto'
 
+import { MAX_SPANS_PER_TRACE } from '@flakemetry/contracts'
 import type { Prisma, PrismaClient } from '@prisma/client'
 
 import { IngestionQueue } from './queue'
 import { scrubStagedSpan } from './scrub'
-
-export const MAX_STAGED_SPANS_PER_TRACE = 100_000
 
 export const OTLP_TRANSACTION_LIMITS = { timeout: 120_000, maxWait: 15_000 }
 
@@ -79,7 +78,7 @@ export class OtlpStaging {
     private readonly prisma: PrismaClient,
     options: { maxSpansPerTrace?: number } = {},
   ) {
-    this.maxSpansPerTrace = options.maxSpansPerTrace ?? MAX_STAGED_SPANS_PER_TRACE
+    this.maxSpansPerTrace = options.maxSpansPerTrace ?? MAX_SPANS_PER_TRACE
   }
 
   async receive(input: ReceiveInput): Promise<ReceiveOutcome> {

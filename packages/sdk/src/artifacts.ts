@@ -11,6 +11,7 @@ import {
 } from '@flakemetry/contracts'
 
 import { trimTrailingSlashes } from './endpoint'
+import { OutOfTime, Requests } from './requests'
 
 export interface UploadArtifactsDeps {
   fetchImpl?: typeof fetch
@@ -23,26 +24,29 @@ export interface UploadArtifactsParams {
   idempotencyKey: string
   rootDir: string
   executions: readonly { artifacts?: ArtifactRef[] | null }[]
+  timeoutMs?: number
+  requests?: Requests
   deps?: UploadArtifactsDeps
 }
 
 export interface UploadArtifactsResult {
   uploaded: number
   skipped: number
+  outOfTime?: string
 }
 
 interface PendingArtifact {
   executionIndex: number
   ref: ArtifactRef
-  body: Uint8Array
+  body: Uint8Array<ArrayBuffer>
 }
 
 const uploadChunk = async (
   params: UploadArtifactsParams,
+  requests: Requests,
   pending: readonly PendingArtifact[],
-): Promise<number> => {
-  const fetchImpl = params.deps?.fetchImpl ?? fetch
-  const presignResponse = await fetchImpl(
+): Promise<void> => {
+  const presign: ArtifactPresignResponse = await requests.send(
     `${trimTrailingSlashes(params.endpoint)}/v1/artifacts/presign`,
     {
       method: 'POST',
@@ -57,17 +61,12 @@ const uploadChunk = async (
         })),
       }),
     },
+    async (response) => {
+      if (!response.ok) throw new Error(`presign failed with status ${response.status}`)
+      return artifactPresignResponseSchema.parse(await response.json())
+    },
   )
 
-  if (!presignResponse.ok) {
-    throw new Error(`presign failed with status ${presignResponse.status}`)
-  }
-
-  const presign: ArtifactPresignResponse = artifactPresignResponseSchema.parse(
-    await presignResponse.json(),
-  )
-
-  let uploaded = 0
   for (const item of presign.items) {
     const match = pending.find(
       (candidate) =>
@@ -75,51 +74,61 @@ const uploadChunk = async (
     )
     if (!match) continue
 
-    const put = await fetchImpl(item.uploadUrl, {
-      method: 'PUT',
-      headers: { 'content-type': match.ref.contentType },
-      body: match.body,
-    })
-    if (!put.ok) continue
+    const stored = await requests.send(
+      item.uploadUrl,
+      { method: 'PUT', headers: { 'content-type': match.ref.contentType }, body: match.body },
+      (response) => response.ok,
+    )
+    if (!stored) continue
 
     match.ref.key = item.key
     match.ref.sizeBytes = match.body.byteLength
-    uploaded += 1
   }
-
-  return uploaded
 }
 
 export const uploadArtifacts = async (
   params: UploadArtifactsParams,
 ): Promise<UploadArtifactsResult> => {
-  const readFile = params.deps?.readFile ?? ((path: string) => new Uint8Array(readFileSync(path)))
+  const { timeoutMs, deps } = params
+  const requests = params.requests ?? new Requests({ timeoutMs, fetchImpl: deps?.fetchImpl })
+  const readFile = deps?.readFile ?? ((path: string) => new Uint8Array(readFileSync(path)))
 
-  const readIfAllowed = (path: string): Uint8Array | null => {
+  const readIfAllowed = (path: string): Uint8Array<ArrayBuffer> | null => {
     try {
       const body = readFile(resolve(params.rootDir, path))
-      return body.byteLength > MAX_ARTIFACT_BYTES ? null : body
+      return body.byteLength > MAX_ARTIFACT_BYTES ? null : (body as Uint8Array<ArrayBuffer>)
     } catch {
       return null
     }
   }
 
-  let wanted = 0
-  let uploaded = 0
-  let pending: PendingArtifact[] = []
-  for (const [executionIndex, execution] of params.executions.entries()) {
-    for (const ref of execution.artifacts ?? []) {
-      if (ref.key || !isAllowedArtifactContentType(ref.contentType)) continue
-      wanted += 1
+  const wanted = params.executions.flatMap((execution, executionIndex) =>
+    (execution.artifacts ?? [])
+      .filter((ref) => !ref.key && isAllowedArtifactContentType(ref.contentType))
+      .map((ref) => ({ executionIndex, ref })),
+  )
+
+  const uploadAll = async (): Promise<void> => {
+    let pending: PendingArtifact[] = []
+    for (const { executionIndex, ref } of wanted) {
       const body = readIfAllowed(ref.path)
       if (!body) continue
       pending.push({ executionIndex, ref, body })
       if (pending.length < MAX_ARTIFACTS_PER_PRESIGN) continue
-      uploaded += await uploadChunk(params, pending)
+      await uploadChunk(params, requests, pending)
       pending = []
     }
+    if (pending.length > 0) await uploadChunk(params, requests, pending)
   }
-  if (pending.length > 0) uploaded += await uploadChunk(params, pending)
 
-  return { uploaded, skipped: wanted - uploaded }
+  let outOfTime: string | undefined
+  try {
+    await uploadAll()
+  } catch (error) {
+    if (!(error instanceof OutOfTime)) throw error
+    outOfTime = error.message
+  }
+
+  const uploaded = wanted.filter(({ ref }) => ref.key).length
+  return { uploaded, skipped: wanted.length - uploaded, ...(outOfTime ? { outOfTime } : {}) }
 }

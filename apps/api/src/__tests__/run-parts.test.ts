@@ -86,6 +86,16 @@ describe('storableRun', () => {
     )
   })
 
+  it('keeps a long error whole, because it is already past the limit of a request', () => {
+    const message = '"'.repeat(5 * 1024 * 1024)
+    const failed: JunitExecution = { ...passed('long'), status: 'fail', error: { message } }
+
+    const batches = batchesOf([...tests(MAX_EXECUTIONS_PER_BATCH), failed])
+
+    expect(batches.map(({ executions }) => executions.length)).toEqual([5000, 1])
+    expect(batches[1]?.executions[0]?.error?.message.length).toBe(message.length)
+  })
+
   it('says which field the contract refuses', () => {
     expect(storableRun(batchOf([passed('')]))).toMatchObject({
       ok: false,

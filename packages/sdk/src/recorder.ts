@@ -17,7 +17,6 @@ import {
 
 import { CONVENTIONS_VERSION } from './conventions'
 import { computeFingerprint, hashParams } from './fingerprint'
-import { type PartLimits, planParts, takeExecutions } from './parts'
 
 export interface RunContext {
   project: string
@@ -69,11 +68,6 @@ export interface RecordedTest {
 export interface RecordedTestWithIdentity extends RecordedTest {
   fingerprint: string
   paramsHash: string | null
-}
-
-export interface RecorderPart {
-  idempotencyKey: string
-  recorder: TestRunRecorder
 }
 
 const UNTITLED = '(no title)'
@@ -130,6 +124,17 @@ const usableTest = (test: RecordedTest, runStartedAt: Date | null): RecordedTest
   }
 }
 
+const stepsToKeep = (steps: readonly RecordedStep[]): Set<RecordedStep> => {
+  const kept = new Set<RecordedStep>()
+  const queue = [...steps]
+  for (const step of queue) {
+    if (kept.size >= MAX_SPANS_PER_EXECUTION) break
+    kept.add(step)
+    for (const child of step.children ?? []) queue.push(child)
+  }
+  return kept
+}
+
 export class TestRunRecorder {
   private readonly tests: RecordedTestWithIdentity[] = []
   private runStartedAt: Date | null = null
@@ -167,31 +172,17 @@ export class TestRunRecorder {
     return this.tests
   }
 
-  split(idempotencyKey: string, limits?: PartLimits): RecorderPart[] {
-    const { ciRunId } = this.context
-    const run = { idempotencyKey, ciRunId, status: this.runStatus, executions: this.tests }
-    const parts = planParts(run, limits)
-    if (parts.length === 1) return [{ idempotencyKey, recorder: this }]
-    return parts.map((part) => {
-      const recorder = new TestRunRecorder({ ...this.context, ciRunId: part.ciRunId })
-      recorder.runStartedAt = this.runStartedAt ?? this.tests[0]?.startedAt ?? null
-      recorder.runFinishedAt = this.runFinishedAt
-      recorder.runStatus = part.status
-      recorder.tests.push(...takeExecutions(this.tests, part.indices))
-      return { idempotencyKey: part.idempotencyKey, recorder }
-    })
-  }
-
   private flattenSteps(
     steps: readonly RecordedStep[],
     execIndex: number,
   ): { caseSpanId: string; spans: IngestSpan[] } {
     const caseSpanId = `x${execIndex}c`
     const spans: IngestSpan[] = []
+    const kept = stepsToKeep(steps)
     let counter = 0
     const walk = (nodes: readonly RecordedStep[], parentSpanId: string): void => {
       for (const node of nodes) {
-        if (spans.length >= MAX_SPANS_PER_EXECUTION) return
+        if (!kept.has(node)) continue
         const spanId = `x${execIndex}s${counter++}`
         spans.push({
           spanId,

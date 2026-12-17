@@ -208,13 +208,41 @@ each job. The runner's own shard wins over these, and they win over CI detection
 
 ## Large runs
 
-The server takes up to 5,000 executions in one request. A longer run is sent in parts, each stored
-as its own run with `-part1`, `-part2` and so on at the end of its key. All the attempts of one test
-stay in the same part. The parts share the CI run id, so the PR comment, the gate and the scores read
-them as one CI run, as they do with shards. Outside CI the key of the run takes the place of that id.
+The server takes up to 8 MB in one request
+([all the limits](/guide/usage-and-limits#what-one-run-may-carry)). The reporter knows the size of a
+run before it sends it. A larger run goes out in several OTLP exports, and the server puts them
+together into one run. This is also how it goes with `FLAKEMETRY_TRANSPORT=json`, because one JSON
+request has to hold the whole run. `FLAKEMETRY_COMPRESSION=gzip` makes the requests smaller on the
+wire but does not raise the limit, since the server counts the unpacked size.
+
+A run over 5,000 executions, 100,000 spans or 24 MB of results is sent in parts, each stored as its
+own run with `-part1`, `-part2` and so on at the end of its key. All the attempts of one test stay in
+the same part. The parts share the CI run id, so the PR comment, the gate and the scores read them as
+one CI run, as they do with shards. Outside CI the key of the run takes the place of that id.
+
+No test is left out because of its size. When one test alone is over 8 MB, the steps that do not fit
+are left out, and so is the end of an error text longer than 100,000 characters. One line on stderr
+says how many.
 
 The results file always holds the whole run, and `flakemetry upload` cuts it the same way, so a run
 the reporter has already sent is still recognised.
+
+## A slow or silent server
+
+A reporter never holds your test run for longer than its budget, and it never changes the exit code.
+
+| Variable | Option | Default | What it limits |
+| --- | --- | --- | --- |
+| `FLAKEMETRY_REQUEST_TIMEOUT_MS` | `timeoutMs` | `30000` | One request. Each whole megabyte it uploads adds a second, so a large video has time to arrive |
+| `FLAKEMETRY_DELIVERY_BUDGET_MS` | `budgetMs` | `300000` | Everything the reporter sends after the tests end |
+
+Artifacts, CODEOWNERS, notification routing and buffered runs go first and may use half of the
+budget. The run itself has the rest. A server that does not answer one request in time is not asked
+for the rest of those, only for the run, so a server that never answers costs two timeouts at most:
+one minute by default.
+
+What is not sent is skipped, with one line on stderr that names it. Set `FLAKEMETRY_BUFFER_DIR` to
+keep such a run on disk and send it with the next one.
 
 ## What a reporter sends
 

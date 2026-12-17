@@ -164,6 +164,11 @@ score of the tests it touched.
 - One trace holds at most 100,000 spans, five times the 5,000-case run. Past that, spans other
   than the run span are refused in the partial success and counted on the trace, which is
   assembled from what it has.
+- The reporters use this for a run larger than one body (#670). They cut it into exports of at most
+  8 MB and start another run, under the same CI run id, at 5,000 executions, 100,000 spans or 24 MB
+  of results. The last limit is the worker's memory, not the database's: with the 384 MB heap Node
+  takes in the chart's 768 MB container, a trace of 99,955 spans was assembled and processed at 41 MB
+  of results in 7 seconds, and at 65 MB the worker ran out of heap.
 - `FLAKEMETRY_MAX_STAGED_SPANS`, 2,000,000 by default, bounds the spans held for runs that have
   not been assembled. A request that would add to them is answered `503` with `Retry-After` once
   it is reached, as the queue does at its depth. A request that brings a whole run is still

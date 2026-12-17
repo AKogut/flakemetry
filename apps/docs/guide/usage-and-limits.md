@@ -7,6 +7,16 @@ Flakemetry costs money in two places: model tokens for root-cause analysis, and 
 - **Usage** (`/usage`, linked from the project list as *usage and limits*) is the operator's view. It shows every project in the workspaces you own or administer, with today's AI tokens, stored executions, rollup rows and artifact storage, each against its cap. A figure over its cap is shown in red.
 - **Settings → Data** shows the same figures for one project, along with its retention windows and the export.
 
+## What one run may carry
+
+| Limit | Value | What happens past it |
+| --- | --- | --- |
+| One request, counted after decompression | 8 MB | The server answers `413`. The reporters and the CLI [cut a larger run](/guide/reporters#large-runs) into several requests |
+| Executions in one stored run | 5,000 | A longer run is stored in parts that share one CI run |
+| Spans in one OpenTelemetry trace | 100,000 | The reporters and the CLI store a larger run in parts. From any other exporter the spans past the limit are refused |
+| Steps kept for one test | 500 | The rest are left out, the deepest first |
+| One artifact | 50 MB | The file is not uploaded, and the reporter says how many were not |
+
 ## How storage is tiered
 
 | Tier | What it holds | Kept |

@@ -85,16 +85,18 @@ applies. It does not become a number the policy never allows.
 
 | Variable | Effect |
 |---|---|
-| `FLAKEMETRY_TRANSPORT` | `otlp` (default) or `json` |
+| `FLAKEMETRY_TRANSPORT` | `otlp` (default) or `json`. One JSON request holds a whole run, so a run over 8 MB goes as several OTLP exports with either value |
+| `FLAKEMETRY_REQUEST_TIMEOUT_MS` | How long one request may go without an answer, in milliseconds (default `30000`). Each whole megabyte a request uploads adds a second. A server that does not answer in time is not asked again for the same kind of work, so one that never answers costs at most two timeouts. Anything but a positive number is ignored |
+| `FLAKEMETRY_DELIVERY_BUDGET_MS` | How long the whole delivery may take after the tests end, in milliseconds (default `300000`). Artifacts, CODEOWNERS, notification routing and buffered runs may use half of it, so there is always time left for the run. What does not fit is skipped, with one line on stderr, and the run is buffered when `FLAKEMETRY_BUFFER_DIR` is set. Anything but a positive number is ignored |
 | `FLAKEMETRY_BUFFER_DIR` | Directory to buffer runs to when delivery fails; replayed on the next run |
 | `FLAKEMETRY_SAMPLE_RATE` | Fraction (0–1) of **passing** runs to deliver; runs containing a failure or flake are always delivered |
-| `FLAKEMETRY_COMPRESSION` | `gzip` to compress OTLP export (the ingestion API decompresses gzip request bodies) |
+| `FLAKEMETRY_COMPRESSION` | `gzip` to compress OTLP export (the ingestion API decompresses gzip request bodies, and counts their size unpacked) |
 | `FLAKEMETRY_COMMIT_SHA` | Commit the run belongs to, when CI detection cannot find it — a run without one lands on `0000000`, and every run on that placeholder looks like the same commit to the scorer. It has to be a SHA of 7 to 40 hexadecimal characters: anything else, such as a tag, counts as missing, and the reporter says so on stderr |
 | `FLAKEMETRY_BRANCH` | Branch the run belongs to, same case; the fallback is `local` |
 | `FLAKEMETRY_SHARD_INDEX` / `FLAKEMETRY_SHARD_TOTAL` | Shard position (1-based) when a suite is split in a way the reporter cannot see. Playwright, Vitest, Jest and WebdriverIO `--shard` are read automatically and take precedence. Both variables are needed; a total of 1 is treated as unsharded |
 | `FLAKEMETRY_CODEOWNERS_FILE` | Explicit path to a CODEOWNERS file to sync; otherwise the reporter looks for `CODEOWNERS`, `.github/CODEOWNERS`, or `docs/CODEOWNERS` walking up from the test root |
 | `FLAKEMETRY_VARIANT` | The browser, platform or target this run covers, such as `ios` or `live`. Each variant keeps its own identity and history. Combined with the project (Playwright, Vitest, Jest) or the capability (WebdriverIO) when the reporter records one |
-| `FLAKEMETRY_IDEMPOTENCY_KEY` | Explicit idempotency key for the run; makes re-delivery safe. It is used as given when it has 8 to 128 characters, and otherwise gets a digest that brings it within them, while a different batch under the same key is still stored as its own run. A run of more than 5,000 executions is sent in parts, with `-part<number>` after the key. By default it is built from the CI provider, the run id and the attempt, with the shard, the variant and a digest of the results where they are needed to tell jobs apart. Outside CI each run gets a random one |
+| `FLAKEMETRY_IDEMPOTENCY_KEY` | Explicit idempotency key for the run; makes re-delivery safe. It is used as given when it has 8 to 128 characters, and otherwise gets a digest that brings it within them, while a different batch under the same key is still stored as its own run. A run [too large to be stored as one](https://akogut.github.io/flakemetry/guide/reporters#large-runs) is sent in parts, with `-part<number>` after the key. By default it is built from the CI provider, the run id and the attempt, with the shard, the variant and a digest of the results where they are needed to tell jobs apart. Outside CI each run gets a random one |
 
 The reporter also syncs the repo's CODEOWNERS to the project on each run, so the flaky board and per-owner filters attribute each test to its owning team or user.
 

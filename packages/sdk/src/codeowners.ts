@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
 import { trimTrailingSlashes } from './endpoint'
+import { Requests } from './requests'
 
 const LOCATIONS = ['CODEOWNERS', join('.github', 'CODEOWNERS'), join('docs', 'CODEOWNERS')]
 
@@ -43,18 +44,21 @@ export interface UploadCodeownersParams {
   token: string
   content: string
   fetchImpl?: typeof fetch
+  timeoutMs?: number
+  requests?: Requests
 }
 
 export const uploadCodeowners = async (params: UploadCodeownersParams): Promise<boolean> => {
-  const fetchImpl = params.fetchImpl ?? fetch
+  const { timeoutMs, fetchImpl } = params
+  const requests = params.requests ?? new Requests({ timeoutMs, fetchImpl })
   const endpoint = trimTrailingSlashes(params.endpoint)
-  const response = await fetchImpl(`${endpoint}/v1/codeowners`, {
-    method: 'PUT',
-    headers: {
-      authorization: `Bearer ${params.token}`,
-      'content-type': 'application/json',
-    },
-    body: JSON.stringify({ content: params.content }),
-  })
-  return response.ok
+  const headers = {
+    authorization: `Bearer ${params.token}`,
+    'content-type': 'application/json',
+  }
+  return requests.send(
+    `${endpoint}/v1/codeowners`,
+    { method: 'PUT', headers, body: JSON.stringify({ content: params.content }) },
+    (response) => response.ok,
+  )
 }

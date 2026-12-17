@@ -3,7 +3,7 @@ import {
   MAX_EXECUTIONS_PER_BATCH,
   recordedRunSchema,
 } from '@flakemetry/contracts'
-import { TestRunRecorder } from '@flakemetry/sdk'
+import { splitBatch } from '@flakemetry/sdk'
 
 export interface PayloadIssue {
   path: string
@@ -12,19 +12,6 @@ export interface PayloadIssue {
 
 export type StorableRun =
   { ok: true; batches: IngestRunBatch[] } | { ok: false; issues: PayloadIssue[] }
-
-const cutAsTheSdkDoes = (batch: IngestRunBatch): IngestRunBatch[] => {
-  const { variant, ...resource } = batch.resource
-  const recorder = new TestRunRecorder({ ...resource, project: '' })
-  recorder.startRun(batch.run.startedAt)
-  for (const execution of batch.executions) recorder.record(execution)
-  recorder.finishRun(batch.run.status, batch.run.finishedAt ?? batch.run.startedAt)
-
-  return recorder.split(batch.idempotencyKey).map(({ idempotencyKey, recorder: part }) => {
-    const cut = part.toIngestBatch(idempotencyKey)
-    return { ...cut, resource: { ...cut.resource, variant } }
-  })
-}
 
 export const storableRun = (candidate: IngestRunBatch): StorableRun => {
   const run = recordedRunSchema.safeParse(candidate)
@@ -40,7 +27,9 @@ export const storableRun = (candidate: IngestRunBatch): StorableRun => {
 
   const fits = (batch: IngestRunBatch): boolean =>
     batch.executions.length <= MAX_EXECUTIONS_PER_BATCH
-  const batches = fits(run.data) ? [run.data] : cutAsTheSdkDoes(run.data)
+  const batches = fits(run.data)
+    ? [run.data]
+    : splitBatch(run.data, { maxExecutionBytes: Infinity }).parts
   if (batches.every(fits)) return { ok: true, batches }
   return {
     ok: false,

@@ -11,6 +11,8 @@ import {
   timestampSchema,
 } from './common'
 
+export const MAX_REQUEST_BYTES = 8 * 1024 * 1024
+
 export const MAX_VARIANT_LENGTH = 100
 
 export const ingestResourceSchema = z.object({
@@ -60,6 +62,7 @@ export const artifactRefSchema = z.object({
 })
 
 export const MAX_SPANS_PER_EXECUTION = 500
+export const MAX_SPANS_PER_TRACE = 100_000
 
 export const spanKindSchema = z.enum(['step', 'http', 'browser', 'other'])
 

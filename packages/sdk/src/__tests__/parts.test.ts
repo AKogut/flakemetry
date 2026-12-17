@@ -116,10 +116,11 @@ describe('splitBatch', () => {
   })
 
   it('points a retry at its first attempt by the place it has in the part', () => {
-    const [, second] = splitBatch(
+    const { parts } = splitBatch(
       batch([passed, passed, { status: 'fail' }, { status: 'flaky', retryOfIndex: 2 }]),
       { maxExecutions: 2 },
     )
+    const second = parts[1]
 
     expect(second?.executions.map(({ title, retryOfIndex }) => [title, retryOfIndex])).toEqual([
       ['test 2', undefined],
@@ -128,7 +129,7 @@ describe('splitBatch', () => {
   })
 
   it('leaves the shard as it was, because a part is not a shard', () => {
-    const parts = splitBatch(batch([passed, passed]), { maxExecutions: 1 })
+    const { parts } = splitBatch(batch([passed, passed]), { maxExecutions: 1 })
 
     expect(parts.map(({ resource }) => [resource.shardIndex, resource.shardTotal])).toEqual([
       [2, 4],

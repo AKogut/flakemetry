@@ -56,8 +56,19 @@ const asRecord = (value: unknown): Capabilities | undefined =>
   value && typeof value === 'object' && !Array.isArray(value) ? (value as Capabilities) : undefined
 
 const deliveryOptions = (options: WdioReporterOptions): FlakemetryDeliveryOptions => {
-  const { endpoint, token, outputFile, transport, bufferDir, sampleRate, rng } = options
-  return { endpoint, token, outputFile, transport, bufferDir, sampleRate, rng }
+  const { endpoint, token, outputFile, transport, bufferDir } = options
+  const { sampleRate, rng, timeoutMs, budgetMs } = options
+  return {
+    endpoint,
+    token,
+    outputFile,
+    transport,
+    bufferDir,
+    sampleRate,
+    rng,
+    timeoutMs,
+    budgetMs,
+  }
 }
 
 export default class FlakemetryWdioReporter extends WDIOReporter {
