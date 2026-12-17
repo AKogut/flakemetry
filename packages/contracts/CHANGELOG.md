@@ -1,5 +1,23 @@
 # @flakemetry/contracts
 
+## 1.1.0
+
+### Minor Changes
+
+- 9dc9c98: `MAX_REQUEST_BYTES` is the size of a request body the server takes by default, and `MAX_SPANS_PER_TRACE` is how many spans it keeps for one trace. The values have not changed.
+- 5e69149: `recordedRunSchema` describes a results file: one run of any length, in the shape of an ingest batch. The limits of a batch are exported as `MAX_EXECUTIONS_PER_BATCH`, `MIN_IDEMPOTENCY_KEY_LENGTH`, `MAX_IDEMPOTENCY_KEY_LENGTH` and `MAX_VARIANT_LENGTH`. What the server accepts has not changed.
+
+### Patch Changes
+
+- 4e997e7: `parseJunitXml` reads a JUnit report as the tools write it:
+  
+  - Suites inside suites are read at any depth, so a PHPUnit report is no longer empty. A case without a `classname` takes the names of its suites from the outermost in, `Cart > When empty`.
+  - Empty fields get a default instead of a batch that the server refuses. That covers an empty `name`, `classname`, `file` and failure `message`, and a `time` too long to store.
+  - A `timestamp` that cannot be read is skipped, and the run is dated by its upload.
+  - Decimal and hexadecimal character references are decoded, also in attributes. A test stored before as `it&#39;s` is now `it's`. The server treats that as a rename, so in most cases the test keeps its history.
+  
+  Every other test keeps the identity it had. `junitIngestSchema` takes an idempotency key of at most 128 characters, the limit the server already had. `RestEndpoint` has an optional `errors`, the statuses an endpoint refuses with and why.
+
 ## 1.0.0
 
 ### Major Changes

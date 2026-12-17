@@ -1,5 +1,27 @@
 # @flakemetry/jest-reporter
 
+## 1.1.0
+
+### Minor Changes
+
+- 9dc9c98: A large run with many steps is no longer refused with `413` and lost. It is sent in several requests and stored as one run.
+  
+  A server that does not answer no longer holds the test run for minutes. One request may take 30 seconds and the whole delivery 5 minutes. Change that with the `timeoutMs` and `budgetMs` options, or with `FLAKEMETRY_REQUEST_TIMEOUT_MS` and `FLAKEMETRY_DELIVERY_BUDGET_MS`. What is left when the time is up is skipped with one line on stderr, and the run is buffered when `FLAKEMETRY_BUFFER_DIR` is set.
+
+### Patch Changes
+
+- 5e69149: The reporter no longer fails a green test run. Results that do not fit the contract, a `FLAKEMETRY_COMMIT_SHA` that is not a SHA and a results file that cannot be written used to end the run with exit code 1. Each is now one line on stderr, and the rest of the results are still sent.
+  
+  A run of more than 5,000 tests arrives, in parts of one CI run, and a test that throws an error with no message no longer loses the whole run.
+- ffe39af: A test that fails and then passes on a retry is recorded as flaky with plain `jest.retryTimes(n)`. Before, it was recorded as a pass unless `logErrorsBeforeRetry: true` was set. With that option on, the flaky test now also carries the error of its first failed try.
+- Updated dependencies [5e69149]
+- Updated dependencies [4e997e7]
+- Updated dependencies [9dc9c98]
+- Updated dependencies [9dc9c98]
+- Updated dependencies [5e69149]
+  - @flakemetry/sdk@1.2.0
+  - @flakemetry/contracts@1.1.0
+
 ## 1.0.2
 
 ### Patch Changes

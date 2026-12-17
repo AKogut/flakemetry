@@ -1,5 +1,28 @@
 # @flakemetry/sdk
 
+## 1.2.0
+
+### Minor Changes
+
+- 5e69149: `deliverRun` no longer rejects. A run that breaks the contract, a results file that cannot be written and a buffer directory that cannot be read each end as one line on stderr that says what was not sent and why, and whatever still can be sent is sent. `deliverSafely` and `recordSafely` give the same guard to the work a reporter does before it.
+  
+  A run of more than 5,000 executions is sent in parts that share one CI run id, with every attempt of a test in the same part. `toIngestBatch` returns the whole run, and `IngestClient.send` cuts it.
+  
+  One bad field no longer costs the run. An error with no message becomes `test failed`, a test or a step with no title becomes `(no title)`, a commit that is not a SHA counts as missing, and an idempotency key or a variant of the wrong length is fitted to the contract.
+- 9dc9c98: A run larger than the 8 MB the server takes in one request now arrives. The SDK knows the size before it sends, cuts the run into several OTLP exports, and the server puts them together into one run, also when the transport is `json`. Past 5,000 executions, 100,000 spans or 24 MB of results the run is stored in parts that share one CI run. Steps are left out only when one test alone does not fit, with one line on stderr.
+  
+  Every request has a timeout, 30 seconds by default, and `deliverRun` has a budget for everything it sends, 5 minutes by default. Set them with `timeoutMs` and `budgetMs`, or with `FLAKEMETRY_REQUEST_TIMEOUT_MS` and `FLAKEMETRY_DELIVERY_BUDGET_MS`. A server that accepts a connection and never answers no longer holds the test run for minutes. What is left is skipped with one line, and the run is buffered when a buffer directory is set.
+  
+  The OTLP export goes out through `fetch`, like every other request, so the `OTEL_EXPORTER_OTLP_*` variables meant for your own application no longer change it. A run that failed with no failing test, such as one with an error outside the tests, is now stored as failed over OTLP too, as it already was over JSON.
+
+### Patch Changes
+
+- Updated dependencies [4e997e7]
+- Updated dependencies [9dc9c98]
+- Updated dependencies [5e69149]
+  - @flakemetry/contracts@1.1.0
+  - @flakemetry/core@1.1.1
+
 ## 1.1.0
 
 ### Minor Changes
