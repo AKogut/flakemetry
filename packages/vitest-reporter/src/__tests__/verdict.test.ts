@@ -83,7 +83,9 @@ describe('the verdict Vitest gives', () => {
 
     expect(await runWith({ files, reason: 'failed' })).toEqual({
       status: 'failed',
-      failures: [['src/cart.test.ts', '', '(failed to load)', 'Cannot find module']],
+      failures: [
+        ['src/cart.test.ts', 'src/cart.test.ts', '(failed to load)', 'Cannot find module'],
+      ],
       executions: 1,
     })
   })
@@ -99,7 +101,12 @@ describe('the verdict Vitest gives', () => {
     expect(await runWith({ files: [fileOf([suite])], reason: 'failed' })).toEqual({
       status: 'failed',
       failures: [
-        ['src/cart.test.ts', 'checkout', '(error outside the tests)', 'the server is gone'],
+        [
+          'src/cart.test.ts',
+          'src/cart.test.ts > checkout',
+          '(error outside the tests)',
+          'the server is gone',
+        ],
       ],
       executions: 2,
     })
@@ -129,7 +136,7 @@ describe('the verdict Vitest gives', () => {
 
       expect(await runWith({ files: [fileOf([passing])], errors, hook })).toEqual({
         status: 'failed',
-        failures: [['src/cart.test.ts', '', '(error outside the tests)', 'late']],
+        failures: [['src/cart.test.ts', 'src/cart.test.ts', '(error outside the tests)', 'late']],
         executions: 2,
       })
     },
@@ -138,7 +145,7 @@ describe('the verdict Vitest gives', () => {
   it('keeps an unhandled error that belongs to no file', async () => {
     const { failures } = await runWith({ errors: [{ message: 'late' }] })
 
-    expect(failures).toEqual([['unknown', '', '(error outside the tests)', 'late']])
+    expect(failures).toEqual([['unknown', 'unknown', '(error outside the tests)', 'late']])
   })
 
   it('stays passed when the config ignores unhandled errors', async () => {

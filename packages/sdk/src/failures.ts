@@ -23,7 +23,7 @@ export const failuresOutsideTests = (failures: readonly FailureOutsideTests[]): 
   )
   return [...distinct.values()].map((failure) => ({
     ...failure,
-    suite: failure.suite ?? '',
+    suite: [failure.filePath, failure.suite].filter(Boolean).join(' > '),
     status: 'fail',
     attempt: 1,
     retryOfIndex: null,

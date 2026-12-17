@@ -159,7 +159,9 @@ const problemsOf = (batch, wanted) => {
       continue
     }
     if (!found.filePath.endsWith(filePath)) problems.push(`${title} is in ${found.filePath}`)
-    expect(`suite of ${title}`, found.suite, suite)
+    const outside = [FAILED_TO_LOAD, OUTSIDE_THE_TESTS].includes(title)
+    const path = [...(outside ? [found.filePath] : []), ...(suite ? [suite] : [])]
+    expect(`suite of ${title}`, found.suite, path.join(' > '))
     if (!message.test(found.error?.message)) {
       problems.push(`${title} says ${JSON.stringify(found.error?.message)}`)
     }

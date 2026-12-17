@@ -95,6 +95,15 @@ describe('planParts', () => {
     expect(parts.map((part) => part.status)).toEqual(['passed', 'failed'])
   })
 
+  it('keeps every part of a passed run passed, also the one with a failed first attempt', () => {
+    const parts = planParts(
+      run([{ status: 'fail' }, { status: 'flaky', retryOfIndex: 0 }, passed]),
+      { maxExecutions: 2 },
+    )
+
+    expect(parts.map((part) => part.status)).toEqual(['passed', 'passed'])
+  })
+
   it('calls every part failed when the run failed and every test recovered', () => {
     const parts = planParts(
       run([{ status: 'fail' }, { status: 'flaky', retryOfIndex: 0 }, passed], {

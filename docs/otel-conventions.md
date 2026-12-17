@@ -72,7 +72,7 @@ Required: `test.identity.fingerprint`, `test.title`, `test.file_path` and `test.
 | `fail` | `ERROR` (+ exception event carrying type / message / stack) |
 | `skip` | `UNSET` |
 
-The `test.run` span carries the verdict of the runner: `OK` when it passed and `ERROR` when it failed. A failure outside any test, such as a file that did not load or a hook that threw, is a `test.case` span with the status `fail`, its error and the title `(failed to load)` or `(error outside the tests)`.
+The `test.run` span carries the verdict of the runner: `OK` when it passed and `ERROR` when it failed. A failure outside any test, such as a file that did not load or a hook that threw, is a `test.case` span with the status `fail`, its error and the title `(failed to load)` or `(error outside the tests)`. Its `test.suite` starts with the file path: the L2 match below reads the suite and the title and not the path, and would take two such files for one that moved.
 
 ## Fingerprint (L1)
 

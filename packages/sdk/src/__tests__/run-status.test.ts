@@ -85,11 +85,20 @@ describe('failuresOutsideTests', () => {
     ...overrides,
   })
 
+  it('names the file in the suite, so the server does not take two files for one that moved', () => {
+    const suites = failuresOutsideTests([
+      failure(),
+      failure({ filePath: 'pay.spec.ts', suite: 'checkout > totals' }),
+    ]).map(({ suite }) => suite)
+
+    expect(suites).toEqual(['cart.spec.ts', 'pay.spec.ts > checkout > totals'])
+  })
+
   it('records each as a failed execution with its error', () => {
     expect(failuresOutsideTests([failure()])).toEqual([
       {
         filePath: 'cart.spec.ts',
-        suite: '',
+        suite: 'cart.spec.ts',
         title: '(failed to load)',
         status: 'fail',
         attempt: 1,

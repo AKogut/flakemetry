@@ -153,9 +153,10 @@ more failed execution, so the run shows why it is red:
 | `(error outside the tests)` | A hook that threw outside a test, an unhandled error, a global setup or teardown. In Playwright and WebdriverIO also a file that did not load |
 
 It stands under the file it came from, or under the Playwright config file when the error names no
-file. WebdriverIO does not give a reporter the error of a spec file that did not load, so the
-execution says only that, and the output of the worker has the reason. A failed hook that a runner
-reports as a test keeps the name the runner gave it.
+file. Its suite starts with the path of that file, so each file has a history of its own. WebdriverIO
+does not give a reporter the error of a spec file that did not load, so the execution says only that,
+and the output of the worker has the reason. A failed hook that a runner reports as a test keeps the
+name the runner gave it.
 
 Some failures no reporter can see. A Jest `globalSetup` that throws ends the run before the reporter
 starts, so no run is stored. A Jest or Vitest global teardown and the coverage thresholds of both
