@@ -2,3 +2,4 @@ editables
 hatchling
 pytest>=7.0
 pytest-rerunfailures>=12.0
+pytest-xdist>=3.0

@@ -9,13 +9,14 @@ import os
 import re
 import sys
 from dataclasses import dataclass
-from typing import Dict, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional
 
 CONTRACT_VERSION = "0.1.0"
 
 MIN_KEY_LENGTH = 8
 MAX_KEY_LENGTH = 128
 UNKNOWN_COMMIT = "0000000"
+CONTENT_DIGEST_LENGTH = 12
 
 _COMMIT_SHA = re.compile(r"[0-9a-fA-F]{7,40}")
 _PR_REF = re.compile(r"refs/pull/(\d+)/")
@@ -130,3 +131,31 @@ def build_idempotency_key(
     # The contract requires at least eight characters, which a bare commit sha
     # prefix would not always satisfy.
     return f"pytest-{context.commit_sha}-{os.getpid()}"
+
+
+def scope_key_to_content(
+    key: str, executions: List[Dict[str, Any]], env: Optional[Mapping[str, str]] = None
+) -> str:
+    """Keep two jobs of one CI run apart, and one run sent twice together."""
+    env = os.environ if env is None else env
+    if _pick(env.get("FLAKEMETRY_IDEMPOTENCY_KEY")):
+        return key
+    content = sorted(
+        json.dumps(
+            [
+                execution["filePath"],
+                execution["suite"],
+                execution["title"],
+                execution.get("params"),
+                execution["status"],
+                execution["attempt"],
+                execution["startedAt"],
+                execution["durationMs"],
+            ],
+            sort_keys=True,
+        )
+        for execution in executions
+    )
+    digest = hashlib.sha256("\n".join(content).encode("utf-8")).hexdigest()
+    room = MAX_KEY_LENGTH - CONTENT_DIGEST_LENGTH - 1
+    return f"{key[:room]}-{digest[:CONTENT_DIGEST_LENGTH]}"

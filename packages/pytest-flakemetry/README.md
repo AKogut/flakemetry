@@ -31,7 +31,7 @@ Or pass them explicitly, and write the batch to a file instead of uploading it:
 
 ```bash
 pytest --flakemetry-endpoint "$ENDPOINT" --flakemetry-token "$TOKEN"
-pytest --flakemetry-output flakemetry-results.json
+pytest --flakemetry-output=flakemetry-results.json
 ```
 
 | Option | Environment | Purpose |
@@ -55,6 +55,42 @@ strongest single signal the scoring model consumes.
 pip install pytest-rerunfailures
 pytest --reruns 2
 ```
+
+## Parallel runs
+
+[`pytest-xdist`](https://pypi.org/project/pytest-xdist/) works as it is. The run is sent once, by the
+process that started the workers, with the tests of all of them. A test that kills its worker is a
+failure of that test.
+
+Two jobs of one CI run, such as a matrix over Python versions, are stored as two runs. Set
+`FLAKEMETRY_VARIANT` in each job to score a test separately in each of them.
+
+## What identifies a test
+
+- **Its path from pytest's root directory**, from whichever directory you start pytest. A config file
+  fixes the root: `pytest.ini`, `pyproject.toml` with `[tool.pytest.ini_options]`, `tox.ini` or
+  `setup.cfg`. Without one the root depends on where you start and on the paths you pass, and the same
+  test can be stored twice. Write `--flakemetry-output=file` with the `=`, because pytest takes a file
+  given after a space for one of those paths.
+- **Its parameters.** A string, a number, a boolean or `None` is stored as its text. Any other value
+  is stored as the id pytest gives the case, so it does not change between runs. Pass `ids=` to name
+  such cases yourself. An id that pytest makes up, like `user0`, moves when a case is added above it.
+
+## What fails a run
+
+The run is passed or failed as pytest's exit code says. A run whose only failures passed on a rerun
+is passed, and an interrupted one is failed.
+
+A file that cannot be imported is recorded as a failed execution called `(failed to load)`, with its
+error, even when no test ran. An internal error of pytest is called `(error outside the tests)`. A
+broken `conftest.py` in the root or in its `tests` directory stops pytest before any plugin can
+report, so nothing is sent.
+
+## Large runs
+
+The server takes up to 8 MB and 5,000 executions in one request. A larger run is sent in parts that
+share one CI run id. Only when one test alone is over 8 MB is its error text cut, and one line on
+stderr says so. The file from `--flakemetry-output` always holds the whole run.
 
 ## Delivery never fails your build
 

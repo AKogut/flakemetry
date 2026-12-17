@@ -27,7 +27,7 @@ Source = "https://github.com/AKogut/flakemetry"
 flakemetry = "pytest_flakemetry.plugin"
 
 [project.optional-dependencies]
-dev = ["pytest-rerunfailures>=12.0"]
+dev = ["pytest-rerunfailures>=12.0", "pytest-xdist>=3.0"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/pytest_flakemetry"]

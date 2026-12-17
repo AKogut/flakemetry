@@ -124,16 +124,70 @@ test that passes on rerun is reported as flaky:
 pytest --reruns 2
 ```
 
+With [`pytest-xdist`](https://pypi.org/project/pytest-xdist/) the run is sent once, by the process
+that started the workers, with the tests of all of them. A test that kills its worker is recorded as
+a failure of that test.
+
+The run is passed or failed as pytest's exit code says, so one whose only failures passed on a rerun
+is passed, and one you interrupt is failed. A test that was cut short is left out.
+
+### Parameters
+
 Parameterized cases keep their values as structured params. Each set of values has its own history
 and score, and the test's page lists the sets of one test side by side.
+
+A string, a number, a boolean or `None` is stored as its text. Any other value, such as an object or
+a function, is stored as the id pytest gives the case, the part in brackets in `test_login[admin]`.
+An id that pytest makes up, like `user0`, counts the position in the list, so a case added above
+moves it. Give such cases their own ids to keep their history:
+
+```python
+@pytest.mark.parametrize("user", [User(admin=True), User()], ids=["admin", "guest"])
+```
+
+When the values of two cases read the same, such as `1` and `"1"`, the second one gets one more
+param, `duplicate no.`, and stays a test of its own.
+
+### The root directory
+
+A test is known by its path from pytest's
+[root directory](https://docs.pytest.org/en/stable/reference/customize.html#finding-the-rootdir), so
+it is the same test from whichever directory you start pytest. What fixes the root is a config file:
+`pytest.ini`, `pyproject.toml` with a `[tool.pytest.ini_options]` table, `tox.ini` or `setup.cfg`.
+Without one the root is the closest directory above both the place you start from and the paths you
+pass, so the same test started from two directories is stored twice.
+
+Write `--flakemetry-output=results.json` with the `=`. pytest looks for the root before it knows the
+options of plugins, so it takes a file given after a space for one of the paths.
+
+### Files that do not load
+
+A file that cannot be imported is a failed execution called `(failed to load)`, with its error, and
+the run is sent even when it has no tests. A `conftest.py` deeper in the project counts as such
+a file. One that pytest reads before it starts stops it with exit code 4 before any plugin can
+report, so nothing is sent. Those are the ones in the root, in a `test*` directory right under it and
+in a directory you name on the command line.
+
+An internal error of pytest, or workers that disagree on the list of tests, is a failed execution
+called `(error outside the tests)`. It fails the run, also when pytest-xdist exits with 0 after it.
+
+### Size
+
+A run over 8 MB or 5,000 executions is sent in parts, as in [Large runs](#large-runs). When one test
+alone is over 8 MB, its error text is cut at 100,000 characters and one line on stderr says so. The
+results file holds the whole run. `flakemetry upload` cuts that file in other places than the plugin
+does, so send a run over 8 MB one way or the other, not both.
+
+### What it does not do
 
 The plugin does less than the JavaScript reporters:
 
 - It detects GitHub Actions only. On any other CI set `FLAKEMETRY_COMMIT_SHA` and
   `FLAKEMETRY_BRANCH`, or every run lands on the commit `0000000` and the branch `local`, and the
   score takes them all for one commit.
-- It does not record which shard a run is. Give each parallel job its own `FLAKEMETRY_SHARD_INDEX`,
-  which keeps their keys apart.
+- It does not record which shard a run is. Parallel jobs still arrive as runs of their own, and on
+  GitHub Actions they share the CI run id. In a matrix over Python versions, set
+  [`FLAKEMETRY_VARIANT`](#variants) in each job to score a test separately on each version.
 - It folds the attempts of a retried test into one execution, `flaky` when the last one passed.
 - It sends results only: no screenshots or other artifacts, and no CODEOWNERS or notification
   routing.
