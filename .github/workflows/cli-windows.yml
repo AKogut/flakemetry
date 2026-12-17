@@ -41,7 +41,7 @@ jobs:
 
       - run: pnpm install --frozen-lockfile --filter "@flakemetry/cli..." --filter "."
 
-      - run: pnpm --filter "@flakemetry/cli..." run build
+      - run: pnpm --filter "@flakemetry/cli..." run build --no-publint --no-attw
 
       - run: pnpm --filter @flakemetry/cli exec vitest run src/__tests__/start-command.test.ts
 
