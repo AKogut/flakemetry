@@ -5,6 +5,7 @@ import {
   type ArtifactPresignResponse,
   artifactPresignResponseSchema,
   type ArtifactRef,
+  distinctArtifactNames,
   isAllowedArtifactContentType,
   MAX_ARTIFACT_BYTES,
   MAX_ARTIFACTS_PER_PRESIGN,
@@ -37,6 +38,7 @@ export interface UploadArtifactsResult {
 
 interface PendingArtifact {
   executionIndex: number
+  askedName: string
   ref: ArtifactRef
   body: Uint8Array<ArrayBuffer>
 }
@@ -55,7 +57,7 @@ const uploadChunk = async (
         idempotencyKey: params.idempotencyKey,
         artifacts: pending.map((item) => ({
           executionIndex: item.executionIndex,
-          name: item.ref.name,
+          name: item.askedName,
           contentType: item.ref.contentType,
           sizeBytes: item.body.byteLength,
         })),
@@ -70,7 +72,7 @@ const uploadChunk = async (
   for (const item of presign.items) {
     const match = pending.find(
       (candidate) =>
-        candidate.executionIndex === item.executionIndex && candidate.ref.name === item.name,
+        candidate.executionIndex === item.executionIndex && candidate.askedName === item.name,
     )
     if (!match) continue
 
@@ -102,18 +104,24 @@ export const uploadArtifacts = async (
     }
   }
 
-  const wanted = params.executions.flatMap((execution, executionIndex) =>
-    (execution.artifacts ?? [])
-      .filter((ref) => !ref.key && isAllowedArtifactContentType(ref.contentType))
-      .map((ref) => ({ executionIndex, ref })),
+  const recorded = params.executions.flatMap((execution, executionIndex) =>
+    (execution.artifacts ?? []).map((ref) => ({ executionIndex, name: ref.name, ref })),
   )
+  const askedNames = distinctArtifactNames(recorded)
+  const wanted = recorded
+    .map(({ executionIndex, ref }, index) => ({
+      executionIndex,
+      askedName: askedNames[index]!,
+      ref,
+    }))
+    .filter(({ ref }) => !ref.key && isAllowedArtifactContentType(ref.contentType))
 
   const uploadAll = async (): Promise<void> => {
     let pending: PendingArtifact[] = []
-    for (const { executionIndex, ref } of wanted) {
-      const body = readIfAllowed(ref.path)
+    for (const artifact of wanted) {
+      const body = readIfAllowed(artifact.ref.path)
       if (!body) continue
-      pending.push({ executionIndex, ref, body })
+      pending.push({ ...artifact, body })
       if (pending.length < MAX_ARTIFACTS_PER_PRESIGN) continue
       await uploadChunk(params, requests, pending)
       pending = []

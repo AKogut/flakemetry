@@ -171,6 +171,7 @@ describe('scopeKeyToContent', () => {
   const recorderWith = (
     durationMs: number,
     overrides: Partial<typeof context> & { shardIndex?: number } = {},
+    startedAt = new Date(0),
   ) => {
     const recorder = new TestRunRecorder({ ...context, ...overrides })
     recorder.record({
@@ -178,7 +179,7 @@ describe('scopeKeyToContent', () => {
       suite: '',
       title: 'logs in',
       status: 'pass',
-      startedAt: new Date(0),
+      startedAt,
       durationMs,
     })
     return recorder
@@ -198,27 +199,47 @@ describe('scopeKeyToContent', () => {
     )
   })
 
-  it('leaves a shard key alone, because the shard already makes it unique', () => {
-    expect(
-      scopeKeyToContent(
-        'github_actions-9000001-1-shard2',
-        recorderWith(100, { shardIndex: 2 }),
-        {},
-      ),
-    ).toBe('github_actions-9000001-1-shard2')
+  it('tells two jobs with the same shard number apart, such as one shard in two browsers', () => {
+    const key = 'github_actions-9000001-1-shard2'
+    const chromium = scopeKeyToContent(key, recorderWith(100, { shardIndex: 2 }), {})
+    const webkit = scopeKeyToContent(key, recorderWith(200, { shardIndex: 2 }), {})
+
+    expect(chromium).toMatch(/^github_actions-9000001-1-shard2-[0-9a-f]{12}$/)
+    expect(webkit).not.toBe(chromium)
+    expect(scopeKeyToContent(key, recorderWith(100, { shardIndex: 2 }), {})).toBe(chromium)
+  })
+
+  it('tells two jobs apart when their tests are so fast that every duration is the same', () => {
+    const key = 'github_actions-9000001-1-shard2'
+    const early = recorderWith(1, { shardIndex: 2 }, new Date(1_000))
+    const late = recorderWith(1, { shardIndex: 2 }, new Date(1_250))
+
+    expect(scopeKeyToContent(key, early, {})).not.toBe(scopeKeyToContent(key, late, {}))
+  })
+
+  it('keeps the key of a shard that ran no tests, because there is nothing to digest', () => {
+    const key = 'github_actions-9000001-1-shard2'
+    const empty = new TestRunRecorder({ ...context, shardIndex: 2 })
+    expect(scopeKeyToContent(key, empty, {})).toBe(key)
   })
 
   it('leaves an explicit key alone, because the person setting it chose it', () => {
-    expect(
-      scopeKeyToContent('custom-key-1234', recorderWith(100), {
-        FLAKEMETRY_IDEMPOTENCY_KEY: 'custom-key-1234',
-      }),
-    ).toBe('custom-key-1234')
+    const env = { FLAKEMETRY_IDEMPOTENCY_KEY: 'custom-key-1234' }
+    const sharded = recorderWith(100, { shardIndex: 2 })
+    expect(scopeKeyToContent('custom-key-1234', recorderWith(100), env)).toBe('custom-key-1234')
+    expect(scopeKeyToContent('custom-key-1234', sharded, env)).toBe('custom-key-1234')
   })
 
   it('stays within the longest key the batch schema accepts', () => {
     const key = scopeKeyToContent('k'.repeat(128), recorderWith(100), {})
     expect(key.length).toBeLessThanOrEqual(128)
+  })
+
+  it('still names the shard when the key has to be cut', () => {
+    const keyOf = (shardIndex: number) =>
+      scopeKeyToContent(`${'k'.repeat(114)}-shard${shardIndex}`, recorderWith(100), {})
+    expect(keyOf(1)).not.toBe(keyOf(2))
+    expect(keyOf(1).length).toBeLessThanOrEqual(128)
   })
 })
 

@@ -13,6 +13,7 @@ import {
   type IngestRunBatch,
   MAX_ARTIFACT_BYTES,
   MAX_ARTIFACTS_PER_PRESIGN,
+  sanitizeObjectKeySegment,
 } from '@flakemetry/contracts'
 import { writeResultsFile } from '@flakemetry/sdk'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -51,12 +52,10 @@ beforeEach(async () => {
         const asked = JSON.parse(body.toString()) as ArtifactPresignRequest
         presigned.push(asked)
         response.statusCode = presignStatus
-        const items = asked.artifacts.map(({ executionIndex, name }) => ({
-          executionIndex,
-          name,
-          key: `${executionIndex}/${name}`,
-          uploadUrl: `${endpoint}/bucket/${executionIndex}/${name}`,
-        }))
+        const items = asked.artifacts.map(({ executionIndex, name }) => {
+          const key = `${executionIndex}/${sanitizeObjectKeySegment(name)}`
+          return { executionIndex, name, key, uploadUrl: `${endpoint}/bucket/${key}` }
+        })
         response.end(JSON.stringify({ items }))
         return
       }
@@ -148,6 +147,13 @@ const keysIngested = (): (string | null | undefined)[] =>
     batch.executions.flatMap((execution) => (execution.artifacts ?? []).map((item) => item.key)),
   )
 
+const ingestedArtifacts = (): (ArtifactRef & { stored?: string })[] =>
+  ingested.flatMap((batch) =>
+    batch.executions.flatMap((execution) =>
+      (execution.artifacts ?? []).map((item) => ({ ...item, stored: stored.get(item.key ?? '') })),
+    ),
+  )
+
 describe.each([
   { name: 'flakemetry upload', send: withCli },
   { name: 'the GitHub Action', send: withAction },
@@ -225,6 +231,46 @@ describe.each([
     expect(ingested).toHaveLength(1)
   })
 
+  it.each([
+    { what: 'two with the same name', names: ['shot.png', 'shot.png'] },
+    { what: 'two whose names become one object', names: ['log file', 'log-file'] },
+    {
+      what: 'two with the same name in different requests',
+      names: [
+        ...Array.from({ length: MAX_ARTIFACTS_PER_PRESIGN - 1 }, (_, index) => `n${index}`),
+        'screenshot',
+        'screenshot',
+      ],
+    },
+    {
+      what: 'names that look like the ones it gives',
+      names: ['shot.png', 'shot.png', 'shot-2.png', 'x'.repeat(130), `${'x'.repeat(130)}.png`],
+    },
+  ])('keeps the bytes of every attachment of a test: $what', async ({ names }) => {
+    names.forEach((_, index) => put(`e2e/${index}.png`, `bytes of ${index}`))
+    record([names.map((name, index) => ref(`${index}.png`, { name }))])
+
+    const output = await send()
+
+    expect(output).toContain(`uploaded ${names.length} artifact(s)`)
+    expect(ingestedArtifacts().map((item) => item.stored)).toEqual(
+      names.map((_, index) => `bytes of ${index}`),
+    )
+    expect(ingestedArtifacts().map((item) => item.name)).toEqual(names)
+    expect(presigned[0]?.artifacts[0]?.name).toBe(names[0])
+  })
+
+  it('does not write over what the reporter has sent under the same name', async () => {
+    put('e2e/first.png', 'first')
+    put('e2e/second.png', 'second')
+    stored.set('0/screenshot', 'first')
+    record([[ref('first.png', { key: '0/screenshot' }), ref('second.png')]])
+
+    await send()
+
+    expect(ingestedArtifacts().map((item) => item.stored)).toEqual(['first', 'second'])
+  })
+
   it('does not send again what the reporter has sent', async () => {
     put('e2e/shot.png', 'pixels')
     record([[ref('shot.png', { key: 'sent/by/reporter' })]])
@@ -246,4 +292,28 @@ describe.each([
     expect(output).toContain('artifact upload skipped (presign failed with status 501)')
     expect(output).toContain('uploaded 1 execution(s)')
   })
+})
+
+it('the CLI and the Action ask for the same names', async () => {
+  const names = [
+    'a b',
+    'a-b',
+    'a.b.png ',
+    'a.b.png',
+    '截图.png',
+    '.',
+    'shot',
+    'shot',
+    'shot-2',
+    'y'.repeat(400),
+  ]
+  put('e2e/shot.png', 'pixels')
+  record([names.map((name) => ref('shot.png', { name }))])
+
+  await withCli()
+  await withAction()
+
+  const [cli, githubAction] = presigned.map((asked) => asked.artifacts.map((item) => item.name))
+  expect(githubAction).toEqual(cli)
+  expect(new Set(cli?.map(sanitizeObjectKeySegment)).size).toBe(names.length)
 })

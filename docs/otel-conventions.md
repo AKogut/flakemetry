@@ -31,7 +31,7 @@ Required: `flakemetry.project`, `ci.provider`, `vcs.commit_sha`, `vcs.branch` an
 | `vcs.branch` | `main` | branch |
 | `vcs.pr_number` | `42` | pull request, when applicable |
 | `flakemetry.trigger` | `push` | run trigger (`push`/`pull_request`/`schedule`/`manual`/`other`) |
-| `flakemetry.idempotency_key` | `gh-9000001-1` | one per ingested run; makes re-delivery safe (falls back to the run span trace id). A sharded run sends one key per shard (`-shard<index>`), jobs of a matrix get a digest of their results appended (`-<digest>`), and a run over 5,000 executions, 100,000 spans or 24 MB of results sends one key per part (`-part<number>`). The server treats a repeated key with different results as a new run |
+| `flakemetry.idempotency_key` | `gh-9000001-1` | one per ingested run; makes re-delivery safe (falls back to the run span trace id). A sharded run names its shard (`-shard<index>`), the JavaScript reporters end the key of a CI run with a digest of its results (`-<digest>`), so jobs with the same shard number stay apart, and a run over 5,000 executions, 100,000 spans or 24 MB of results sends one key per part (`-part<number>`). The server treats a repeated key with different results as a new run |
 | `flakemetry.contract_version` | `0.1.0` | conventions/contract version stamp |
 
 ## Run span attributes
