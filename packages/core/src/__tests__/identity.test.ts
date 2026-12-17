@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 
-import { collectPresentTitleKeys, type ExistingIdentity, resolveIdentity } from '../identity'
+import {
+  collectPresentTitleKeys,
+  type ExistingIdentity,
+  findAliasesOfOtherTests,
+  findMoveCandidates,
+  resolveIdentities,
+  resolveIdentity,
+} from '../identity'
 
 const existing: ExistingIdentity = {
   id: 'id-1',
@@ -246,5 +253,143 @@ describe('resolveIdentity neighbor context', () => {
       title: 'logs in now',
     }
     expect(resolveIdentity(candidate, [far, tie]).kind).toBe('new')
+  })
+})
+
+describe('resolveIdentities with one name in several files', () => {
+  const inPath = (filePath: string, title = 'renders') => ({
+    fingerprint: `fp:${filePath}:${title}`,
+    suite: '',
+    title,
+    paramsHash: null,
+    filePath,
+  })
+  const known = (filePath: string, title = 'renders', aliases: string[] = []) => ({
+    ...inPath(filePath, title),
+    id: `id:${filePath}`,
+    aliases,
+  })
+  const kinds = (...args: Parameters<typeof resolveIdentities>) =>
+    [...args[0]].map(({ fingerprint }) => {
+      const resolution = resolveIdentities(...args).get(fingerprint)!
+      return resolution.kind === 'new'
+        ? 'new'
+        : `${resolution.kind} ${resolution.identityId.slice(3)}`
+    })
+
+  it('starts a test for each file of the first run', () => {
+    expect(kinds([inPath('cart.ts'), inPath('login.ts'), inPath('cart.ts')], [])).toEqual([
+      'new',
+      'new',
+      'new',
+    ])
+  })
+
+  it('does not take a test that is still in the batch for a moved one', () => {
+    expect(kinds([inPath('login.ts'), inPath('cart.ts')], [known('cart.ts')])).toEqual([
+      'new',
+      'exact cart.ts',
+    ])
+  })
+
+  it('does not take a test that is in the batch at an alias for a moved one', () => {
+    const moved = known('cart.ts', 'renders', [inPath('shop/cart.ts').fingerprint])
+    expect(kinds([inPath('login.ts'), inPath('shop/cart.ts')], [moved])).toEqual([
+      'new',
+      'exact cart.ts',
+    ])
+  })
+
+  it('does not take a test seen elsewhere in the same code for a moved one', () => {
+    const existing = [known('cart.ts')]
+    expect(kinds([inPath('login.ts')], existing)).toEqual(['moved cart.ts'])
+    expect(
+      kinds([inPath('login.ts')], existing, { seenIdentityIds: new Set(['id:cart.ts']) }),
+    ).toEqual(['new'])
+  })
+
+  it('pairs the files of a moved folder by their names, in any case and with any separator', () => {
+    const existing = [known('src/cart.ts'), known('src/login.ts')]
+    expect(kinds([inPath('pages\\Login.ts'), inPath('pages/cart.ts')], existing)).toEqual([
+      'moved src/login.ts',
+      'moved src/cart.ts',
+    ])
+  })
+
+  it.each([
+    ['two known tests', ['c.ts'], ['a.ts', 'b.ts']],
+    ['two known tests with the name of the new file', ['c/x.ts'], ['a/x.ts', 'b/x.ts']],
+    ['two new files', ['b.ts', 'c.ts'], ['a.ts']],
+    ['two new files with the name of the known one', ['b/x.ts', 'c/x.ts'], ['a/x.ts']],
+  ])('starts new tests when %s could be the move', (_, arrived, missing) => {
+    const resolved = kinds(
+      arrived.map((path) => inPath(path)),
+      missing.map((path) => known(path)),
+    )
+    expect(resolved).toEqual(arrived.map(() => 'new'))
+  })
+
+  it('does not guess a rename once the move is ambiguous', () => {
+    const existing = [known('a.ts'), known('b.ts'), known('c.ts', 'renders ok')]
+    expect(kinds([inPath('c.ts')], existing)).toEqual(['new'])
+  })
+
+  it('still finds a rename when the test with the new title lives on in another file', () => {
+    const existing = [known('a.ts'), known('c.ts', 'renders ok')]
+    expect(kinds([inPath('a.ts'), inPath('c.ts')], existing)).toEqual([
+      'exact a.ts',
+      'renamed c.ts',
+    ])
+  })
+
+  it('never gives one known test to a moved and to a renamed one', () => {
+    const batch = [inPath('a.ts', 'renders ok'), inPath('b.ts')]
+    expect(kinds(batch, [known('a.ts')])).toEqual(['new', 'moved a.ts'])
+  })
+
+  it('names the known tests whose move is in question', () => {
+    const existing = [known('a.ts'), known('b.ts'), known('c.ts', 'logs in')]
+    const ids = (paths: string[]) =>
+      findMoveCandidates(
+        paths.map((path) => inPath(path)),
+        existing,
+      ).map(({ id }) => id)
+
+    expect(ids(['a.ts', 'b.ts'])).toEqual([])
+    expect(ids(['a.ts', 'd.ts'])).toEqual(['id:b.ts'])
+  })
+})
+
+describe('findAliasesOfOtherTests', () => {
+  const identity = {
+    fingerprint: 'own',
+    aliases: [
+      { fingerprint: 'first', moved: true },
+      { fingerprint: 'renamed', moved: false },
+      { fingerprint: 'second', moved: true },
+    ],
+  }
+
+  it.each([
+    [[], []],
+    [['own'], []],
+    [['second'], []],
+    [['own', 'first'], ['first']],
+    [['own', 'renamed'], []],
+    [['own', 'renamed', 'second'], ['second']],
+    [['first', 'second'], ['second']],
+    [
+      ['own', 'first', 'second'],
+      ['first', 'second'],
+    ],
+  ])('seen at %j, gives back %j', (seen, expected) => {
+    expect(findAliasesOfOtherTests(identity, new Set(seen))).toEqual(expected)
+  })
+
+  it('does not separate a place from itself when it is listed twice', () => {
+    const twice = { fingerprint: 'first', moved: true }
+    expect(
+      findAliasesOfOtherTests({ fingerprint: 'own', aliases: [twice, twice] }, new Set(['first'])),
+    ).toEqual([])
   })
 })

@@ -10,7 +10,7 @@ pnpm add @flakemetry/core
 
 ## Test identity
 
-A test keeps its history when the file it lives in moves or its title changes. `computeFingerprint` is the exact (L1) match; `resolveIdentity` falls back to a suite+title+params match (L2), then to a renamed test with the same file, suite and params and a similar title (L3: a token-Jaccard of at least `RENAME_CONFIDENCE_THRESHOLD`, with no other candidate within `RENAME_AMBIGUITY_MARGIN`), and records an alias so history stitches together.
+A test keeps its history when the file it lives in moves or its title changes. `computeFingerprint` is the exact (L1) match; `resolveIdentity` falls back to a suite+title+params match with a known test that is gone from its old file (L2), then to a renamed test with the same file, suite and params and a similar title (L3: a token-Jaccard of at least `RENAME_CONFIDENCE_THRESHOLD`, with no other candidate within `RENAME_AMBIGUITY_MARGIN`), and records an alias so history stitches together.
 
 ```ts
 import { computeFingerprint, resolveIdentity } from '@flakemetry/core'
@@ -25,6 +25,8 @@ const fingerprint = computeFingerprint({
 resolveIdentity({ fingerprint, suite: 'auth', title: 'logs in', paramsHash: null }, existing)
 // → { kind: 'moved', identityId, level: 'L2', addAlias } when only the path changed
 ```
+
+`resolveIdentities` does the same for all the tests of a run at once. It knows which known tests are still there, so two files with a test of the same name stay two tests. Name the tests you have seen elsewhere in the same code in `seenIdentityIds`. When several known tests could be the one that moved, they are paired by file name, and a pair that is not the only one is not made.
 
 ## Flaky scoring
 

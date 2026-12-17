@@ -525,6 +525,7 @@ describe.skipIf(!hasDb)('processJob', () => {
       prisma,
       batch({
         idempotencyKey: 'run-000002',
+        resource: { ...batch().resource, commitSha: 'def5678' },
         executions: [
           {
             filePath: 'e2e/auth/login.spec.ts',
@@ -550,6 +551,7 @@ describe.skipIf(!hasDb)('processJob', () => {
 
     const moved = batch({
       idempotencyKey: 'run-000002',
+      resource: { ...batch().resource, commitSha: 'def5678' },
       executions: [
         {
           filePath: 'e2e/auth/login.spec.ts',

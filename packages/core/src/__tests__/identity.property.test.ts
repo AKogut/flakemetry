@@ -2,7 +2,7 @@ import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 
 import { computeFingerprint, hashParams, normalizeFilePath } from '../fingerprint'
-import { type ExistingIdentity, resolveIdentity } from '../identity'
+import { type ExistingIdentity, resolveIdentities, resolveIdentity } from '../identity'
 
 const nonEmpty = fc.string({ minLength: 1, maxLength: 40 }).filter((s) => s.trim().length > 0)
 const filePath = fc
@@ -73,6 +73,86 @@ describe('identity properties', () => {
         }
 
         expect(resolveIdentity(afterMove, [stitched]).kind).toBe('exact')
+      }),
+    )
+  })
+
+  const folder = fc.constantFrom('src', 'lib', 'src/pages', 'e2e')
+  const file = fc.constantFrom('cart', 'login', 'search', 'index')
+  const place = fc.record({
+    filePath: fc.tuple(folder, file).map(([at, name]) => `${at}/${name}.spec.ts`),
+    title: fc.constantFrom('renders', 'renders ok', 'logs in'),
+  })
+  const placed = ({ filePath: path, title }: { filePath: string; title: string }) => ({
+    ...candidateFor(path, '', title, null),
+    filePath: path,
+  })
+  const places = fc.uniqueArray(place, { selector: (at) => placed(at).fingerprint, maxLength: 12 })
+  const knownTests = fc.uniqueArray(place, {
+    selector: (at) => placed(at).fingerprint,
+    maxLength: 8,
+  })
+  const knownAs = (known: { filePath: string; title: string }[]): ExistingIdentity[] =>
+    known.map((at, index) => ({ ...placed(at), id: `identity-${index}`, aliases: [] }))
+
+  it('never gives two tests of one batch to the same identity', () => {
+    fc.assert(
+      fc.property(places, knownTests, fc.array(fc.nat(7)), (batch, known, seen) => {
+        const resolutions = resolveIdentities(batch.map(placed), knownAs(known), {
+          seenIdentityIds: new Set(seen.map((index) => `identity-${index}`)),
+        })
+        const given = [...resolutions.values()].flatMap((resolution) =>
+          resolution.kind === 'new' ? [] : [resolution.identityId],
+        )
+
+        expect(resolutions.size).toBe(batch.length)
+        expect(new Set(given).size).toBe(given.length)
+      }),
+      { numRuns: 2000 },
+    )
+  })
+
+  it('never moves a test that was seen in the same code', () => {
+    fc.assert(
+      fc.property(places, knownTests, (batch, known) => {
+        const existing = knownAs(known)
+        const resolutions = resolveIdentities(batch.map(placed), existing, {
+          seenIdentityIds: new Set(existing.map(({ id }) => id)),
+        })
+
+        for (const { kind } of resolutions.values()) expect(['exact', 'new']).toContain(kind)
+      }),
+    )
+  })
+
+  it('finds the same moves in whatever order the files are reported', () => {
+    fc.assert(
+      fc.property(places, knownTests, fc.infiniteStream(fc.nat()), (batch, known, order) => {
+        const moves = (candidates: ReturnType<typeof placed>[]) =>
+          [...resolveIdentities(candidates, knownAs(known))]
+            .filter(([, { kind }]) => kind === 'moved')
+            .sort(([a], [b]) => a.localeCompare(b))
+        const shuffled = batch
+          .map((at) => ({ at, rank: order.next().value as number }))
+          .sort((a, b) => a.rank - b.rank)
+          .map(({ at }) => placed(at))
+
+        expect(moves(shuffled)).toEqual(moves(batch.map(placed)))
+      }),
+    )
+  })
+
+  it('moves every file of a folder with it, whatever the titles', () => {
+    const files = fc.uniqueArray(file, { minLength: 1 })
+    fc.assert(
+      fc.property(files, nonEmpty, (names, title) => {
+        const existing = knownAs(names.map((name) => ({ filePath: `src/${name}.ts`, title })))
+        const batch = names.map((name) => placed({ filePath: `src/pages/${name}.ts`, title }))
+        const resolutions = resolveIdentities(batch, existing)
+
+        expect(batch.map(({ fingerprint }) => resolutions.get(fingerprint))).toMatchObject(
+          existing.map(({ id }) => ({ kind: 'moved', identityId: id })),
+        )
       }),
     )
   })

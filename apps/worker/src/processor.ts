@@ -5,9 +5,8 @@ import type { FlakemetryPlugin, IngestRunBatch } from '@flakemetry/contracts'
 import {
   collectPresentTitleKeys,
   computeFingerprint,
-  type ExistingIdentity,
   hashParams,
-  resolveIdentity,
+  resolveIdentities,
 } from '@flakemetry/core'
 import {
   countStatuses,
@@ -23,8 +22,9 @@ import type { EventBus } from './events'
 import { runAnalyzers } from './plugins'
 import { type FailureRecord, processFailures } from './rca'
 import { detectSuiteDurationRegressions, detectSuiteRegressions } from './regressions'
-import { updateRollups } from './rollups'
+import { rollupIdentityDays, updateRollups } from './rollups'
 import { applyScores, planScoreWrites } from './scoring'
+import { separateSameNameTests } from './separation'
 
 export interface ProcessContext {
   orgId: string
@@ -63,6 +63,33 @@ const PENDING_IDENTITY = 'pending:'
  */
 const TRANSACTION_LIMITS = { timeout: 120_000, maxWait: 15_000 }
 
+interface IdentitySighting {
+  id: string
+  path: string
+  title?: string
+  aliases: string[]
+}
+
+const writeSightings = async (
+  tx: Prisma.TransactionClient,
+  sightings: readonly IdentitySighting[],
+  seenAt: Date,
+): Promise<void> => {
+  await tx.$executeRaw`
+    UPDATE test_identity AS t SET
+      file_path = CASE WHEN t.last_seen_at <= ${seenAt}::timestamp(3) THEN s.path ELSE t.file_path END,
+      title = COALESCE(s.title, t.title),
+      aliases = t.aliases || ARRAY(
+        SELECT added.alias FROM unnest(s.aliases) AS added(alias)
+        WHERE added.alias <> ALL(COALESCE(t.aliases, '{}'))
+      ),
+      last_seen_at = GREATEST(t.last_seen_at, ${seenAt}::timestamp(3))
+    FROM jsonb_to_recordset(${JSON.stringify(sightings)}::jsonb)
+      AS s(id uuid, path text, title text, aliases text[])
+    WHERE t.id = s.id
+  `
+}
+
 export const processJob = async (
   prisma: PrismaClient,
   received: IngestRunBatch,
@@ -75,6 +102,7 @@ export const processJob = async (
   const finishedAt = batch.run.finishedAt ?? null
 
   const affected = new Set<string>()
+  const rescored = new Set<string>()
   const createdEvents: { testIdentityId: string; projectId: string; fingerprint: string }[] = []
   const movedEvents: { testIdentityId: string; projectId: string; alias: string }[] = []
   const failures: FailureRecord[] = []
@@ -163,115 +191,94 @@ export const processJob = async (
               filePath: true,
             },
           })
-    const existing: ExistingIdentity[] = identities.map((identity) => ({ ...identity }))
+    const candidates = prepared.map(({ execution, paramsHash, fingerprint }) => ({
+      fingerprint,
+      suite: execution.suite,
+      title: execution.title,
+      paramsHash,
+      filePath: execution.filePath,
+    }))
+    const { existing, seenIdentityIds, separated, rescoredIdentityIds, rollupDays } =
+      await separateSameNameTests(
+        tx,
+        tenant,
+        { id: run.id, resource: batch.resource },
+        candidates,
+        identities,
+      )
+    newIdentities += separated.length
+    for (const test of separated) createdEvents.push({ ...test, projectId: ctx.projectId })
 
-    const presentTitleKeys = collectPresentTitleKeys(
-      prepared.map(({ execution, paramsHash }) => ({
-        filePath: execution.filePath,
-        suite: execution.suite,
-        paramsHash,
-        title: execution.title,
-      })),
-    )
+    const resolutions = resolveIdentities(candidates, existing, {
+      presentTitleKeys: collectPresentTitleKeys(candidates),
+      seenIdentityIds,
+    })
+    const knownById = new Map(existing.map((entry) => [entry.id, entry]))
 
     const assignments: string[] = []
-    const refreshed: string[] = []
-    const rewritten: { identityId: string; data: Prisma.TestIdentityUpdateInput }[] = []
+    const matchedAliases: string[] = []
+    const sightings = new Map<string, IdentitySighting>()
     const stitches: Prisma.IdentityStitchCreateManyInput[] = []
     const additions = new Map<string, Prisma.TestIdentityCreateManyInput>()
 
     for (const { execution, paramsHash, fingerprint } of prepared) {
-      const resolution = resolveIdentity(
-        {
+      const resolution = resolutions.get(fingerprint)!
+      if (resolution.kind === 'new') {
+        assignments.push(`${PENDING_IDENTITY}${fingerprint}`)
+        matchedAliases.push('')
+        if (additions.has(fingerprint)) continue
+        newIdentities += 1
+        additions.set(fingerprint, {
+          ...tenant,
           fingerprint,
+          filePath: execution.filePath,
           suite: execution.suite,
           title: execution.title,
           paramsHash,
-          filePath: execution.filePath,
-        },
-        existing,
-        { presentTitleKeys },
-      )
-
-      let identityId: string
-      if (resolution.kind === 'exact') {
-        identityId = resolution.identityId
-        const entry = existing.find((item) => item.id === identityId)
-        if (entry?.fingerprint === fingerprint) {
-          refreshed.push(identityId)
-        } else {
-          rewritten.push({
-            identityId,
-            data: {
-              lastSeenAt: startedAt,
-              filePath: execution.filePath,
-              params: (execution.params ?? null) as Prisma.InputJsonValue,
-            },
-          })
-        }
-      } else if (resolution.kind === 'moved' || resolution.kind === 'renamed') {
-        identityId = resolution.identityId
-        movedIdentities += 1
-        const entry = existing.find((item) => item.id === identityId)
-        rewritten.push({
-          identityId,
-          data: {
-            aliases: { push: resolution.addAlias },
-            filePath: execution.filePath,
-            ...(resolution.kind === 'renamed' ? { title: execution.title } : {}),
-            lastSeenAt: startedAt,
-          },
+          params: (execution.params ?? null) as Prisma.InputJsonValue,
+          firstSeenAt: startedAt,
+          lastSeenAt: startedAt,
         })
-        stitches.push({
-          ...tenant,
-          testIdentityId: identityId,
-          level: resolution.level,
-          fromFingerprint: resolution.addAlias,
-          fromFilePath: entry?.filePath ?? null,
-          fromTitle: entry?.title ?? null,
-          toFilePath: execution.filePath,
-          toTitle: execution.title,
-          confidence: resolution.kind === 'renamed' ? resolution.confidence : null,
-          runStartedAt: startedAt,
-        })
-        if (entry) {
-          entry.aliases = [...entry.aliases, resolution.addAlias]
-          if (resolution.kind === 'renamed') entry.title = execution.title
-        }
-        movedEvents.push({
-          testIdentityId: identityId,
+        createdEvents.push({
+          testIdentityId: `${PENDING_IDENTITY}${fingerprint}`,
           projectId: ctx.projectId,
-          alias: resolution.addAlias,
+          fingerprint,
         })
-      } else {
-        identityId = `${PENDING_IDENTITY}${fingerprint}`
-        if (!additions.has(fingerprint)) {
-          newIdentities += 1
-          additions.set(fingerprint, {
-            ...tenant,
-            fingerprint,
-            filePath: execution.filePath,
-            suite: execution.suite,
-            title: execution.title,
-            paramsHash,
-            params: (execution.params ?? null) as Prisma.InputJsonValue,
-            firstSeenAt: startedAt,
-            lastSeenAt: startedAt,
-          })
-          existing.push({
-            id: identityId,
-            fingerprint,
-            suite: execution.suite,
-            title: execution.title,
-            paramsHash,
-            aliases: [],
-            filePath: execution.filePath,
-          })
-          createdEvents.push({ testIdentityId: identityId, projectId: ctx.projectId, fingerprint })
-        }
+        continue
       }
 
+      const { identityId } = resolution
+      const known = knownById.get(identityId)!
+      const isOwnPlace = known.fingerprint === fingerprint
       assignments.push(identityId)
+      matchedAliases.push(isOwnPlace ? '' : fingerprint)
+
+      const earlier = sightings.get(identityId)
+      const sighting = earlier ?? { id: identityId, path: execution.filePath, aliases: [] }
+      if (isOwnPlace) sighting.path = execution.filePath
+      sightings.set(identityId, sighting)
+      if (resolution.kind === 'exact' || earlier) continue
+
+      movedIdentities += 1
+      sighting.aliases.push(resolution.addAlias)
+      if (resolution.kind === 'renamed') sighting.title = execution.title
+      stitches.push({
+        ...tenant,
+        testIdentityId: identityId,
+        level: resolution.level,
+        fromFingerprint: resolution.addAlias,
+        fromFilePath: known.filePath ?? null,
+        fromTitle: known.title,
+        toFilePath: execution.filePath,
+        toTitle: execution.title,
+        confidence: resolution.kind === 'renamed' ? resolution.confidence : null,
+        runStartedAt: startedAt,
+      })
+      movedEvents.push({
+        testIdentityId: identityId,
+        projectId: ctx.projectId,
+        alias: resolution.addAlias,
+      })
     }
 
     const identityIdByFingerprint = new Map<string, string>()
@@ -294,27 +301,22 @@ export const processJob = async (
       return resolved
     }
 
-    if (refreshed.length > 0) {
-      // An exact match on the primary fingerprint implies the file path, suite, title and
-      // params hash are unchanged, so last-seen is the only field that can move. Collapsing
-      // these into one statement is what keeps a full-suite run off the transaction timeout.
+    const isUnchanged = ({ id, path, title, aliases }: IdentitySighting): boolean =>
+      path === knownById.get(id)?.filePath && title === undefined && aliases.length === 0
+    const unchanged = [...sightings.values()].filter(isUnchanged)
+    const changed = [...sightings.values()].filter((sighting) => !isUnchanged(sighting))
+    if (unchanged.length > 0) {
       await tx.testIdentity.updateMany({
-        where: { id: { in: [...new Set(refreshed.map(settle))] } },
+        where: { id: { in: unchanged.map(({ id }) => id) }, lastSeenAt: { lt: startedAt } },
         data: { lastSeenAt: startedAt },
       })
     }
+    if (changed.length > 0) await writeSightings(tx, changed, startedAt)
 
-    for (const update of rewritten) {
-      await tx.testIdentity.update({ where: { id: settle(update.identityId) }, data: update.data })
-    }
-
-    if (stitches.length > 0) {
-      await tx.identityStitch.createMany({
-        data: stitches.map((row) => ({ ...row, testIdentityId: settle(row.testIdentityId) })),
-      })
-    }
+    if (stitches.length > 0) await tx.identityStitch.createMany({ data: stitches })
 
     for (const id of assignments) affected.add(settle(id))
+    for (const id of [...affected, ...rescoredIdentityIds]) rescored.add(id)
     for (const event of createdEvents) event.testIdentityId = settle(event.testIdentityId)
 
     const prior = await tx.testExecution.findMany({
@@ -331,6 +333,7 @@ export const processJob = async (
 
     const executionFields = prepared.map(({ execution }, ordinal) => ({
       testIdentityId: settle(assignments[ordinal]!),
+      matchedAlias: matchedAliases[ordinal]!,
       attempt: execution.attempt,
       retryOf:
         execution.retryOfIndex != null && execution.retryOfIndex < ordinal
@@ -388,6 +391,8 @@ export const processJob = async (
       },
     })
 
+    await rollupIdentityDays(tx, tenant, rollupDays)
+
     return run.id
   }, TRANSACTION_LIMITS)
 
@@ -397,7 +402,7 @@ export const processJob = async (
   // Read once, decide in memory, write once. Scoring used to cost five queries and a
   // transaction per test, which is what made a full suite take half a minute of round
   // trips rather than work.
-  const identityIds = [...affected]
+  const identityIds = [...rescored]
   const scores = await computeIdentityScores(prisma, ctx.orgId, ctx.projectId, identityIds, {
     now: ctx.now,
     threshold: ctx.threshold,
@@ -463,6 +468,6 @@ export const processJob = async (
     executions: batch.executions.length,
     newIdentities,
     movedIdentities,
-    scoredIdentities: affected.size,
+    scoredIdentities: rescored.size,
   }
 }
