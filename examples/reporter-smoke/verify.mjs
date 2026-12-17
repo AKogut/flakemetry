@@ -8,6 +8,7 @@ import { verifyOtel } from './otel/verify.mjs'
 const RUNNERS = ['playwright', 'vitest', 'vitest5', 'jest', 'jestshards', 'vitestshards']
 const EXPECTED_RUNS = { jestshards: 2, vitestshards: 2 }
 const EXPECTED_EXECUTIONS = 3
+const EXPECTED_FLAKY = { jest: ['records a test that passes on its second try'] }
 const TIMEOUT_MS = 120_000
 const POLL_MS = 2_000
 
@@ -18,7 +19,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const inspect = async (projectId) => {
   const executions = await prisma.testExecution.findMany({
     where: { projectId },
-    select: { status: true, errorMessage: true },
+    select: { status: true, errorMessage: true, identity: { select: { title: true } } },
   })
   const runs = await prisma.run.count({ where: { projectId } })
   return { runs, executions }
@@ -36,10 +37,12 @@ for (const runner of RUNNERS) {
   // The worker processes asynchronously, so absence has to be waited out before it
   // counts as absence.
   const expectedRuns = EXPECTED_RUNS[runner] ?? 1
+  const expectedFlaky = EXPECTED_FLAKY[runner] ?? []
+  const expectedExecutions = EXPECTED_EXECUTIONS + expectedFlaky.length
   const deadline = Date.now() + TIMEOUT_MS
   let state = await inspect(projectId)
   while (
-    (state.executions.length < EXPECTED_EXECUTIONS || state.runs < expectedRuns) &&
+    (state.executions.length < expectedExecutions || state.runs < expectedRuns) &&
     Date.now() < deadline
   ) {
     await sleep(POLL_MS)
@@ -61,9 +64,9 @@ for (const runner of RUNNERS) {
     )
     continue
   }
-  if (state.executions.length !== EXPECTED_EXECUTIONS) {
+  if (state.executions.length !== expectedExecutions) {
     failures.push(
-      `${runner}: expected ${EXPECTED_EXECUTIONS} executions, stored ${state.executions.length}`,
+      `${runner}: expected ${expectedExecutions} executions, stored ${state.executions.length}`,
     )
     continue
   }
@@ -80,8 +83,18 @@ for (const runner of RUNNERS) {
     continue
   }
 
+  const flaky = state.executions
+    .filter((execution) => execution.status === 'flaky')
+    .map((execution) => execution.identity.title)
+  if (flaky.sort().join() !== expectedFlaky.join()) {
+    failures.push(
+      `${runner}: expected ${JSON.stringify(expectedFlaky)} as flaky, stored ${JSON.stringify(flaky)}`,
+    )
+    continue
+  }
+
   process.stdout.write(
-    `${runner}: ${state.runs} run, ${state.executions.length} executions, error text intact\n`,
+    `${runner}: ${state.runs} run, ${state.executions.length} executions, ${flaky.length} flaky, error text intact\n`,
   )
 }
 
