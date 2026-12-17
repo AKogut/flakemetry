@@ -1,5 +1,12 @@
 # @flakemetry/contracts
 
+## 1.2.0
+
+### Minor Changes
+
+- dd6d7b2: `distinctArtifactNames` gives the attachments of an execution names that stay different once they are stored, and `sanitizeObjectKeySegment` is the form a name takes in the store. The reference of `POST /v1/artifacts/presign` now says what the endpoint really answers.
+- e4eb87d: A run sent over OTLP keeps the status its `test.run` span carries. `OK` is passed and `ERROR` is failed, whatever the test cases say, so a run that a retry rescued is no longer stored as failed. A run span with no status still takes it from the cases.
+
 ## 1.1.0
 
 ### Minor Changes

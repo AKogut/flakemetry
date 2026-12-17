@@ -1,5 +1,19 @@
 # @flakemetry/cli
 
+## 1.2.2
+
+### Patch Changes
+
+- dd6d7b2: `flakemetry upload` sends every attachment of a test, also when several have the same name. Before, the first was uploaded twice and the others never. An attachment the reporter has already sent is no longer overwritten by another one with its name. The GitHub Action does the same.
+- Updated dependencies [dd6d7b2]
+- Updated dependencies [dd6d7b2]
+- Updated dependencies [e4eb87d]
+- Updated dependencies [e4eb87d]
+- Updated dependencies [403ede2]
+  - @flakemetry/contracts@1.2.0
+  - @flakemetry/sdk@1.3.0
+  - @flakemetry/core@1.2.0
+
 ## 1.2.1
 
 ### Patch Changes

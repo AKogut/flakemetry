@@ -1,5 +1,22 @@
 # @flakemetry/api
 
+## 0.3.4
+
+### Patch Changes
+
+- dd6d7b2: `POST /v1/artifacts/presign` never gives two artifacts of one request the same object, also when a reporter from before this release asks for one name twice. The answer still has the names as they were asked for. Runs whose idempotency keys differ only past 120 characters, or in characters that are not safe in a path, no longer share a place in the store.
+- e4eb87d: A run sent over OTLP keeps the status its `test.run` span carries. `OK` is passed and `ERROR` is failed, whatever the test cases say, so a run that a retry rescued is no longer stored as failed. A run span with no status still takes it from the cases.
+- Updated dependencies [dd6d7b2]
+- Updated dependencies [dd6d7b2]
+- Updated dependencies [e4eb87d]
+- Updated dependencies [e4eb87d]
+  - @flakemetry/contracts@1.2.0
+  - @flakemetry/sdk@1.3.0
+  - @flakemetry/db@0.0.3
+  - @flakemetry/plugin-host@0.0.10
+  - @flakemetry/queries@0.0.14
+  - @flakemetry/storage@0.0.13
+
 ## 0.3.3
 
 ### Patch Changes

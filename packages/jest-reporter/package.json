@@ -1,6 +1,6 @@
 {
   "name": "@flakemetry/jest-reporter",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Jest reporter emitting OpenTelemetry test spans to Flakemetry",
   "license": "MIT",
   "engines": {
