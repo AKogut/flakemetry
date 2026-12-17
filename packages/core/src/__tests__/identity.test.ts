@@ -347,6 +347,11 @@ describe('resolveIdentities with one name in several files', () => {
     expect(kinds(batch, [known('a.ts')])).toEqual(['new', 'moved a.ts'])
   })
 
+  it('gives a known test to only one of two tests with a similar title', () => {
+    const batch = [inPath('cart.ts'), inPath('cart.ts', 'renders ok now')]
+    expect(kinds(batch, [known('cart.ts', 'renders ok')])).toEqual(['renamed cart.ts', 'new'])
+  })
+
   it('names the known tests whose move is in question', () => {
     const existing = [known('a.ts'), known('b.ts'), known('c.ts', 'logs in')]
     const ids = (paths: string[]) =>

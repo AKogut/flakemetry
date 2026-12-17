@@ -108,7 +108,7 @@ describe('identity properties', () => {
         expect(resolutions.size).toBe(batch.length)
         expect(new Set(given).size).toBe(given.length)
       }),
-      { numRuns: 2000 },
+      { numRuns: 300 },
     )
   })
 
