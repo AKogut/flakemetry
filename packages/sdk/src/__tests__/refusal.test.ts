@@ -40,7 +40,8 @@ beforeEach(async () => {
     openAnswers += 1
     response.on('close', () => (openAnswers -= 1))
     request.resume().on('end', () => {
-      const refused = refuse[request.url ?? ''] ?? refuse['*']
+      const path = Object.keys(refuse).find((known) => known === request.url) ?? '*'
+      const refused = refuse[path]
       if (refused) return refused(response)
       response.writeHead(200, { 'content-type': 'application/json' })
       return response.end('{"receiptId":"r-1","acceptedExecutions":1}')
