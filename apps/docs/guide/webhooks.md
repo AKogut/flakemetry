@@ -15,6 +15,7 @@ The body is JSON:
   "event": "flaky_detected",
   "type": "flaky_detected",
   "projectId": "0b0c3f6e-5a5e-4b0e-9a53-0d1f0d7c1c11",
+  "projectName": "Web shop",
   "heading": "New flaky test detected",
   "summary": "`auth › logs in` is now flaky (score 0.82)",
   "url": "https://flakemetry.example.com/projects/0b0c…/tests/5d2e…",
@@ -31,6 +32,7 @@ The body is JSON:
 | --- | --- |
 | `event`, `type` | The event's name, twice: both hold the same value |
 | `projectId` | The project it happened in |
+| `projectName` | The name of the project when the event was sent. It is missing when the name could not be read |
 | `heading`, `summary` | The text a chat channel would show. `summary` is Markdown, and the names in it are set as code |
 | `url` | The page to open, or `null` when `FLAKEMETRY_DASHBOARD_URL` is not set. `ai_budget_spent` has none |
 | `fields` | Details as label and value pairs, in plain text. Some events have none |

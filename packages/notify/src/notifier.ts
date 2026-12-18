@@ -27,6 +27,7 @@ export type NotificationSender = (url: string, payload: unknown) => Promise<Send
 export interface DispatcherOptions {
   channels: readonly Channel[]
   channelsFor?: (event: NotificationEvent) => Promise<readonly Channel[]>
+  projectNameOf?: (projectId: string) => Promise<string | null>
   send?: NotificationSender
   sendEmail?: EmailSender
   now?: () => number
@@ -120,19 +121,32 @@ export const createDispatcher = (options: DispatcherOptions): Dispatcher => {
     )
   }
 
+  async function named(event: NotificationEvent): Promise<NotificationEvent> {
+    if (event.projectName || !options.projectNameOf) return event
+    try {
+      const projectName = await options.projectNameOf(event.projectId)
+      return projectName ? { ...event, projectName } : event
+    } catch (error) {
+      onError(error)
+      return event
+    }
+  }
+
   async function dispatchOrThrow(event: NotificationEvent): Promise<void> {
     prune(now())
     const dynamic = options.channelsFor ? await options.channelsFor(event) : []
     const targets = [...options.channels, ...dynamic].filter((channel) =>
       channel.types.includes(event.type),
     )
+    let message: Promise<NotificationEvent> | undefined
     for (const channel of targets) {
       const key = `${channel.id}:${event.dedupeKey}`
       const until = suppressedUntil.get(key)
       if (until != null && now() < until) continue
       suppressedUntil.set(key, now() + (event.dedupeWindowMs ?? window))
       try {
-        const result = await deliver(channel, event)
+        message ??= named(event)
+        const result = await deliver(channel, await message)
         if (!result.ok) {
           suppressedUntil.delete(key)
           onError(new Error(failureOf(channel, result)))

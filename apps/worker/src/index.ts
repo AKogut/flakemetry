@@ -3,7 +3,7 @@ import { loadPluginsFromEnv, resolvePluginTimeout } from '@flakemetry/plugin-hos
 import { resolveObjectStore } from '@flakemetry/storage'
 
 import { parseAssemblyOptions } from './assembly'
-import { createProjectChannelLoader } from './channels'
+import { createProjectChannelLoader, createProjectNameLoader } from './channels'
 import { backfillSignatureClusters } from './clustering'
 import { startErasureSweeps } from './erasure'
 import { createEventBus } from './events'
@@ -33,7 +33,14 @@ const events = createEventBus((error) => {
   process.stderr.write(`worker: event handler failed ${String(error)}\n`)
 })
 
-if (startNotifications(events, process.env, createProjectChannelLoader(prisma))) {
+if (
+  startNotifications(
+    events,
+    process.env,
+    createProjectChannelLoader(prisma),
+    createProjectNameLoader(prisma),
+  )
+) {
   process.stdout.write('worker: notifications enabled\n')
 }
 
