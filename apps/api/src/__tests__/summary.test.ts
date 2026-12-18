@@ -265,7 +265,7 @@ describe('renderPrComment', () => {
       ],
     })
     expect(md).toContain('**1 failed**')
-    expect(md).toContain('| `a.spec.ts` › boom | failed | — |')
+    expect(md).toContain('| `a.spec.ts` › `boom` | failed | — |')
     expect(md).toContain('0.66 🔒')
     expect(md).toContain('Why: same commit, different result')
   })

@@ -1,6 +1,7 @@
 import type { PrismaClient, RunStatus } from '@flakemetry/db'
 
 import type { CommitProgress } from './commit-progress'
+import { codeCell, inlineCode } from './markdown'
 import { getRunSummaryByCommit, incompleteNote, type RunSummaryTest, testLabel } from './summary'
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -111,15 +112,6 @@ const GATE_COMMENT_MARKER = '<!-- flakemetry:pr-gate -->'
 
 const shortSha = (sha: string): string => sha.slice(0, 7)
 
-const inlineCode = (value: string): string => `\`${value.replace(/[`\r\n]/g, '')}\``
-
-const escapeCell = (value: string): string =>
-  value
-    .replace(/`/g, '')
-    .replace(/\\/g, '\\\\')
-    .replace(/\|/g, '\\|')
-    .replace(/[\r\n]/g, ' ')
-
 const displayPath = (filePath: string): string => filePath.replaceAll('\\', '/')
 
 const describeVerdict = (gate: PrGate): string => {
@@ -145,7 +137,7 @@ export const renderGateComment = (gate: PrGate): string => {
 
   lines.push('', '| Test | In this run | Verdict | On base |', '| --- | --- | --- | --- |')
   for (const test of gate.tests) {
-    const label = `${inlineCode(escapeCell(displayPath(test.filePath)))} › ${escapeCell(testLabel(test))}`
+    const label = `${codeCell(displayPath(test.filePath))} › ${codeCell(testLabel(test))}`
     const state = test.status === 'fail' ? 'failed' : 'flaked'
     const flag =
       test.classification === 'new_failure'

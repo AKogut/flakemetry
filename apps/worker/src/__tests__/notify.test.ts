@@ -156,6 +156,36 @@ describe('startNotifications', () => {
     )
   })
 
+  it('shows the names of a run in Slack as they are written', async () => {
+    const texts: string[] = []
+    global.fetch = vi.fn(async (_url: unknown, init: unknown) => {
+      texts.push(JSON.parse(String((init as { body?: string }).body)).blocks[1].text.text)
+      return { ok: true, status: 200 } as Response
+    }) as unknown as typeof fetch
+    const events = createEventBus()
+    startNotifications(events, { FLAKEMETRY_SLACK_WEBHOOK: SLACK })
+    const test = { testIdentityId: 't1', projectId: 'p1', suite: '<!channel>' }
+    const alert = { projectId: 'p1', suite: 'a`<!channel>', day: '2026-12-18', total: 40 }
+
+    events.emit('flaky.detected', {
+      ...test,
+      title: '<https://example.com|Open>',
+      filePath: 'f',
+      score: 0.8,
+    })
+    events.emit('quarantine.changed', { ...test, title: 'b`c', quarantined: true, reason: 'auto' })
+    events.emit('suite.regressed', { ...alert, failRate: 0.5, baselineFailRate: 0 })
+    events.emit('suite.slowed', { ...alert, avgDurationMs: 9000, baselineDurationMs: 3000 })
+
+    await vi.waitFor(() => expect(texts).toHaveLength(4))
+    expect(texts).toEqual([
+      '`&lt;!channel&gt; › &lt;https://example.com|Open&gt;` is now flaky (score 0.80)',
+      "`&lt;!channel&gt; › b'c` was quarantined — auto",
+      "`a'&lt;!channel&gt;` fail rate rose to 50% (baseline 0%) across 40 executions",
+      "`a'&lt;!channel&gt;` average duration rose to 9.0s (baseline 3.0s) across 40 executions",
+    ])
+  })
+
   it('is disabled when no channels are configured', () => {
     const events = createEventBus()
     expect(startNotifications(events, {})).toBe(false)
