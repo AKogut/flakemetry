@@ -73,7 +73,7 @@ Unknown keys are rejected with an error naming the offending path — typos fail
 | `FLAKEMETRY_TRACKER_RECOVERY_DAYS` | `tracker.recoveryDays` |
 | `FLAKEMETRY_STORAGE_MAX_EXECUTIONS` | Most raw executions a project keeps; the worker removes the oldest beyond it (rollups keep the history). `0` means no cap |
 | `FLAKEMETRY_STORAGE_MAX_ARTIFACT_MB` | Most artifact storage a project keeps; the worker deletes the oldest artifacts beyond it. `0` means no cap |
-| `FLAKEMETRY_PUBLIC_API_URL` | Base URL of the API as readers of a badge reach it (default `http://localhost:4000`). It is printed in badge snippets, and the dashboard loads its badge previews from it |
+| `FLAKEMETRY_PUBLIC_API_URL` | Base URL of the API as readers of a badge reach it (default `http://localhost:4000`). It is printed in badge snippets, and the dashboard loads its badge previews from it. `deploy/compose` takes it from `API_DOMAIN` and the Helm chart from `ingress.api.host` |
 
 The policy variables above (thresholds, quarantine, AI, cost and tracker) take precedence over
 the Policy page and must reach the **web** service as well as the worker. The worker enforces
@@ -218,7 +218,7 @@ The worker pushes intelligence to Slack, Discord, email and [signed webhooks](ht
 | `FLAKEMETRY_DISCORD_WEBHOOK` | Global Discord webhook URL to post to. `flakemetry discord` reads the same name in CI, where it needs no worker |
 | `FLAKEMETRY_EMAIL_TO` | Global recipient address for email notifications (requires `FLAKEMETRY_SMTP_*` below) |
 | `FLAKEMETRY_NOTIFY_EVENTS` | Comma-separated event filter for the global channels (default: all) |
-| `FLAKEMETRY_DASHBOARD_URL` | Public dashboard base URL. Notifications, badges and invitations link to it. Unset, a notification has no link, and the dashboard uses `AUTH_URL` for badges and invitations |
+| `FLAKEMETRY_DASHBOARD_URL` | Public dashboard base URL. Notifications, badges and invitations link to it. Unset, a notification has no link, and the dashboard uses `AUTH_URL` for badges and invitations. `deploy/compose` takes it from `WEB_DOMAIN` and the Helm chart from `auth.url` |
 
 Email delivery (global recipient and per-project email channels) needs an SMTP relay:
 

@@ -57,6 +57,12 @@ image tag, and your hostnames. Inject secrets from your secret manager, or point
 `existingSecret` at a pre-created Kubernetes Secret with the expected keys and set nothing
 sensitive in values.
 
+Notifications, tracker issues and badges link to the dashboard, and the Badges page prints the
+address of the api. The chart takes them from `auth.url` and, with `ingress.enabled`, from
+`ingress.api.host`. Set `publicUrls.dashboard` and `publicUrls.api` when people use other addresses,
+or when the api is reached without this Ingress. Without an address of the api, the Badges page
+prints `http://localhost:4000`.
+
 Check `api.trustProxy` against how clients reach the api. The api counts failed tokens and
 requests per client address, and behind an ingress controller every connection comes from
 the controller's pods, so the api has to believe the `X-Forwarded-For` they send. The default,
