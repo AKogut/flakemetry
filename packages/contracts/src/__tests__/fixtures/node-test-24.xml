@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="utf-8"?>
+<testsuites>
+	<testcase name="test/broken.test.mjs" time="0.033877" classname="test" file="/home/runner/work/app/app/test/broken.test.mjs" failure="test failed">
+		<failure type="testCodeFailure" message="test failed">
+[Error: test failed] { code: 'ERR_TEST_FAILURE', failureType: 'testCodeFailure', cause: 'test failed', exitCode: 1, signal: null }
+		</failure>
+	</testcase>
+	<testsuite name="Cart" time="0.011322" disabled="0" errors="0" tests="4" failures="1" skipped="2" timestamp="2026-12-18T10:01:12.798Z" hostname="runner">
+		<testcase name="adds an item" time="0.001924" classname="Cart" file="/home/runner/work/app/app/test/cart.test.mjs"/>
+		<testsuite name="when empty" time="0.004686" disabled="0" errors="0" tests="2" failures="1" skipped="0" timestamp="2026-12-18T10:01:12.805Z" hostname="runner">
+			<testcase name="shows the total" time="0.003769" classname="Cart.when empty" file="/home/runner/work/app/app/test/cart.test.mjs" failure="Expected values to be strictly equal:&#10;&#10;1 !== 2&#10;">
+				<failure type="testCodeFailure" message="Expected values to be strictly equal:&#10;&#10;1 !== 2">
+Error [ERR_TEST_FAILURE]: Expected values to be strictly equal:
+
+1 !== 2
+
+    at new Promise (&lt;anonymous>)
+    at Array.map (&lt;anonymous>) {
+  code: 'ERR_TEST_FAILURE',
+  failureType: 'testCodeFailure',
+  cause: AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  1 !== 2
+  
+      at TestContext.&lt;anonymous> (file:///home/runner/work/app/app/test/cart.test.mjs:8:14)
+      at Test.runInAsyncScope (node:internal/test_runner/test:882:14)
+      at Test.run (node:internal/test_runner/test:1432:25)
+      at Test.start (node:internal/test_runner/test:1292:17)
+      at node:internal/test_runner/test:1933:71
+      at node:internal/per_context/primordials:504:82
+      at new Promise (&lt;anonymous>)
+      at new SafePromise (node:internal/per_context/primordials:478:3)
+      at node:internal/per_context/primordials:504:9
+      at Array.map (&lt;anonymous>) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 2,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+}
+				</failure>
+			</testcase>
+			<testsuite name="and &quot;quoted&quot; &lt;tags>" time="0.000292" disabled="0" errors="0" tests="1" failures="0" skipped="0" timestamp="2026-12-18T10:01:12.808Z" hostname="runner">
+				<testcase name="shows the total" time="0.000076" classname="Cart.when empty.and &quot;quoted&quot; &lt;tags>" file="/home/runner/work/app/app/test/cart.test.mjs"/>
+			</testsuite>
+		</testsuite>
+		<testcase name="is skipped" time="0.000295" classname="Cart" file="/home/runner/work/app/app/test/cart.test.mjs">
+			<skipped type="skipped" message="not yet"/>
+		</testcase>
+		<testcase name="is to do" time="0.001682" classname="Cart" file="/home/runner/work/app/app/test/cart.test.mjs">
+			<skipped type="todo" message="true"/>
+		</testcase>
+	</testsuite>
+	<testsuite name="Wishlist" time="0.001048" disabled="0" errors="0" tests="1" failures="0" skipped="0" timestamp="2026-12-18T10:01:12.809Z" hostname="runner">
+		<testcase name="adds an item" time="0.000168" classname="Wishlist" file="/home/runner/work/app/app/test/cart.test.mjs"/>
+	</testsuite>
+	<testcase name="adds an item" time="0.000540" classname="test" file="/home/runner/work/app/app/test/cart.test.mjs"/>
+	<testsuite name="parent with subtests" time="0.000413" disabled="0" errors="0" tests="2" failures="0" skipped="0" timestamp="2026-12-18T10:01:12.810Z" hostname="runner">
+		<testcase name="adds an item" time="0.000041" classname="parent with subtests" file="/home/runner/work/app/app/test/cart.test.mjs"/>
+		<testsuite name="nested" time="0.000159" disabled="0" errors="0" tests="1" failures="0" skipped="0" timestamp="2026-12-18T10:01:12.810Z" hostname="runner">
+			<testcase name="adds an item" time="0.000056" classname="parent with subtests.nested" file="/home/runner/work/app/app/test/cart.test.mjs"/>
+		</testsuite>
+	</testsuite>
+	<testsuite name="Cart" time="0.002010" disabled="0" errors="0" tests="1" failures="0" skipped="0" timestamp="2026-12-18T10:01:12.815Z" hostname="runner">
+		<testcase name="adds an item" time="0.000545" classname="Cart" file="/home/runner/work/app/app/test/unit/cart.test.mjs"/>
+	</testsuite>
+	<testcase name="throws" time="0.000889" classname="test" file="/home/runner/work/app/app/test/unit/cart.test.mjs" failure="no cart">
+		<failure type="testCodeFailure" message="no cart">
+[Error [ERR_TEST_FAILURE]: no cart] {
+  code: 'ERR_TEST_FAILURE',
+  failureType: 'testCodeFailure',
+  cause: TypeError [Error]: no cart
+      at TestContext.&lt;anonymous> (file:///home/runner/work/app/app/test/unit/cart.test.mjs:6:9)
+      at Test.runInAsyncScope (node:internal/test_runner/test:882:14)
+      at Test.run (node:internal/test_runner/test:1432:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:1004:18)
+      at Suite.postRun (node:internal/test_runner/test:1572:19)
+      at Suite.run (node:internal/test_runner/test:1951:10)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3)
+}
+		</failure>
+	</testcase>
+	<!-- tests 14 -->
+	<!-- suites 5 -->
+	<!-- pass 9 -->
+	<!-- fail 3 -->
+	<!-- cancelled 0 -->
+	<!-- skipped 1 -->
+	<!-- todo 1 -->
+	<!-- duration_ms 87.135 -->
+</testsuites>
