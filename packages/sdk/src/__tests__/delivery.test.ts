@@ -151,7 +151,7 @@ describe('a delivery that fails', () => {
 
     await deliver(recorderOf([test()]), json)
 
-    expectOneLine(/CODEOWNERS sync skipped \(the server did not accept it\)/)
+    expectOneLine(/CODEOWNERS sync skipped \(the server did not accept it: status 403\)/)
     expect(batches).toHaveLength(1)
   })
 

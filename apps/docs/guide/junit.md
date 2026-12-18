@@ -87,7 +87,8 @@ An attempt that Surefire folds into its testcase has no time of its own in the r
 as 0 ms. When a test has both failures and errors among its reruns, the failures are listed first.
 
 Pass `--fail-on-error` if you want the upload step itself to exit non-zero when delivery
-fails; by default it never breaks your build.
+fails; by default it never breaks your build. When the server refuses the report, the line on stderr
+has the status, the error and the first field that is wrong.
 
 ## Allure results
 

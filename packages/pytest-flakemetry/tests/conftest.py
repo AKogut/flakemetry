@@ -4,7 +4,7 @@ import json
 import os
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any, Callable, Dict, Iterator, List
+from typing import Any, Callable, Dict, Iterator, List, Optional
 
 import pytest
 
@@ -15,6 +15,7 @@ class IngestServer:
     def __init__(self) -> None:
         self.statuses: List[int] = []
         self.batches: List[Dict[str, Any]] = []
+        self.refuse: Optional[Callable[[BaseHTTPRequestHandler], None]] = None
         self._http = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
         self._thread = threading.Thread(target=self._http.serve_forever, daemon=True)
         self._thread.start()
@@ -34,6 +35,9 @@ class IngestServer:
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self) -> None:
                 body = self.rfile.read(int(self.headers["Content-Length"]))
+                if server.refuse:
+                    server.refuse(self)
+                    return
                 status = 413 if len(body) > SERVER_LIMIT else 202
                 if status == 202:
                     server.batches.append(json.loads(body))

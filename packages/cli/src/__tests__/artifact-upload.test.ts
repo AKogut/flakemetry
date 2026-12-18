@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
-import { createServer, type Server } from 'node:http'
+import { createServer, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -33,6 +33,7 @@ let presigned: ArtifactPresignRequest[]
 let stored: Map<string, string>
 let ingested: IngestRunBatch[]
 let presignStatus: number
+let refuseRun: ((response: ServerResponse) => void) | null
 
 const bodyOf = async (request: AsyncIterable<Buffer>): Promise<Buffer> => {
   const chunks: Buffer[] = []
@@ -45,6 +46,7 @@ beforeEach(async () => {
   stored = new Map()
   ingested = []
   presignStatus = 200
+  refuseRun = null
   server = createServer((request, response) => {
     void bodyOf(request).then((body) => {
       response.setHeader('content-type', 'application/json')
@@ -64,6 +66,7 @@ beforeEach(async () => {
         response.end()
         return
       }
+      if (refuseRun) return refuseRun(response)
       const batch = JSON.parse(body.toString()) as IngestRunBatch
       ingested.push(batch)
       response.statusCode = 202
@@ -85,6 +88,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  server.closeAllConnections()
   await new Promise((closed) => {
     server.close(closed)
   })
@@ -125,14 +129,14 @@ const record = (artifacts: ArtifactRef[][]): void =>
     join(workspace, 'e2e'),
   )
 
-const withCli = async (): Promise<string> =>
-  describeUpload(await runUpload({ file, endpoint, token: 'fmk_x', cwd: workspace }))
+const withCli = async (token = 'fmk_x'): Promise<string> =>
+  describeUpload(await runUpload({ file, endpoint, token, cwd: workspace }))
 
-const withAction = (): Promise<string> =>
+const withAction = (token = 'fmk_x'): Promise<string> =>
   new Promise((done, failed) => {
     const child = spawn(process.execPath, [action], {
       cwd: workspace,
-      env: { FLAKEMETRY_ENDPOINT: endpoint, FLAKEMETRY_TOKEN: 'fmk_x' },
+      env: { FLAKEMETRY_ENDPOINT: endpoint, FLAKEMETRY_TOKEN: token },
     })
     let output = ''
     child.stdout.on('data', (chunk: Buffer) => {
@@ -291,6 +295,78 @@ describe.each([
 
     expect(output).toContain('artifact upload skipped (presign failed with status 501)')
     expect(output).toContain('uploaded 1 execution(s)')
+  })
+})
+
+describe.each([
+  {
+    name: 'the CLI',
+    refusal: async (token?: string) =>
+      (await runUpload({ file, endpoint, token: token ?? 'fmk_x', cwd: workspace })).reason ?? '',
+  },
+  {
+    name: 'the Action',
+    refusal: async (token?: string) => {
+      const output = await withAction(token)
+      expect(output).toMatch(/^flakemetry: failed — [^\n]+\n$/)
+      return output.slice('flakemetry: failed — '.length, -1)
+    },
+  },
+])('a run that is refused, sent by $name', ({ refusal }) => {
+  const answer = (status: number, body: string) => (response: ServerResponse) => {
+    response.statusCode = status
+    response.end(body)
+  }
+
+  beforeEach(() => record([[]]))
+
+  it('is reported with the error and the first issue', async () => {
+    const issue = { path: 'executions.0.durationMs', message: 'too\nlong' }
+    refuseRun = answer(400, JSON.stringify({ error: 'invalid_payload', issues: [issue, issue] }))
+
+    expect(await refusal()).toMatch(
+      /400: invalid_payload: executions\.0\.durationMs: too long, and 1 more$/,
+    )
+  })
+
+  it('is reported in a line of a fair length', async () => {
+    refuseRun = answer(400, JSON.stringify({ error: 'x'.repeat(5000) }))
+
+    expect((await refusal()).length).toBeLessThan(330)
+  })
+
+  it.each([
+    '<html>\n413 Request Entity Too Large</html>',
+    '',
+    'null',
+    '{"issues":[null],"error":7}',
+  ])('is reported with the status when the answer is %j', async (body) => {
+    refuseRun = answer(413, body)
+
+    expect(await refusal()).toMatch(/(status|returned) 413$/)
+  })
+
+  it('does not wait for an answer that never ends', async () => {
+    refuseRun = (response) => {
+      response.writeHead(400)
+      const timer = setInterval(() => response.write(' '), 20)
+      response.on('close', () => clearInterval(timer))
+    }
+
+    expect(await refusal()).toMatch(/(status|returned) 400$/)
+  })
+
+  it('does not print the token the server repeats', async () => {
+    refuseRun = answer(401, JSON.stringify({ message: 'no project for my-own-secret' }))
+
+    expect(await refusal('my-own-secret')).toMatch(/401: no project for \*\*\*$/)
+  })
+
+  it('does not print a token that cannot be a header', async () => {
+    const reason = await refusal('my-own\nsecret')
+
+    expect(reason).toContain('***')
+    expect(reason).not.toMatch(/my-own|secret/)
   })
 })
 
