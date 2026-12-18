@@ -17,6 +17,7 @@ import { deliverRun, type FlakemetryDeliveryOptions, resolveRunContext } from '.
 const NOW = new Date('2026-12-17T10:00:00.000Z')
 const KEY = 'local-00000001'
 const SLACK_MS = 400
+const ENOUGH_TO_CONNECT_MS = 1000
 
 type Behaviour = (response: ServerResponse, answer: () => void) => void
 
@@ -169,12 +170,12 @@ describe('a server that accepts and never answers', () => {
     async (transport) => {
       api = () => never
 
-      const took = await deliver(recorderOf(), { transport, timeoutMs: 200 })
+      const took = await deliver(recorderOf(), { transport, timeoutMs: ENOUGH_TO_CONNECT_MS })
 
-      expect(took).toBeGreaterThan(190)
-      expect(took).toBeLessThan(200 + SLACK_MS)
+      expect(took).toBeGreaterThan(ENOUGH_TO_CONNECT_MS - 10)
+      expect(took).toBeLessThan(ENOUGH_TO_CONNECT_MS + SLACK_MS)
       expect(asked).toHaveLength(1)
-      expect(lines).toEqual([`flakemetry: upload skipped (no answer from ${endpoint} in 0.2 s)\n`])
+      expect(lines).toEqual([`flakemetry: upload skipped (no answer from ${endpoint} in 1 s)\n`])
     },
   )
 
@@ -183,12 +184,15 @@ describe('a server that accepts and never answers', () => {
     withProjectConfig()
     const bufferDir = await withBufferedRun()
 
-    const took = await deliver(recorderOf(artifactsOf(3)), { bufferDir, timeoutMs: 200 })
+    const took = await deliver(recorderOf(artifactsOf(3)), {
+      bufferDir,
+      timeoutMs: ENOUGH_TO_CONNECT_MS,
+    })
 
-    expect(took).toBeLessThan(400 + SLACK_MS)
+    expect(took).toBeLessThan(2 * ENOUGH_TO_CONNECT_MS + SLACK_MS)
     expect(asked).toEqual(['/v1/artifacts/presign', '/v1/traces'])
     expect(lines).toEqual([
-      `flakemetry: upload skipped (no answer from ${endpoint} in 0.2 s, buffered, also not sent: ` +
+      `flakemetry: upload skipped (no answer from ${endpoint} in 1 s, buffered, also not sent: ` +
         '3 artifact(s), CODEOWNERS, notification routing, 1 buffered run(s))\n',
     ])
     expect(readdirSync(bufferDir)).toHaveLength(2)
@@ -242,18 +246,18 @@ describe('a server that is slow and works', () => {
   })
 
   it('gets the run when the artifacts take half of the budget', async () => {
-    bucket = after(100)
+    bucket = after(400)
     withProjectConfig()
 
-    const took = await deliver(recorderOf(artifactsOf(50)), { budgetMs: 600 })
+    const took = await deliver(recorderOf(artifactsOf(50)), { budgetMs: 2400 })
 
-    expect(took).toBeLessThan(600 + SLACK_MS)
+    expect(took).toBeLessThan(2400 + SLACK_MS)
     expect(stored).toBeGreaterThan(0)
     expect(asked).toEqual(['/v1/artifacts/presign', '/v1/traces'])
     expect(lines).toHaveLength(2)
     expect(lines[0]).toMatch(/uploaded \d artifact\(s\)/)
     expect(lines[1]).toMatch(
-      /^flakemetry: 4\d artifact\(s\), CODEOWNERS, notification routing not sent \(half of the delivery budget of 0\.6 s is spent\)\n$/,
+      /^flakemetry: 4\d artifact\(s\), CODEOWNERS, notification routing not sent \(half of the delivery budget of 2\.4 s is spent\)\n$/,
     )
   })
 
@@ -261,7 +265,7 @@ describe('a server that is slow and works', () => {
     bucket = never
     withProjectConfig()
 
-    await deliver(recorderOf(artifactsOf(3)), { timeoutMs: 200 })
+    await deliver(recorderOf(artifactsOf(3)), { timeoutMs: ENOUGH_TO_CONNECT_MS })
 
     expect(asked).toEqual([
       '/v1/artifacts/presign',
