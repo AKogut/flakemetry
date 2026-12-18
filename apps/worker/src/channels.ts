@@ -9,8 +9,15 @@ import {
 
 import type { ProjectChannelLoader } from './notify'
 
-const isChannelKind = (kind: string): kind is ChannelKind =>
-  kind === 'slack' || kind === 'discord' || kind === 'email' || kind === 'webhook'
+const CHANNEL_KINDS: readonly string[] = [
+  'slack',
+  'discord',
+  'teams',
+  'email',
+  'webhook',
+] satisfies ChannelKind[]
+
+const isChannelKind = (kind: string): kind is ChannelKind => CHANNEL_KINDS.includes(kind)
 
 export interface ChannelRow {
   id: string

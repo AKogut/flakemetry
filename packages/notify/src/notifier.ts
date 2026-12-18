@@ -3,8 +3,9 @@ import { type EmailSender, formatEmail } from './email'
 import type { NotificationEvent, NotificationType } from './message'
 import { deliverWebhook, type Lookup, postToPublicUrl, type WebhookDelivery } from './outbound'
 import { formatSlack } from './slack'
+import { formatTeams } from './teams'
 
-export type ChannelKind = 'slack' | 'discord' | 'email' | 'webhook'
+export type ChannelKind = 'slack' | 'discord' | 'teams' | 'email' | 'webhook'
 
 export interface Channel {
   id: string
@@ -50,8 +51,11 @@ const failureOf = (channel: Channel, result: SendResult): string =>
     ? `notify: ${channel.kind} channel ${channel.id} got nothing: ${result.error}`
     : `notify: ${channel.kind} channel ${channel.id} returned ${result.status}`
 
-const format = (channel: Channel, event: NotificationEvent): unknown =>
-  channel.kind === 'slack' ? formatSlack(event) : formatDiscord(event)
+const format = (channel: Channel, event: NotificationEvent): unknown => {
+  if (channel.kind === 'slack') return formatSlack(event)
+  if (channel.kind === 'teams') return formatTeams(event)
+  return formatDiscord(event)
+}
 
 const defaultEmailSender: EmailSender = async () => {
   throw new Error('notify: email channel requires SMTP configuration')
@@ -92,8 +96,8 @@ export const createDispatcher = (options: DispatcherOptions): Dispatcher => {
 
   /**
    * A webhook channel also goes out signed, with an HMAC the receiver can check. Every URL
-   * here is typed by a user or synced by a CI job, so Slack and Discord take the same path of
-   * DNS verification and no redirects.
+   * here is typed by a user or synced by a CI job, so Slack, Discord and Teams take the same
+   * path of DNS verification and no redirects.
    */
   async function deliver(channel: Channel, event: NotificationEvent): Promise<SendResult> {
     if (channel.kind === 'email') return sendEmail(channel.webhookUrl, formatEmail(event))

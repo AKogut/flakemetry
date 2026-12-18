@@ -12,7 +12,7 @@ import { requireProjectAccess } from '../tenant'
 
 const prisma = getPrismaClient()
 
-const CHANNEL_KINDS = ['slack', 'discord', 'email', 'webhook']
+const CHANNEL_KINDS = ['slack', 'discord', 'teams', 'email', 'webhook']
 
 const refuseTarget = (kind: string, target: string): string | null => {
   if (!CHANNEL_KINDS.includes(kind)) return 'Choose what kind of channel this is.'

@@ -11,7 +11,7 @@ export const NOTIFICATION_EVENTS = [
 
 export const notificationChannelConfigSchema = z
   .object({
-    kind: z.enum(['slack', 'discord', 'email']),
+    kind: z.enum(['slack', 'discord', 'teams', 'email']),
     target: z.string().min(1),
     events: z.array(z.enum(NOTIFICATION_EVENTS)).default([]),
   })

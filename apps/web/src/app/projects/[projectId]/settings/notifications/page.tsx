@@ -49,7 +49,7 @@ export default async function NotificationsPage({
       <h1 className="page-title">Notifications</h1>
       <p className="page-subtitle">
         Post flaky detections, quarantine changes, RCA reports, and suite regressions to Slack,
-        Discord, or email for this project. Global{' '}
+        Discord, Microsoft Teams, or email for this project. Global{' '}
         <span className="mono">FLAKEMETRY_SLACK_WEBHOOK</span> /{' '}
         <span className="mono">FLAKEMETRY_DISCORD_WEBHOOK</span> /{' '}
         <span className="mono">FLAKEMETRY_EMAIL_TO</span> channels still apply on top of these.
@@ -136,6 +136,7 @@ export default async function NotificationsPage({
                 <FormSelect id="kind" name="kind" defaultValue="slack">
                   <option value="slack">Slack</option>
                   <option value="discord">Discord</option>
+                  <option value="teams">Microsoft Teams</option>
                   <option value="email">Email</option>
                   <option value="webhook">Signed webhook</option>
                 </FormSelect>
@@ -152,7 +153,8 @@ export default async function NotificationsPage({
                   required
                 />
                 <p className="policy-help">
-                  Slack/Discord take an https webhook URL; email takes a recipient address (requires{' '}
+                  Slack, Discord and Teams take an https webhook URL. For Teams, create it with
+                  Workflows in the channel. Email takes a recipient address (requires{' '}
                   <span className="mono">FLAKEMETRY_SMTP_*</span> on the worker).
                 </p>
               </div>
