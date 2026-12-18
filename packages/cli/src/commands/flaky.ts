@@ -1,3 +1,5 @@
+import { describeAnswer } from '@flakemetry/sdk'
+
 import type { CommandModule } from '../registry'
 
 export interface FlakyRow {
@@ -52,7 +54,7 @@ export const fetchFlaky = async (query: FlakyQuery): Promise<FlakyOutcome> => {
     return { ok: false, reason: 'the token was rejected', hint: 'check FLAKEMETRY_TOKEN' }
   }
   if (!response.ok) {
-    return { ok: false, reason: `the server answered ${response.status}` }
+    return { ok: false, reason: await describeAnswer(response, query.token) }
   }
 
   const body = (await response.json().catch(() => null)) as { items?: FlakyRow[] } | null
