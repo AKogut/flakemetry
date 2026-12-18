@@ -226,7 +226,7 @@ services:
 
   otel-collector:
     profiles: [observability]
-    image: otel/opentelemetry-collector-contrib:0.161.0
+    image: otel/opentelemetry-collector-contrib:0.167.0
     command: ['--config=/etc/otelcol/config.yaml']
     volumes:
       - ./deploy/observability/otel-collector.yaml:/etc/otelcol/config.yaml:ro
