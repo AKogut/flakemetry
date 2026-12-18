@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest'
 
-import { ingestRunBatchSchema } from '../ingestion'
-import { type JunitExecution, junitToIngestBatch, parseJunitXml, runHasFailure } from '../junit'
+import { ingestRunBatchSchema, MAX_DURATION_MS } from '../ingestion'
+import {
+  type JunitExecution,
+  junitToIngestBatch,
+  parseJunitXml,
+  runEndOf,
+  runHasFailure,
+} from '../junit'
 import goJunitReportXml from './fixtures/go-junit-report.xml?raw'
 import gotestsumXml from './fixtures/gotestsum.xml?raw'
 import nodeTestXml from './fixtures/node-test.xml?raw'
@@ -526,6 +532,15 @@ describe('fields a report leaves empty or unreadable', () => {
     expect(run.startedAt).toBe('2026-07-16T10:00:00Z')
   })
 
+  it.each(['0000-01-01T00:00:00Z', '+010000-01-01T00:00:00Z'])(
+    'does not take %s for a date, because it cannot be stored',
+    (timestamp) => {
+      const xml = `<testsuite name="s" timestamp="${timestamp}"><testcase name="t"/></testsuite>`
+
+      expect(parseJunitXml(xml).startedAt).toBeNull()
+    },
+  )
+
   it('dates a run by the upload when no timestamp can be read', () => {
     const before = Date.now()
     const run = parseJunitXml(
@@ -539,6 +554,78 @@ describe('fields a report leaves empty or unreadable', () => {
     expect(run.startedAt).toBeNull()
     expect(batch.run.startedAt.getTime()).toBeGreaterThanOrEqual(before)
     expect(batch.executions[0]?.startedAt).toEqual(batch.run.startedAt)
+  })
+})
+
+describe('how long a run took', () => {
+  const START = '2019-03-01T10:00:00Z'
+  const CASES = '<testcase name="a" time="1.5"/><testcase name="b" time="2"/>'
+  const NEXT_MONTH = '2019-04-01T10:00:00Z'
+
+  it.each([
+    {
+      from: 'the report itself',
+      xml: `<testsuites time="2.5"><testsuite name="s" timestamp="${START}" time="3">${CASES}</testsuite></testsuites>`,
+      ms: 2500,
+    },
+    {
+      from: 'its only suite',
+      xml: `<testsuite name="s" timestamp="${START}" time="4">${CASES}</testsuite>`,
+      ms: 4000,
+    },
+    {
+      from: 'the tests of a suite with no time',
+      xml: `<testsuite name="s" timestamp="${START}">${CASES}</testsuite>`,
+      ms: 3500,
+    },
+    {
+      from: 'the tests of a suite with a time that cannot be read',
+      xml: `<testsuite name="s" time="long">${CASES}</testsuite>`,
+      ms: 3500,
+    },
+    {
+      from: 'suites one after another',
+      xml: `<testsuites><testsuite name="s" time="4"/><testsuite name="t">${CASES}<testsuite name="u" time="1">${CASES}</testsuite></testsuite></testsuites>`,
+      ms: 8500,
+    },
+    {
+      from: 'the last end of suites that ran side by side',
+      xml: `<testsuites><testsuite name="s" timestamp="${START}" time="9">${CASES}</testsuite><testsuite name="t" timestamp="2019-03-01T10:00:02Z">${CASES}</testsuite></testsuites>`,
+      ms: 9000,
+    },
+    {
+      from: 'all suites when one has no date',
+      xml: `<testsuites><testsuite name="s" timestamp="${START}" time="9"/><testsuite name="t">${CASES}</testsuite></testsuites>`,
+      ms: 12500,
+    },
+    {
+      from: 'the tests of suites more than a month apart',
+      xml: `<testsuites><testsuite name="s" timestamp="${START}">${CASES}</testsuite><testsuite name="t" timestamp="${NEXT_MONTH}">${CASES}</testsuite></testsuites>`,
+      ms: 7000,
+    },
+    {
+      from: 'nothing, when no time is known',
+      xml: '<testsuite name="s"><testcase name="t"/></testsuite>',
+      ms: 0,
+    },
+  ])('comes from $from', ({ xml, ms }) => {
+    const startedAt = new Date(START)
+
+    expect(runEndOf(parseJunitXml(xml), startedAt).getTime() - startedAt.getTime()).toBe(ms)
+  })
+
+  it('is at most what can be stored', () => {
+    const days = (count: number) => count * 24 * 60 * 60
+    const run = parseJunitXml(
+      `<testsuite name="s" timestamp="${START}"><testcase name="a" time="${days(20)}"/><testcase name="b" time="${days(20)}"/></testsuite>`,
+    )
+    const batch = junitToIngestBatch(run, {
+      idempotencyKey: 'junit-run-0005',
+      resource: { ciProvider: 'other', commitSha: 'abc1234', branch: 'main', trigger: 'push' },
+    })
+
+    expect(batch.run.finishedAt!.getTime() - batch.run.startedAt.getTime()).toBe(MAX_DURATION_MS)
+    expect(ingestRunBatchSchema.safeParse(batch).error).toBeUndefined()
   })
 })
 

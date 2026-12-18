@@ -116,7 +116,14 @@ An SDK's batch span processor exports at most 512 spans at a time by default, so
 
 The grace and the expiry are `FLAKEMETRY_OTLP_GRACE_MS` and `FLAKEMETRY_OTLP_EXPIRY_MS` on the worker, and the held-span limit is `FLAKEMETRY_MAX_STAGED_SPANS` on the API ([configuration](https://github.com/AKogut/flakemetry/blob/main/docs/configuration.md)).
 
-A span without a trace id or a span id cannot be held, and is refused in the partial success. A `test.case` span without the attributes a test needs, or a `test.run` span whose resource lacks the run attributes, still fails the whole request with `400`, before anything is held.
+A span without a trace id or a span id cannot be held, and is refused in the partial success. A `test.case` span without the attributes a test needs, or a `test.run` span whose resource lacks the run attributes, still fails the whole request with `400`, before anything is held. So does a value that cannot be stored, and the answer names the span and the field:
+
+- a `test.case` or `test.run` span longer than 2,147,483,647 ms, about 24.8 days. `test.duration_ms` counts when it is there, not the time of the span
+- `test.attempt`, `vcs.pr_number`, `test.shard.index` or `test.shard.total` over 2,147,483,647
+- a `flakemetry.contract_version` that is not a version such as `1.0.0`
+- a time or an integer that is not a number, in any span
+
+The other spans may be of any length. One with an empty name is stored as `(no name)`.
 
 ## Transports
 

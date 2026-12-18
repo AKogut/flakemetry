@@ -70,6 +70,31 @@ describe('runJunitUpload', () => {
     expect(body.executions[1]?.status).toBe('fail')
   })
 
+  it.each([
+    { age: 'a week', days: 7 },
+    { age: 'seven years', days: 7 * 365 },
+  ])('ends the run of a report from $age ago when its tests ended', async ({ days }) => {
+    const startedAt = new Date(Date.now() - days * 24 * 60 * 60 * 1000)
+    const fetchImpl = okFetch()
+    const outcome = await runJunitUpload({
+      file: 'junit.xml',
+      endpoint: 'https://api.test',
+      token: 'fmk_x',
+      env: {},
+      fetchImpl,
+      ...withFile(JUNIT.replace('2026-07-16T10:00:00', startedAt.toISOString())),
+    })
+
+    expect(outcome.status).toBe('uploaded')
+    const [, init] = vi.mocked(fetchImpl).mock.calls[0]!
+    expect(JSON.parse(String(init?.body))).toMatchObject({
+      run: {
+        startedAt: startedAt.toISOString(),
+        finishedAt: new Date(startedAt.getTime() + 30).toISOString(),
+      },
+    })
+  })
+
   it('uploads a report with more tests than one batch takes', async () => {
     const tests = Array.from({ length: 5400 }, (_, i) => `<testcase name="t${i}" classname="a"/>`)
     const fetchImpl = vi.fn(async (_url: string, init: RequestInit) => {

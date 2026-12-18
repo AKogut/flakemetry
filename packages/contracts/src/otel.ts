@@ -15,8 +15,10 @@ import {
   type IngestExecution,
   ingestExecutionSchema,
   ingestResourceSchema,
+  type IngestRun,
   type IngestRunBatch,
   ingestRunBatchSchema,
+  ingestRunSchema,
   type IngestSpan,
   MAX_EXECUTIONS_PER_BATCH,
   MAX_SPANS_PER_EXECUTION,
@@ -90,11 +92,16 @@ export const OTLP_GRPC = {
 export type ResourceAttributeKey = (typeof RESOURCE_ATTR)[keyof typeof RESOURCE_ATTR]
 export type SpanAttributeKey = (typeof SPAN_ATTR)[keyof typeof SPAN_ATTR]
 
+const nanoToDate = (nano: string | number): Date => new Date(Math.round(Number(nano) / 1_000_000))
+
 const otlpAnyValueSchema = z
   .object({
     stringValue: z.string().optional(),
     boolValue: z.boolean().optional(),
-    intValue: z.union([z.string(), z.number()]).optional(),
+    intValue: z
+      .union([z.string(), z.number()])
+      .refine((value) => Number.isFinite(Number(value)), 'not a number')
+      .optional(),
     doubleValue: z.number().optional(),
   })
   .passthrough()
@@ -105,6 +112,11 @@ const otlpAttributeSchema = z.object({
 })
 
 const nanoSchema = z.union([z.string(), z.number()])
+
+const timeSchema = nanoSchema.refine(
+  (nano) => !Number.isNaN(nanoToDate(nano).getTime()),
+  'not a time in nanoseconds',
+)
 
 const otlpEventSchema = z.object({
   timeUnixNano: nanoSchema.optional(),
@@ -117,8 +129,8 @@ const otlpSpanSchema = z.object({
   spanId: z.string().optional(),
   parentSpanId: z.string().optional(),
   name: z.string(),
-  startTimeUnixNano: nanoSchema,
-  endTimeUnixNano: nanoSchema,
+  startTimeUnixNano: timeSchema,
+  endTimeUnixNano: timeSchema,
   attributes: z.array(otlpAttributeSchema).default([]),
   status: z.object({ code: z.number().optional() }).optional(),
   events: z.array(otlpEventSchema).default([]),
@@ -158,8 +170,6 @@ const toAttrMap = (attributes: OtlpAttribute[]): Map<string, string | number | b
   }
   return map
 }
-
-const nanoToDate = (nano: string | number): Date => new Date(Math.round(Number(nano) / 1_000_000))
 
 const asString = (value: string | number | boolean | undefined): string | undefined =>
   value === undefined ? undefined : String(value)
@@ -231,6 +241,8 @@ const exceptionFromSpan = (span: OtlpSpan): IngestSpan['error'] => {
   }
 }
 
+const UNNAMED_SPAN = '(no name)'
+
 const collectDescendantSpans = (
   caseSpan: OtlpSpan,
   childrenByParent: Map<string, OtlpSpan[]>,
@@ -252,7 +264,7 @@ const collectDescendantSpans = (
     collected.push({
       spanId,
       parentSpanId: span.parentSpanId ?? null,
-      name: span.name,
+      name: span.name || UNNAMED_SPAN,
       kind: classifySpanKind(span, attrs),
       status: spanStatusFromCode(span.status?.code),
       startedAt: nanoToDate(span.startTimeUnixNano),
@@ -461,6 +473,13 @@ const runStatusOf = (runSpan: OtlpSpan, executions: readonly IngestExecution[]):
   return executions.some(({ status }) => status === 'fail') ? 'failed' : 'passed'
 }
 
+const runOf = (runSpan: OtlpSpan, executions: readonly IngestExecution[]): IngestRun => ({
+  status: runStatusOf(runSpan, executions),
+  startedAt: nanoToDate(runSpan.startTimeUnixNano),
+  finishedAt: nanoToDate(runSpan.endTimeUnixNano),
+  traceId: runSpan.traceId ?? undefined,
+})
+
 export const otlpToIngestBatch = (request: OtlpTraceRequest): IngestRunBatch => {
   const resourceAttrs = mergedResourceAttributes(
     request.resourceSpans.map((resourceSpan) => resourceSpan.resource?.attributes ?? []),
@@ -510,12 +529,7 @@ export const otlpToIngestBatch = (request: OtlpTraceRequest): IngestRunBatch => 
     contractVersion: run.contractVersion,
     idempotencyKey: run.idempotencyKey,
     resource: run.resource,
-    run: {
-      status: runStatusOf(runSpan, executions),
-      startedAt: nanoToDate(runSpan.startTimeUnixNano),
-      finishedAt: nanoToDate(runSpan.endTimeUnixNano),
-      traceId: runSpan.traceId ?? undefined,
-    },
+    run: runOf(runSpan, executions),
     executions,
   }
 }
@@ -604,7 +618,7 @@ export const declaredSpanCount = (runSpan: OtlpSpan): number | null => {
   return Number.isInteger(count) && count > 0 ? count : null
 }
 
-const firstIssue = (error: z.ZodError, subject: string): string => {
+export const firstIssue = (error: z.ZodError, subject: string): string => {
   const issue = error.issues[0]
   const path = issue && issue.path.length > 0 ? `${issue.path.join('.')}: ` : ''
   return `${subject}: ${path}${issue?.message ?? 'invalid'}`
@@ -623,6 +637,10 @@ export const otlpTraceProblem = (group: OtlpTraceGroup): string | null => {
       if (!resource.success) return firstIssue(resource.error, 'run resource')
       const key = ingestRunBatchSchema.shape.idempotencyKey.safeParse(run.idempotencyKey)
       if (!key.success) return firstIssue(key.error, 'idempotency key')
+      const version = ingestRunBatchSchema.shape.contractVersion.safeParse(run.contractVersion)
+      if (!version.success) return firstIssue(version.error, 'contract version')
+      const period = ingestRunSchema.safeParse(runOf(group.runSpan, []))
+      if (!period.success) return firstIssue(period.error, `test.run span ${group.runSpan.spanId}`)
     }
     return null
   } catch (error) {

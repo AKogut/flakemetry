@@ -5,6 +5,7 @@ import { flakemetryConfigSchema, type NotificationRouting } from '@flakemetry/co
 import { parse } from 'yaml'
 
 import { trimTrailingSlashes } from './endpoint'
+import { describeRefusal } from './refusal'
 import { Requests } from './requests'
 
 const CONFIG_FILENAMES = ['flakemetry.yml', 'flakemetry.yaml']
@@ -44,6 +45,7 @@ export interface UploadRoutingParams {
   fetchImpl?: typeof fetch
   timeoutMs?: number
   requests?: Requests
+  onRefused?: (reason: string) => void
 }
 
 export const uploadNotificationRouting = async (params: UploadRoutingParams): Promise<boolean> => {
@@ -57,6 +59,9 @@ export const uploadNotificationRouting = async (params: UploadRoutingParams): Pr
   return requests.send(
     `${endpoint}/v1/notifications/routing`,
     { method: 'PUT', headers, body: JSON.stringify(params.routing) },
-    (response) => response.ok,
+    async (response) => {
+      if (!response.ok) params.onRefused?.(await describeRefusal(response, params.token))
+      return response.ok
+    },
   )
 }

@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { type IngestRunBatch, MAX_ARTIFACT_BYTES, recordedRunSchema } from '@flakemetry/contracts'
 import {
   IngestClient,
+  reasonOf,
   resultsRootDir,
   uploadArtifacts,
   type UploadArtifactsResult,
@@ -79,7 +80,7 @@ const sendArtifacts = async (
       },
     })
   } catch (error) {
-    return { uploaded: 0, skipped: 0, error: messageOf(error) }
+    return { uploaded: 0, skipped: 0, error: reasonOf(error) }
   }
 }
 
@@ -111,7 +112,7 @@ export const runUpload = async (params: UploadParams): Promise<UploadOutcome> =>
   if (!parsed.success)
     return {
       status: 'failed',
-      reason: `invalid results file: ${parsed.error.issues[0]?.message ?? 'schema mismatch'}`,
+      reason: `invalid results file: ${reasonOf(parsed.error)}`,
     }
 
   const artifacts = await sendArtifacts(

@@ -1,4 +1,4 @@
-import { otlpTraceRequestSchema } from '@flakemetry/contracts'
+import { firstIssue, otlpTraceRequestSchema } from '@flakemetry/contracts'
 import type { OtlpStaging, PrismaClient } from '@flakemetry/db'
 
 import { authenticateToken, hasScope } from './auth'
@@ -66,7 +66,10 @@ export const createAcceptTraces =
     if (!admission.ok) return refusedBy(admission)
 
     const parsedRequest = otlpTraceRequestSchema.safeParse(body)
-    if (!parsedRequest.success) return { kind: 'invalid', problem: 'malformed OTLP payload' }
+    if (!parsedRequest.success) {
+      const problem = firstIssue(parsedRequest.error, 'malformed OTLP payload')
+      return { kind: 'invalid', problem }
+    }
 
     const carriesSpans = parsedRequest.data.resourceSpans.some((resourceSpans) =>
       resourceSpans.scopeSpans.some((scopeSpans) => scopeSpans.spans.length > 0),

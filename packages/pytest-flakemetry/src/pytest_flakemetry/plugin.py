@@ -37,6 +37,7 @@ from .identity import (
     path_from_root,
 )
 from .parts import MAX_REQUEST_BYTES, encode, fit_executions, split_batch
+from .refusal import describe_refusal, one_line
 
 XDIST_ASSERTION = "\nassert False"
 RUNNING_TEST = "flakemetry_running_test"
@@ -232,9 +233,9 @@ def deliver(endpoint: str, token: str, batch: Dict[str, object]) -> Optional[int
         with urllib.request.urlopen(request, timeout=15) as response:
             return int(response.status)
     except urllib.error.HTTPError as error:
-        notice(f"upload rejected ({error.code})")
+        notice(f"upload rejected ({describe_refusal(error, token)})")
     except Exception as error:  # noqa: BLE001 - delivery must never fail the run
-        notice(f"upload failed ({error})")
+        notice(f"upload failed ({one_line(str(error), token)})")
     return None
 
 

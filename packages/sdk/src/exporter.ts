@@ -11,6 +11,7 @@ import { reportCut } from './fit'
 import { toOtlpBodies } from './otlp'
 import { splitBatch } from './parts'
 import type { TestRunRecorder } from './recorder'
+import { describeRefusal } from './refusal'
 import { Requests } from './requests'
 
 export interface OtlpExporterOptions {
@@ -29,6 +30,9 @@ export interface OtlpDelivery {
 }
 
 export const OTLP_TRACES_PATH = '/v1/traces'
+
+const tracesUrl = (endpoint: string): string =>
+  `${trimTrailingSlashes(endpoint)}${OTLP_TRACES_PATH}`
 
 const MAX_RETRIES = 4
 const FIRST_BACKOFF_MS = 1_000
@@ -76,9 +80,9 @@ const retryAfterMs = (response: Response): number | undefined => {
   return Number.isFinite(seconds) && seconds >= 0 ? seconds * 1000 : undefined
 }
 
-const refusalOf = async (response: Response): Promise<Refusal | null> => {
+const refusalOf = async (response: Response, token: string): Promise<Refusal | null> => {
   if (response.ok) return null
-  const error = new Error(`status ${response.status}`)
+  const error = new Error(await describeRefusal(response, token))
   if (!RETRYABLE_STATUSES.has(response.status)) throw error
   return { error, retryAfterMs: retryAfterMs(response) }
 }
@@ -91,14 +95,19 @@ const brokenConnection = (error: unknown): Refusal => {
 
 const sendExport = async (
   requests: Requests,
-  url: string,
-  headers: Record<string, string>,
+  { endpoint, token, compression }: OtlpDelivery,
   body: Buffer<ArrayBuffer>,
 ): Promise<void> => {
+  const url = tracesUrl(endpoint)
+  const headers = {
+    'content-type': OTLP_CONTENT_TYPES.json,
+    authorization: `Bearer ${token}`,
+    ...(compression ? { 'content-encoding': 'gzip' } : {}),
+  }
   const retriesEndAt = performance.now() + Math.min(requests.timeoutMs, requests.leftMs)
   for (let attempt = 0; ; attempt += 1) {
     const refusal = await requests
-      .send(url, { method: 'POST', headers, body }, refusalOf)
+      .send(url, { method: 'POST', headers, body }, (response) => refusalOf(response, token))
       .catch(brokenConnection)
     if (!refusal) return
     const waitMs = refusal.retryAfterMs ?? FIRST_BACKOFF_MS * BACKOFF_FACTOR ** attempt
@@ -112,15 +121,9 @@ export const exportBatchOverOtlp = async (
   delivery: OtlpDelivery,
 ): Promise<void> => {
   const { project, requests, compression } = delivery
-  const url = `${trimTrailingSlashes(delivery.endpoint)}${OTLP_TRACES_PATH}`
-  const headers = {
-    'content-type': OTLP_CONTENT_TYPES.json,
-    authorization: `Bearer ${delivery.token}`,
-    ...(compression ? { 'content-encoding': 'gzip' } : {}),
-  }
-  requests.assertTimeFor(url)
+  requests.assertTimeFor(tracesUrl(delivery.endpoint))
   for (const body of toOtlpBodies(batch, project, resourceOf(batch, project))) {
-    await sendExport(requests, url, headers, compression ? await compress(body) : body)
+    await sendExport(requests, delivery, compression ? await compress(body) : body)
   }
 }
 
