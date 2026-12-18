@@ -43,6 +43,8 @@ What was saved has no `summary` line. Start the export again.
 | --- | --- |
 | `ingest_token.token_hash` | A hash is an offline attack away from a working token. |
 | `notification_channel.secret` | The webhook signing key: whoever holds it can forge deliveries. |
+| `notification_channel.target` | The webhook URL or the email address. Whoever knows the URL of a Slack or Discord webhook can post to its channel. |
+| `audit_event` | The [audit log](/guide/team) is for owners and admins. It is in the archive that an owner or an admin downloads from the dashboard, and never in the one from `GET /v1/export`, because a token has no role. |
 | `project.badge_token` | A public capability URL; rotate it rather than copy it. |
 | `ingestion_job` | The [ingestion queue](#the-ingestion-queue). A run is in the archive once it is processed, and its job then holds no copy of it. |
 | `data_request` | This audit log itself — a record about the tenant rather than part of it. |
@@ -57,7 +59,8 @@ stream would inflate a multi-gigabyte export by a third for no gain.
 
 A test in `packages/queries` reads `schema.prisma` and fails if a table carrying a project
 id is neither exported nor explicitly excluded, so a model added later cannot quietly fall
-out of the archive.
+out of the archive. It also fails when an exported column is named like a secret, a token or an
+address, until somebody has decided whether it belongs in the archive.
 
 ### Every export is recorded
 

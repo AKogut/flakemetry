@@ -100,7 +100,8 @@ export default async function DataPage({
         <p className="muted">
           A gzipped NDJSON archive: a manifest line, one line per row, an inventory of the stored
           artifacts and a closing summary that says how much the file should contain. Ingest token
-          hashes and webhook signing secrets are left out.
+          hashes, and the addresses and signing secrets of notification channels, are left out. The
+          audit log is in it for owners and admins.
         </p>
         <a className="btn" href={`/projects/${projectId}/settings/data/export`}>
           Download export
@@ -108,7 +109,7 @@ export default async function DataPage({
         <p className="muted" style={{ fontSize: '0.85rem', marginBottom: 0 }}>
           The same archive is available to automation at{' '}
           <span className="mono">GET /v1/export</span> with a token carrying the{' '}
-          <span className="mono">read</span> scope.
+          <span className="mono">read</span> scope, without the audit log.
         </p>
       </div>
 

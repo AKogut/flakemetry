@@ -17,6 +17,7 @@ export interface ExportDataset {
   keys: ExportKey[]
   omit?: string[]
   cleared?: string[]
+  managersOnly?: boolean
 }
 
 const uuid = (name: string): ExportKey => ({ name, type: 'uuid' })
@@ -57,7 +58,7 @@ export const EXPORT_DATASETS: readonly ExportDataset[] = [
     table: 'notification_channel',
     filterColumn: 'project_id',
     keys: byId,
-    omit: ['secret'],
+    omit: ['secret', 'target'],
   },
   {
     name: 'ingest_token',
@@ -120,10 +121,23 @@ export const EXPORT_DATASETS: readonly ExportDataset[] = [
   { name: 'identity_stitch', table: 'identity_stitch', filterColumn: 'project_id', keys: byId },
   { name: 'identity_change', table: 'identity_change', filterColumn: 'project_id', keys: byId },
   { name: 'identity_merge', table: 'identity_merge', filterColumn: 'project_id', keys: byId },
-  { name: 'tracker_issue', table: 'tracker_issue', filterColumn: 'project_id', keys: byId },
+  {
+    name: 'tracker_issue',
+    table: 'tracker_issue',
+    filterColumn: 'project_id',
+    keys: byId,
+    cleared: ['url'],
+  },
   { name: 'plugin_signal', table: 'plugin_signal', filterColumn: 'project_id', keys: byId },
   { name: 'project_grant', table: 'project_grant', filterColumn: 'project_id', keys: byId },
-  { name: 'audit_event', table: 'audit_event', filterColumn: 'project_id', keys: byId },
+  {
+    name: 'audit_event',
+    table: 'audit_event',
+    filterColumn: 'project_id',
+    keys: byId,
+    cleared: ['target'],
+    managersOnly: true,
+  },
   { name: 'otlp_trace', table: 'otlp_trace', filterColumn: 'project_id', keys: byId },
   {
     name: 'otlp_staged_span',
@@ -231,6 +245,7 @@ export interface ExportOptions {
   artifacts?: { prefix: string; store: ArtifactLister } | null
   pageSize?: number
   datasets?: readonly ExportDataset[]
+  forManagers?: boolean
   onComplete?: (summary: ExportSummary) => void | Promise<void>
 }
 
@@ -256,7 +271,9 @@ export const streamProjectExport = async function* (
   prisma: PrismaClient,
   options: ExportOptions,
 ): AsyncGenerator<string> {
-  const datasets = options.datasets ?? EXPORT_DATASETS
+  const datasets = (options.datasets ?? EXPORT_DATASETS).filter(
+    (dataset) => options.forManagers === true || !dataset.managersOnly,
+  )
   const counts: Record<string, number> = {}
   let rows = 0
 
