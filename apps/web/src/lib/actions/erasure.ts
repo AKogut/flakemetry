@@ -6,35 +6,44 @@ import { orgArtifactPrefix, projectArtifactPrefix } from '@flakemetry/storage'
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 
-import { checkErasureRequest, type ErasureRefusal } from '../erasure-guard'
+import { checkErasureRequest } from '../erasure-guard'
+import { type FormState, type Refusal, refuse } from '../form-state'
 import { requireUser } from '../session'
 import { requireProjectAccess } from '../tenant'
 
 const prisma = getPrismaClient()
 
-const refuseErasure = (refusal: ErasureRefusal | null, subject: string, expected: string): void => {
+const refuseErasure = (
+  formData: FormData,
+  { subject, role, expected }: { subject: string; role: string; expected: string },
+): Refusal | null => {
+  const refusal = checkErasureRequest({
+    role,
+    typed: String(formData.get('confirm') ?? ''),
+    expected,
+  })
   if (refusal === 'not-owner') {
     throw new Error(`only the workspace owner can delete a ${subject}`)
   }
-  if (refusal === 'confirmation-mismatch') {
-    throw new Error(`type ${expected} to confirm the deletion`)
-  }
+  return refusal
+    ? refuse(formData, `Nothing was deleted. Type ${expected} to confirm the deletion.`)
+    : null
 }
 
-export const requestProjectErasure = async (formData: FormData): Promise<void> => {
+export const requestProjectErasure = async (
+  _previous: FormState,
+  formData: FormData,
+): Promise<FormState> => {
   const user = await requireUser()
   const projectId = String(formData.get('projectId') ?? '')
   const project = await requireProjectAccess(user.id, projectId)
 
-  refuseErasure(
-    checkErasureRequest({
-      role: project.role,
-      typed: String(formData.get('confirm') ?? ''),
-      expected: project.slug,
-    }),
-    'project',
-    project.slug,
-  )
+  const refusal = refuseErasure(formData, {
+    subject: 'project',
+    role: project.role,
+    expected: project.slug,
+  })
+  if (refusal) return refusal
 
   await requestErasure(prisma, {
     target: {
@@ -59,20 +68,20 @@ export const requestProjectErasure = async (formData: FormData): Promise<void> =
   redirect(`/projects/${projectId}/settings/data?requested=project`)
 }
 
-export const requestWorkspaceErasure = async (formData: FormData): Promise<void> => {
+export const requestWorkspaceErasure = async (
+  _previous: FormState,
+  formData: FormData,
+): Promise<FormState> => {
   const user = await requireUser()
   const projectId = String(formData.get('projectId') ?? '')
   const project = await requireProjectAccess(user.id, projectId)
 
-  refuseErasure(
-    checkErasureRequest({
-      role: project.role,
-      typed: String(formData.get('confirm') ?? ''),
-      expected: project.orgSlug,
-    }),
-    'workspace',
-    project.orgSlug,
-  )
+  const refusal = refuseErasure(formData, {
+    subject: 'workspace',
+    role: project.role,
+    expected: project.orgSlug,
+  })
+  if (refusal) return refusal
 
   await requestErasure(prisma, {
     target: {

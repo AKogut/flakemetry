@@ -13,7 +13,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   adapter: PrismaAdapter(prisma),
   providers: sso ? [GitHub, sso] : [GitHub],
   session: { strategy: 'database' },
-  pages: { signIn: '/sign-in' },
+  pages: { signIn: '/sign-in', error: '/sign-in' },
   events: {
     async signIn({ user }) {
       if (user.id) await adoptUnclaimedOrgs(prisma, user.id)

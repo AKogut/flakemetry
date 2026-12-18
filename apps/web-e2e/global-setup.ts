@@ -34,6 +34,7 @@ import {
   SEEDED_FILE,
   SEEDED_TITLES,
   type SeededRole,
+  VIEWER,
 } from './support/seeded'
 import {
   BROWSER_ROOT_SPAN_ID,
@@ -407,6 +408,7 @@ export default async function globalSetup(config: FullConfig): Promise<() => Pro
     const { hostname } = new URL(baseURL)
     await signIn(prisma, project.orgId, OWNER, hostname)
     await signIn(prisma, project.orgId, MEMBER, hostname)
+    await signIn(prisma, project.orgId, VIEWER, hostname)
 
     const projectPath = `/projects/${project.id}`
     const tests = {} as Seeded['tests']

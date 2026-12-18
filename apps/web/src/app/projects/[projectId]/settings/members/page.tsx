@@ -1,6 +1,14 @@
 import { getPrismaClient } from '@flakemetry/db'
-import { listInvitations, listMembers, listTeams, MEMBER_ROLES } from '@flakemetry/queries'
+import {
+  checkRemoval,
+  checkRoleChange,
+  listInvitations,
+  listMembers,
+  listTeams,
+  MEMBER_ROLES,
+} from '@flakemetry/queries'
 
+import { ActionForm, FormCheckbox, FormSelect } from '@/components/action-form'
 import { InviteMemberForm } from '@/components/invite-member-form'
 import {
   grantProjectAccess,
@@ -55,6 +63,14 @@ export default async function MembersPage({ params }: { params: Promise<{ projec
     }
   }
   const grantable = members.filter((member) => member.role === 'member' || member.role === 'viewer')
+  const ownerCount = members.filter((member) => member.role === 'owner').length
+  const rolesFor = (targetRole: string) =>
+    MEMBER_ROLES.filter(
+      (newRole) =>
+        checkRoleChange({ actorRole: project.orgRole, targetRole, newRole, ownerCount }) === null,
+    )
+  const canRemove = (targetRole: string): boolean =>
+    checkRemoval({ actorRole: project.orgRole, targetRole, ownerCount }) === null
   const pending = invitations.filter((invitation) => invitation.state === 'pending')
 
   return (
@@ -92,25 +108,28 @@ export default async function MembersPage({ params }: { params: Promise<{ projec
                   {member.userId === user.id ? <span className="muted"> (you)</span> : null}
                 </td>
                 <td>
-                  {isOwner ? (
-                    <form action={updateMemberRole} style={{ display: 'flex', gap: '0.4rem' }}>
+                  {rolesFor(member.role).length > 1 ? (
+                    <ActionForm
+                      action={updateMemberRole}
+                      style={{ display: 'flex', gap: '0.4rem' }}
+                    >
                       <input type="hidden" name="projectId" value={projectId} />
                       <input type="hidden" name="userId" value={member.userId} />
-                      <select
+                      <FormSelect
                         name="role"
                         defaultValue={member.role}
                         aria-label={`Role of ${member.name ?? member.email ?? 'unknown'}`}
                       >
-                        {MEMBER_ROLES.map((role) => (
+                        {rolesFor(member.role).map((role) => (
                           <option key={role} value={role}>
                             {role}
                           </option>
                         ))}
-                      </select>
+                      </FormSelect>
                       <button className="btn" type="submit">
                         Save
                       </button>
-                    </form>
+                    </ActionForm>
                   ) : (
                     member.role
                   )}
@@ -118,13 +137,15 @@ export default async function MembersPage({ params }: { params: Promise<{ projec
                 <td className="muted">{formatDate(member.joinedAt)}</td>
                 {canManage ? (
                   <td style={{ textAlign: 'right' }}>
-                    <form action={removeMemberFromWorkspace}>
-                      <input type="hidden" name="projectId" value={projectId} />
-                      <input type="hidden" name="userId" value={member.userId} />
-                      <button className="btn btn-danger" type="submit">
-                        {member.userId === user.id ? 'Leave' : 'Remove'}
-                      </button>
-                    </form>
+                    {canRemove(member.role) ? (
+                      <ActionForm action={removeMemberFromWorkspace}>
+                        <input type="hidden" name="projectId" value={projectId} />
+                        <input type="hidden" name="userId" value={member.userId} />
+                        <button className="btn btn-danger" type="submit">
+                          {member.userId === user.id ? 'Leave' : 'Remove'}
+                        </button>
+                      </ActionForm>
+                    ) : null}
                   </td>
                 ) : null}
               </tr>
@@ -147,21 +168,21 @@ export default async function MembersPage({ params }: { params: Promise<{ projec
             </button>
           </form>
           {project.restricted ? null : (
-            <form
+            <ActionForm
               action={setProjectPublic}
               className="row-between"
               style={{ gap: '0.75rem', marginTop: '0.75rem' }}
             >
               <input type="hidden" name="projectId" value={projectId} />
               <label style={{ display: 'inline-flex', gap: '0.5rem', alignItems: 'center' }}>
-                <input type="checkbox" name="public" defaultChecked={project.public} />
+                <FormCheckbox name="public" defaultChecked={project.public} />
                 Public: anyone with the link can read its runs, tests, error messages and traces
                 without signing in
               </label>
               <button className="btn" type="submit">
                 Save
               </button>
-            </form>
+            </ActionForm>
           )}
           {project.restricted && teams.length > 0 ? (
             <table style={{ marginTop: '1rem' }}>
@@ -184,24 +205,24 @@ export default async function MembersPage({ params }: { params: Promise<{ projec
                       </td>
                       <td className="muted">{team.members.length}</td>
                       <td>
-                        <form
+                        <ActionForm
                           action={grantProjectAccess}
                           style={{ display: 'flex', gap: '0.4rem' }}
                         >
                           <input type="hidden" name="projectId" value={projectId} />
                           <input type="hidden" name="teamId" value={team.id} />
-                          <select
+                          <FormSelect
                             name="role"
                             defaultValue={granted ?? 'viewer'}
                             aria-label={`Access for ${team.name}`}
                           >
                             <option value="viewer">viewer</option>
                             <option value="member">member</option>
-                          </select>
+                          </FormSelect>
                           <button className="btn" type="submit">
                             {granted ? 'Change' : 'Grant'}
                           </button>
-                        </form>
+                        </ActionForm>
                       </td>
                       <td style={{ textAlign: 'right' }}>
                         {granted ? (
@@ -240,24 +261,24 @@ export default async function MembersPage({ params }: { params: Promise<{ projec
                       <td>{member.name ?? member.email ?? 'unknown'}</td>
                       <td className="muted">{member.role}</td>
                       <td>
-                        <form
+                        <ActionForm
                           action={grantProjectAccess}
                           style={{ display: 'flex', gap: '0.4rem' }}
                         >
                           <input type="hidden" name="projectId" value={projectId} />
                           <input type="hidden" name="userId" value={member.userId} />
-                          <select
+                          <FormSelect
                             name="role"
                             defaultValue={granted ?? 'viewer'}
                             aria-label={`Access for ${member.name ?? member.email ?? 'unknown'}`}
                           >
                             <option value="viewer">viewer</option>
                             <option value="member">member</option>
-                          </select>
+                          </FormSelect>
                           <button className="btn" type="submit">
                             {granted ? 'Change' : 'Grant'}
                           </button>
-                        </form>
+                        </ActionForm>
                       </td>
                       <td style={{ textAlign: 'right' }}>
                         {granted ? (

@@ -6,11 +6,13 @@ import {
   checkGrant,
   checkTeamGrant,
   findTeam,
+  type GrantRefusal,
   type MemberRole,
   recordAudit,
 } from '@flakemetry/queries'
 import { revalidatePath } from 'next/cache'
 
+import { type FormState, refuse } from '../form-state'
 import { requireUser } from '../session'
 import { requireProjectAccess } from '../tenant'
 
@@ -37,13 +39,21 @@ export const setProjectRestricted = async (formData: FormData): Promise<void> =>
   revalidatePath(`/projects/${projectId}/settings/members`)
 }
 
-export const setProjectPublic = async (formData: FormData): Promise<void> => {
+export const setProjectPublic = async (
+  _previous: FormState,
+  formData: FormData,
+): Promise<FormState> => {
   const user = await requireUser()
   const projectId = String(formData.get('projectId') ?? '')
   const isPublic = formData.get('public') === 'on'
   const project = await requireProjectAccess(user.id, projectId)
   if (!canManage(project.orgRole)) throw new Error('only owners and admins can publish a project')
-  if (isPublic && project.restricted) throw new Error('a restricted project cannot be public')
+  if (isPublic && project.restricted) {
+    return refuse(
+      formData,
+      'A restricted project cannot be public. Open it to the workspace first.',
+    )
+  }
 
   await prisma.project.update({ where: { id: projectId }, data: { public: isPublic } })
   await recordAudit(prisma, {
@@ -54,14 +64,16 @@ export const setProjectPublic = async (formData: FormData): Promise<void> => {
   })
 
   revalidatePath(`/projects/${projectId}/settings/members`)
+  return null
 }
 
-const GRANT_REFUSAL: Record<string, string> = {
-  'not-a-manager': 'only owners and admins can grant access to a project',
-  'unknown-role': 'a project grant is member or viewer',
-  'not-a-member': 'that person is not in this workspace',
-  'already-has-access': 'owners and admins can already open every project',
-  'unknown-team': 'that team is not in this workspace',
+const NOT_A_MANAGER = 'only owners and admins can grant access to a project'
+
+const GRANT_REFUSAL: Record<Exclude<GrantRefusal, 'not-a-manager'>, string> = {
+  'unknown-role': 'A project grant is member or viewer.',
+  'not-a-member': 'That person is no longer in this workspace.',
+  'already-has-access': 'Owners and admins can already open every project.',
+  'unknown-team': 'That team is no longer in this workspace.',
 }
 
 const grantTarget = (formData: FormData): { userId: string } | { teamId: string } => {
@@ -70,7 +82,10 @@ const grantTarget = (formData: FormData): { userId: string } | { teamId: string 
   return { userId: String(formData.get('userId') ?? '') }
 }
 
-export const grantProjectAccess = async (formData: FormData): Promise<void> => {
+export const grantProjectAccess = async (
+  _previous: FormState,
+  formData: FormData,
+): Promise<FormState> => {
   const user = await requireUser()
   const projectId = String(formData.get('projectId') ?? '')
   const role = String(formData.get('role') ?? 'viewer')
@@ -84,7 +99,8 @@ export const grantProjectAccess = async (formData: FormData): Promise<void> => {
       teamExists: team !== null,
       grantRole: role,
     })
-    if (refusal) throw new Error(GRANT_REFUSAL[refusal])
+    if (refusal === 'not-a-manager') throw new Error(NOT_A_MANAGER)
+    if (refusal) return refuse(formData, GRANT_REFUSAL[refusal])
 
     await prisma.projectGrant.upsert({
       where: { projectId_teamId: { projectId, teamId: target.teamId } },
@@ -115,7 +131,8 @@ export const grantProjectAccess = async (formData: FormData): Promise<void> => {
       targetOrgRole: member?.role ?? null,
       grantRole: role,
     })
-    if (refusal) throw new Error(GRANT_REFUSAL[refusal])
+    if (refusal === 'not-a-manager') throw new Error(NOT_A_MANAGER)
+    if (refusal) return refuse(formData, GRANT_REFUSAL[refusal])
 
     await prisma.projectGrant.upsert({
       where: { projectId_userId: { projectId, userId: target.userId } },
@@ -139,6 +156,7 @@ export const grantProjectAccess = async (formData: FormData): Promise<void> => {
   }
 
   revalidatePath(`/projects/${projectId}/settings/members`)
+  return null
 }
 
 export const revokeProjectAccess = async (formData: FormData): Promise<void> => {
@@ -146,7 +164,7 @@ export const revokeProjectAccess = async (formData: FormData): Promise<void> => 
   const projectId = String(formData.get('projectId') ?? '')
   const target = grantTarget(formData)
   const project = await requireProjectAccess(user.id, projectId)
-  if (!canManage(project.orgRole)) throw new Error(GRANT_REFUSAL['not-a-manager'])
+  if (!canManage(project.orgRole)) throw new Error(NOT_A_MANAGER)
 
   const { count } = await prisma.projectGrant.deleteMany({
     where: { projectId, orgId: project.orgId, ...target },

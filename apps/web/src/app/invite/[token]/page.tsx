@@ -33,7 +33,7 @@ export default async function InvitePage({
 
   const invitation = await findInvitationByHash(prisma, hashToken(token))
   const refusal =
-    error && error in REFUSED
+    error && Object.hasOwn(REFUSED, error)
       ? REFUSED[error as keyof typeof REFUSED]
       : !invitation
         ? REFUSED.unknown

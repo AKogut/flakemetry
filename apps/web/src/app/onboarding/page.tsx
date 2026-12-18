@@ -1,3 +1,4 @@
+import { ActionForm, FormInput } from '@/components/action-form'
 import { createWorkspace } from '@/lib/actions/projects'
 import { requireUser } from '@/lib/session'
 
@@ -15,19 +16,19 @@ export default async function OnboardingPage() {
           collecting test runs.
         </p>
 
-        <form action={createWorkspace}>
+        <ActionForm action={createWorkspace}>
           <div className="field">
             <label htmlFor="orgName">Workspace</label>
-            <input id="orgName" name="orgName" placeholder="Acme" required />
+            <FormInput id="orgName" name="orgName" placeholder="Acme" required />
           </div>
           <div className="field">
             <label htmlFor="projectName">First project</label>
-            <input id="projectName" name="projectName" placeholder="Web E2E" required />
+            <FormInput id="projectName" name="projectName" placeholder="Web E2E" required />
           </div>
           <button className="btn" type="submit" style={{ width: '100%', justifyContent: 'center' }}>
             Create workspace
           </button>
-        </form>
+        </ActionForm>
       </div>
     </div>
   )
