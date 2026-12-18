@@ -60,7 +60,7 @@ All three actions need `token` and `endpoint`. The rest is optional:
 | `file` | upload | `flakemetry-results.json` | The results file to send |
 | `fail-on-error` | upload | `false` | Fail the step when the upload does not succeed |
 | `commit-sha` | comment, gate | the commit the workflow tested, then the head of the pull request | The commit whose run to read |
-| `retries` | comment, gate | `10` | How many times to ask while the run is still being processed |
+| `retries` | comment, gate | `10` | How many times to ask, 3 seconds apart, while [results are still to come](#sharded-suites) |
 | `github-token` | comment, gate | the job's token | Posts the comment and, for the gate, the commit status |
 | `base-branch` | gate | the base of the pull request | The branch to compare with |
 | `strictness` | gate | `new` | `new`, `any` or `off`, see [the quality gate](#the-quality-gate) |
@@ -91,6 +91,52 @@ change introduced from tests that already flake on the base. It posts a sticky v
 comment, sets a `flakemetry/gate` commit status, and fails the step only on new failures
 (`strictness: new`) — flip to `any` to block known flakes too, or `off` for report-only. It
 needs `permissions: pull-requests: write` and `statuses: write`.
+
+## Sharded suites
+
+Run the comment and the gate once, in a job of their own after all the shards. `always()` lets the
+job run when a shard fails:
+
+```yaml
+jobs:
+  e2e:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      # checkout and install, then:
+      - run: npx playwright test --shard=${{ matrix.shard }}/4
+        env:
+          FLAKEMETRY_OUTPUT_FILE: flakemetry-results.json
+      - if: always()
+        uses: AKogut/flakemetry/.github/actions/flakemetry@v1
+        with:
+          token: ${{ secrets.FLAKEMETRY_TOKEN }}
+          endpoint: ${{ secrets.FLAKEMETRY_ENDPOINT }}
+
+  gate:
+    needs: e2e
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+      statuses: write
+    steps:
+      - uses: AKogut/flakemetry/.github/actions/flakemetry-gate@v1
+        with:
+          token: ${{ secrets.FLAKEMETRY_TOKEN }}
+          endpoint: ${{ secrets.FLAKEMETRY_ENDPOINT }}
+```
+
+Both actions wait while results of the commit are in the queue of the server, or while a shard has
+not come. They stop after `retries` and say what is missing. The comment then starts with
+**Incomplete** and names it, and the gate sets the `flakemetry/gate` status to `pending` instead of
+`success`. The step itself does not fail, unless the results that did come already block.
+
+A shard whose job died before the upload never comes, so the status stays `pending` until that job
+is run again. When `flakemetry/gate` is a required check, this holds the merge. A batch that the
+server could not process is named in the comment as well, but nothing waits for it.
 
 ## Which run a pull request gets
 

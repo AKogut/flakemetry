@@ -107,7 +107,7 @@ describe.skipIf(!hasDb)('limits keyed by the client address', () => {
 
       const neighbour = await api.summary(raw, NEIGHBOUR)
       expect(neighbour.status).toBe(200)
-      expect(await neighbour.json()).toEqual({ found: false })
+      expect(await neighbour.json()).toMatchObject({ found: false })
       expect((await api.summary(wrong(1), NEIGHBOUR)).status).toBe(401)
     } finally {
       await api.app.close()

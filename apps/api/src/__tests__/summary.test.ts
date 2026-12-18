@@ -166,7 +166,17 @@ describe.skipIf(!hasDb)('GET /v1/runs/summary', () => {
       headers: { authorization: `Bearer ${token}` },
     })
     expect(res.statusCode).toBe(200)
-    expect(JSON.parse(res.body)).toEqual({ found: false })
+    expect(JSON.parse(res.body)).toEqual({
+      found: false,
+      progress: {
+        complete: true,
+        waiting: false,
+        queuedBatches: 0,
+        failedBatches: 0,
+        missingShards: [],
+        reason: null,
+      },
+    })
     await app.close()
   })
 
@@ -203,6 +213,14 @@ describe('renderPrComment', () => {
     failed: 0,
     flaky: 0,
     tests: [],
+    progress: {
+      complete: true,
+      waiting: false,
+      queuedBatches: 0,
+      failedBatches: 0,
+      missingShards: [],
+      reason: null,
+    },
   }
 
   it('renders a green message when nothing is notable', () => {

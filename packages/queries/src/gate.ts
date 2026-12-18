@@ -1,6 +1,7 @@
 import type { PrismaClient, RunStatus } from '@flakemetry/db'
 
-import { getRunSummaryByCommit, type RunSummaryTest, testLabel } from './summary'
+import type { CommitProgress } from './commit-progress'
+import { getRunSummaryByCommit, incompleteNote, type RunSummaryTest, testLabel } from './summary'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -25,6 +26,7 @@ export interface PrGate {
   strictness: GateStrictness
   verdict: GateVerdict
   tests: GateTest[]
+  progress: CommitProgress
 }
 
 export interface PrGateOptions {
@@ -101,6 +103,7 @@ export const getPrGate = async (
     strictness,
     verdict: blocked ? 'block' : 'pass',
     tests,
+    progress: summary.progress,
   }
 }
 
@@ -119,21 +122,24 @@ const escapeCell = (value: string): string =>
 
 const displayPath = (filePath: string): string => filePath.replaceAll('\\', '/')
 
-export const renderGateComment = (gate: PrGate): string => {
-  const verdict =
-    gate.verdict === 'block'
-      ? `🚫 **Blocked** — ${gate.newFailures} new failure(s)`
-      : gate.newFailures + gate.knownFlakes === 0
-        ? '✅ **Passed** — no failing or flaky tests'
-        : `✅ **Passed** — ${gate.knownFlakes} known flake(s), no new failures`
+const describeVerdict = (gate: PrGate): string => {
+  if (gate.verdict === 'block') return `🚫 **Blocked** — ${gate.newFailures} new failure(s)`
+  const passed = gate.progress.complete ? '✅ **Passed**' : '**No verdict yet**'
+  const soFar = gate.progress.complete ? '' : ' so far'
+  return gate.newFailures + gate.knownFlakes === 0
+    ? `${passed} — no failing or flaky tests${soFar}`
+    : `${passed} — ${gate.knownFlakes} known flake(s), no new failures${soFar}`
+}
 
+export const renderGateComment = (gate: PrGate): string => {
   const lines: string[] = [
     GATE_COMMENT_MARKER,
     '',
     '### Flakemetry — PR quality gate',
     '',
-    `${inlineCode(shortSha(gate.commitSha))} on ${inlineCode(gate.branch)} vs ${inlineCode(gate.baseBranch)} — ${verdict}`,
+    `${inlineCode(shortSha(gate.commitSha))} on ${inlineCode(gate.branch)} vs ${inlineCode(gate.baseBranch)} — ${describeVerdict(gate)}`,
   ]
+  if (!gate.progress.complete) lines.push('', incompleteNote(gate.progress))
 
   if (gate.tests.length === 0) return lines.join('\n')
 
