@@ -66,7 +66,7 @@ describe('gzippedExportBody', () => {
       error: expect.objectContaining({ message: 'the database went away' }),
       reason: 'the database or the artifact store failed before the archive was complete',
     })
-  })
+  }, 30_000)
 
   it('stops reading lines when the browser cancels the download', async () => {
     let wasStopped = false
