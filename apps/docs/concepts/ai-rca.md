@@ -28,6 +28,11 @@ run: ids, durations, counts, line numbers and quoted values. Two details stay in
 - **The test's own frames.** Frames from `node_modules` are left out when the stack has others, so a
   library that wraps every assertion does not make different tests fail alike.
 
+The folder of the checkout is left out, so `/home/runner/work/shop/shop/src/cart.ts` on one machine and
+`D:\a\shop\shop\src\cart.ts` on another are the same `src/cart.ts`. The worker reads the folder from the
+stack: it is what stands before the path of the test, or before `node_modules`. A stack that shows
+neither keeps its full paths, and then each folder gives a signature of its own.
+
 ## Budget-gated and provider-agnostic
 
 AI RCA is off until a provider is configured. When on, the worker sends only deduplicated

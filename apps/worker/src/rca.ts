@@ -43,11 +43,12 @@ export interface SignedFailure {
 }
 
 export const signFailure = (
-  failure: Pick<FailureRecord, 'errorMessage' | 'errorStack'>,
+  failure: Pick<FailureRecord, 'filePath' | 'errorMessage' | 'errorStack'>,
 ): SignedFailure => {
   const message = scrubText(failure.errorMessage)
   const stack = failure.errorStack == null ? null : scrubText(failure.errorStack)
-  return { message, stack, signature: computeErrorSignature(message, stack) }
+  const { filePath } = failure
+  return { message, stack, signature: computeErrorSignature(message, stack, { filePath }) }
 }
 
 export interface RcaEvidence {
@@ -406,6 +407,32 @@ const recordFailedRequest = async (
   })
 }
 
+const isTaken = (error: unknown): boolean => (error as { code?: string }).code === 'P2002'
+
+const findSignature = async (
+  prisma: PrismaClient,
+  projectId: string,
+  { normalizedHash, formerHash, stackTemplate }: ErrorSignatureResult,
+  tokens: string[],
+): Promise<{ id: string; clusterId: string | null } | null> => {
+  const stored = () =>
+    prisma.errorSignature.findUnique({
+      where: { projectId_normalizedHash: { projectId, normalizedHash } },
+      select: { id: true, clusterId: true },
+    })
+  const current = await stored()
+  if (current || !formerHash) return current
+  try {
+    await prisma.errorSignature.updateMany({
+      where: { projectId, normalizedHash: formerHash },
+      data: { normalizedHash, stackTemplate, tokens },
+    })
+  } catch (error) {
+    if (!isTaken(error)) throw error
+  }
+  return stored()
+}
+
 export const processFailures = async (
   prisma: PrismaClient,
   ctx: RcaContext,
@@ -422,15 +449,8 @@ export const processFailures = async (
       where: { id: failure.executionId },
       select: { errorSignatureId: true, testIdentityId: true, startedAt: true },
     })
-    const existing = await prisma.errorSignature.findUnique({
-      where: {
-        projectId_normalizedHash: {
-          projectId: ctx.projectId,
-          normalizedHash: signature.normalizedHash,
-        },
-      },
-      select: { id: true, clusterId: true },
-    })
+    const tokens = [...errorTokens(scrubbedMessage, signature.stackTemplate)]
+    const existing = await findSignature(prisma, ctx.projectId, signature, tokens)
 
     let signatureId: string
     let signatureClusterId: string | null = null
@@ -450,7 +470,6 @@ export const processFailures = async (
         await recordClusterOccurrence(prisma, existing.clusterId, ctx.now)
       }
     } else {
-      const tokens = [...errorTokens(scrubbedMessage, signature.stackTemplate)]
       const assignment = await assignCluster(
         prisma,
         { orgId: ctx.orgId, projectId: ctx.projectId, now: ctx.now },
