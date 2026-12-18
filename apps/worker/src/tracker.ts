@@ -1,6 +1,11 @@
 import { matchCodeowners, parseCodeowners } from '@flakemetry/core'
 import type { PrismaClient } from '@flakemetry/db'
-import { createTrackerFor, resolveTrackerToken, type TrackerProvider } from '@flakemetry/notify'
+import {
+  createTrackerFor,
+  type FiledIssue,
+  resolveTrackerToken,
+  type TrackerProvider,
+} from '@flakemetry/notify'
 import {
   collectSupersededIssues,
   collectTrackerCandidates,
@@ -12,6 +17,9 @@ import {
   type TrackerAction,
   type TrackerCandidate,
   type TrackerEvidence,
+  type TrackerPolicy,
+  trackerTestMarker,
+  whileOnlyTrackerSweep,
 } from '@flakemetry/queries'
 
 export interface TrackerSyncResult {
@@ -91,6 +99,34 @@ const gatherEvidence = async (
 const titleOf = (candidate: TrackerCandidate): string =>
   `Flaky test: ${candidate.title}${candidate.suite ? ` (${candidate.suite})` : ''}`
 
+const ISSUE_LABEL = 'flaky-test'
+
+type FindUnrecordedIssue = (testIdentityId: string) => Promise<FiledIssue | null>
+
+const unrecordedIssueFinder = (
+  prisma: PrismaClient,
+  provider: TrackerProvider,
+  projectId: string,
+  actions: readonly TrackerAction[],
+): FindUnrecordedIssue => {
+  const spellStarts = actions.flatMap(({ kind, candidate }) =>
+    kind === 'open' && candidate.flakySince ? [candidate.flakySince.getTime()] : [],
+  )
+  let filed: Promise<FiledIssue[]> | null = null
+
+  return async (testIdentityId) => {
+    filed ??= provider.filedSince(new Date(Math.min(...spellStarts)), ISSUE_LABEL)
+    const marker = trackerTestMarker(testIdentityId)
+    const issue = (await filed).find(({ body }) => body.includes(marker))
+    if (!issue) return null
+    const recorded = await prisma.trackerIssue.findFirst({
+      where: { projectId, provider: provider.name, externalId: issue.externalId },
+      select: { id: true },
+    })
+    return recorded ? null : issue
+  }
+}
+
 const apply = async (
   prisma: PrismaClient,
   provider: TrackerProvider,
@@ -98,17 +134,18 @@ const apply = async (
   orgId: string,
   action: TrackerAction,
   evidence: TrackerEvidence,
+  findUnrecordedIssue: FindUnrecordedIssue,
 ): Promise<keyof TrackerSyncResult> => {
   const { candidate } = action
   const body = renderTrackerIssue(candidate, evidence)
   const lastRcaReportId = evidence.cause?.reportId ?? null
 
   if (action.kind === 'open') {
-    const ticket = await provider.create({
-      title: titleOf(candidate),
-      body,
-      labels: ['flaky-test'],
-    })
+    const unrecorded = await findUnrecordedIssue(candidate.testIdentityId)
+    if (unrecorded) await provider.update(unrecorded.externalId, body)
+    const ticket =
+      unrecorded ??
+      (await provider.create({ title: titleOf(candidate), body, labels: [ISSUE_LABEL] }))
     await prisma.trackerIssue.create({
       data: {
         orgId,
@@ -184,55 +221,25 @@ const closeSuperseded = async (
   return 'closed'
 }
 
-export interface TrackerSyncOptions {
-  provider?: TrackerProvider
-  env?: Record<string, string | undefined>
-  now?: Date
-  maxActions?: number
+interface SweepSettings {
+  now: Date
+  dashboard: string | null
+  maxActions: number
+  lastStart: number
 }
 
-/**
- * A sweep rather than an event handler. Persistence is a statement about elapsed time, and
- * nothing fires an event on the day a test has been flaky for long enough — so the check has
- * to run on a clock, and it has to be safe to run repeatedly.
- */
-export const syncProjectTracker = async (
+const sweepProject = async (
   prisma: PrismaClient,
-  projectId: string,
-  options: TrackerSyncOptions = {},
+  provider: TrackerProvider,
+  project: { id: string; orgId: string },
+  policy: TrackerPolicy,
+  stillOnlySweep: () => Promise<void>,
+  { now, dashboard, maxActions, lastStart }: SweepSettings,
 ): Promise<TrackerSyncResult> => {
-  const env = options.env ?? process.env
-  const now = options.now ?? new Date()
   const result = empty()
-
-  const project = await prisma.project.findUnique({
-    where: { id: projectId },
-    select: { orgId: true, repository: true },
-  })
-  if (!project) return result
-
-  const { effective } = await getEffectiveProjectPolicy(prisma, projectId, env)
-  if (!effective.trackerEnabled.value) return result
-
-  let provider = options.provider ?? null
-  if (!provider) {
-    const token = resolveTrackerToken(env)
-    if (!token || !project.repository) return result
-    provider = createTrackerFor({ repository: project.repository, token, env })
-  }
-
-  const candidates = await collectTrackerCandidates(prisma, projectId)
-  const actions = planTrackerSync(
-    candidates,
-    {
-      afterDays: effective.trackerAfterDays.value,
-      recoveryDays: effective.trackerRecoveryDays.value,
-    },
-    now,
-  )
-
-  const dashboard = env.FLAKEMETRY_DASHBOARD_URL?.replace(/\/$/, '') ?? null
-  const superseded = await collectSupersededIssues(prisma, projectId, provider.name)
+  const actions = planTrackerSync(await collectTrackerCandidates(prisma, project.id), policy, now)
+  const superseded = await collectSupersededIssues(prisma, project.id, provider.name)
+  const findUnrecordedIssue = unrecordedIssueFinder(prisma, provider, project.id, actions)
   const tasks = [
     ...superseded.map((issue) => ({
       subject: `superseded issue ${issue.externalId}`,
@@ -243,18 +250,28 @@ export const syncProjectTracker = async (
       run: async () => {
         const evidence = await gatherEvidence(
           prisma,
-          projectId,
+          project.id,
           action.candidate,
           dashboard
-            ? `${dashboard}/projects/${projectId}/tests/${action.candidate.testIdentityId}`
+            ? `${dashboard}/projects/${project.id}/tests/${action.candidate.testIdentityId}`
             : null,
         )
-        return apply(prisma, provider, projectId, project.orgId, action, evidence)
+        return apply(
+          prisma,
+          provider,
+          project.id,
+          project.orgId,
+          action,
+          evidence,
+          findUnrecordedIssue,
+        )
       },
     })),
-  ].slice(0, options.maxActions ?? 20)
+  ].slice(0, maxActions)
 
   for (const { subject, run } of tasks) {
+    if (Date.now() >= lastStart) break
+    await stillOnlySweep()
     try {
       result[await run()] += 1
     } catch (error) {
@@ -268,6 +285,69 @@ export const syncProjectTracker = async (
   return result
 }
 
+export interface TrackerSyncOptions {
+  provider?: TrackerProvider
+  env?: Record<string, string | undefined>
+  now?: Date
+  maxActions?: number
+  lastStartMs?: number
+}
+
+const MINUTE_MS = 60 * 1000
+const LAST_START_MS = 10 * MINUTE_MS
+const SWEEP_LIMITS = { timeout: 15 * MINUTE_MS, maxWait: 15_000 }
+
+/**
+ * A sweep rather than an event handler. Persistence is a statement about elapsed time, and
+ * nothing fires an event on the day a test has been flaky for long enough — so the check has
+ * to run on a clock, and it has to be safe to run repeatedly.
+ */
+export const syncProjectTracker = async (
+  prisma: PrismaClient,
+  projectId: string,
+  options: TrackerSyncOptions = {},
+): Promise<TrackerSyncResult> => {
+  const env = options.env ?? process.env
+  const now = options.now ?? new Date()
+
+  const project = await prisma.project.findUnique({
+    where: { id: projectId },
+    select: { orgId: true, repository: true },
+  })
+  if (!project) return empty()
+
+  const { effective } = await getEffectiveProjectPolicy(prisma, projectId, env)
+  if (!effective.trackerEnabled.value) return empty()
+
+  let provider = options.provider ?? null
+  if (!provider) {
+    const token = resolveTrackerToken(env)
+    if (!token || !project.repository) return empty()
+    provider = createTrackerFor({ repository: project.repository, token, env })
+  }
+
+  const policy = {
+    afterDays: effective.trackerAfterDays.value,
+    recoveryDays: effective.trackerRecoveryDays.value,
+  }
+  const result = await whileOnlyTrackerSweep(prisma, projectId, SWEEP_LIMITS, (stillOnlySweep) =>
+    sweepProject(
+      prisma,
+      provider,
+      { id: projectId, orgId: project.orgId },
+      policy,
+      stillOnlySweep,
+      {
+        now,
+        dashboard: env.FLAKEMETRY_DASHBOARD_URL?.replace(/\/$/, '') ?? null,
+        maxActions: options.maxActions ?? 20,
+        lastStart: Date.now() + (options.lastStartMs ?? LAST_START_MS),
+      },
+    ),
+  )
+  return result ?? empty()
+}
+
 export const syncAllTrackers = async (
   prisma: PrismaClient,
   options: TrackerSyncOptions = {},
@@ -275,12 +355,19 @@ export const syncAllTrackers = async (
   const projects = await prisma.project.findMany({ select: { id: true } })
   const total = empty()
   for (const project of projects) {
-    const result = await syncProjectTracker(prisma, project.id, options)
-    total.opened += result.opened
-    total.reopened += result.reopened
-    total.closed += result.closed
-    total.updated += result.updated
-    total.failed += result.failed
+    try {
+      const result = await syncProjectTracker(prisma, project.id, options)
+      total.opened += result.opened
+      total.reopened += result.reopened
+      total.closed += result.closed
+      total.updated += result.updated
+      total.failed += result.failed
+    } catch (error) {
+      total.failed += 1
+      process.stderr.write(
+        `worker: tracker sweep of project ${project.id} failed: ${String(error)}\n`,
+      )
+    }
   }
   return total
 }

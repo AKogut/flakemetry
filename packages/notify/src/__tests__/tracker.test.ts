@@ -5,6 +5,7 @@ import {
   createGitlabTracker,
   createTrackerFor,
   isValidRepository,
+  TRACKER_REQUEST_TIMEOUT_MS,
 } from '../tracker'
 
 interface Call {
@@ -13,6 +14,15 @@ interface Call {
   headers: Record<string, string>
   body: Record<string, unknown>
 }
+
+const pagesOf =
+  (issues: readonly unknown[]) =>
+  (url: string): unknown[] => {
+    const { searchParams } = new URL(url)
+    const size = Number(searchParams.get('per_page'))
+    const page = Number(searchParams.get('page'))
+    return issues.slice((page - 1) * size, page * size)
+  }
 
 const fakeFetch = (response: unknown = {}) => {
   const calls: Call[] = []
@@ -23,19 +33,20 @@ const fakeFetch = (response: unknown = {}) => {
       headers: init.headers as Record<string, string>,
       body: JSON.parse((init.body as string | undefined) ?? '{}'),
     })
-    return { ok: true, status: 200, json: async () => response, text: async () => '' }
+    const answer = typeof response === 'function' ? response(url) : response
+    return { ok: true, status: 200, json: async () => answer, text: async () => '' }
   }) as unknown as typeof fetch
   return { calls, fetchImpl }
 }
 
 const PROJECT = 'https://gitlab.com/api/v4/projects/acme%2Fplatform%2Fweb'
 
+const gitlabWith = (fetchImpl: typeof fetch) =>
+  createGitlabTracker({ project: 'acme/platform/web', token: 'glpat-x', fetchImpl })
+
 const gitlab = (response?: unknown) => {
   const { calls, fetchImpl } = fakeFetch(response)
-  return {
-    calls,
-    tracker: createGitlabTracker({ project: 'acme/platform/web', token: 'glpat-x', fetchImpl }),
-  }
+  return { calls, tracker: gitlabWith(fetchImpl) }
 }
 
 describe('the GitLab tracker', () => {
@@ -119,6 +130,95 @@ describe('the GitLab tracker', () => {
     const tracker = createGitlabTracker({ project: '../../admin', token: 't', fetchImpl })
     await tracker.comment('1', 'x')
     expect(calls[0]?.url).toContain('/projects/..%2F..%2Fadmin/')
+  })
+})
+
+describe('the issues filed since a day', () => {
+  const SINCE = new Date('2026-12-01T10:00:00Z')
+
+  it('asks GitLab for the labelled issues created since then, newest first', async () => {
+    const { calls, tracker } = gitlab([
+      { iid: 42, id: 9001, web_url: 'https://gitlab.com/i/42', description: 'why' },
+      { iid: 41, id: 9000, web_url: 'https://gitlab.com/i/41', description: null },
+    ])
+
+    expect(await tracker.filedSince(SINCE, 'flaky-test')).toEqual([
+      { externalId: '42', url: 'https://gitlab.com/i/42', body: 'why' },
+      { externalId: '41', url: 'https://gitlab.com/i/41', body: '' },
+    ])
+    const { origin, pathname, searchParams } = new URL(calls[0]!.url)
+    expect(calls).toHaveLength(1)
+    expect(calls[0]?.method).toBe('GET')
+    expect(`${origin}${pathname}`).toBe(`${PROJECT}/issues`)
+    expect(Object.fromEntries(searchParams)).toMatchObject({
+      labels: 'flaky-test',
+      created_after: '2026-12-01T10:00:00.000Z',
+      order_by: 'created_at',
+      sort: 'desc',
+    })
+  })
+
+  it('asks GitHub for open and closed ones', async () => {
+    const { calls, fetchImpl } = fakeFetch([
+      { number: 7, html_url: 'https://github.com/acme/web/issues/7', body: 'why' },
+    ])
+    const tracker = createGithubTracker({ repository: 'acme/web', token: 't', fetchImpl })
+
+    expect(await tracker.filedSince(SINCE, 'flaky-test')).toEqual([
+      { externalId: '7', url: 'https://github.com/acme/web/issues/7', body: 'why' },
+    ])
+    const { pathname, searchParams } = new URL(calls[0]!.url)
+    expect(pathname).toBe('/repos/acme/web/issues')
+    expect(Object.fromEntries(searchParams)).toMatchObject({
+      labels: 'flaky-test',
+      state: 'all',
+      since: '2026-12-01T10:00:00.000Z',
+      sort: 'created',
+      direction: 'desc',
+    })
+  })
+
+  it('reads on while the pages are full, and stops after 500 issues', async () => {
+    const issues = (count: number) =>
+      Array.from({ length: count }, (_, index) => ({ iid: count - index }))
+
+    const some = gitlab(pagesOf(issues(230)))
+    expect(await some.tracker.filedSince(SINCE, 'flaky-test')).toHaveLength(230)
+    expect(some.calls).toHaveLength(3)
+
+    const many = gitlab(pagesOf(issues(900)))
+    expect(await many.tracker.filedSince(SINCE, 'flaky-test')).toHaveLength(500)
+  })
+
+  it('refuses an answer that is not a list', async () => {
+    const { tracker } = gitlab({ message: 'maintenance' })
+    await expect(tracker.filedSince(SINCE, 'flaky-test')).rejects.toThrow(/list of issues/)
+  })
+})
+
+describe('a tracker that does not answer', () => {
+  it.each([
+    ['GitLab', (fetchImpl: typeof fetch) => gitlabWith(fetchImpl)],
+    [
+      'GitHub',
+      (fetchImpl: typeof fetch) =>
+        createGithubTracker({ repository: 'acme/web', token: 't', fetchImpl }),
+    ],
+  ])('is given up on after a while: %s', async (_name, trackerOf) => {
+    const timeout = vi
+      .spyOn(AbortSignal, 'timeout')
+      .mockImplementation(() => AbortSignal.abort(new Error('no answer in time')))
+    const silent = ((_url: string, { signal }: RequestInit) => {
+      if (signal?.aborted) return Promise.reject(signal.reason)
+      return Promise.reject(new Error('it would wait forever'))
+    }) as unknown as typeof fetch
+
+    try {
+      await expect(trackerOf(silent).update('7', 'why')).rejects.toThrow('no answer in time')
+      expect(timeout).toHaveBeenCalledWith(TRACKER_REQUEST_TIMEOUT_MS)
+    } finally {
+      timeout.mockRestore()
+    }
   })
 })
 
