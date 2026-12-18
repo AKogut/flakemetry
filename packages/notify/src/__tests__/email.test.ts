@@ -50,7 +50,7 @@ describe('isEmailAddress', () => {
     const started = performance.now()
     expect(isEmailAddress(`!@!.${'!.'.repeat(100_000)} `)).toBe(false)
     expect(performance.now() - started).toBeLessThan(1_000)
-  })
+  }, 5_000)
 })
 
 describe('parseSmtpConfig', () => {

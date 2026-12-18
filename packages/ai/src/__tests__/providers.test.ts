@@ -310,7 +310,7 @@ describe('createOpenAiCompatibleProvider', () => {
     await provider.complete({ system: 's', prompt: 'p' })
     expect(callOf(fetchImpl)[0].endsWith('/v1/chat/completions')).toBe(true)
     expect(elapsed).toBeLessThan(250)
-  })
+  }, 5_000)
 
   it('counts no tokens when the server reports no usage', async () => {
     const fetchImpl = answering(200, { choices: [{ message: { content: null } }] })

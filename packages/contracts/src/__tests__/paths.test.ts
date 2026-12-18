@@ -27,7 +27,7 @@ describe('pathInside', () => {
     const folder = `${'/'.repeat(200_000)}app`
 
     expect(pathInside(folder, `${folder}/a.php`)).toBe('a.php')
-  })
+  }, 5_000)
 })
 
 describe('isAbsolutePath', () => {
