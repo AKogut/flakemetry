@@ -10,6 +10,7 @@ import {
 } from '@flakemetry/db'
 import type { FullConfig } from '@playwright/test'
 
+import { SCREENSHOT, startObjectStore } from './support/object-store'
 import {
   LARGE_CI_RUN,
   LARGE_RUN,
@@ -109,7 +110,16 @@ const signIn = async (
   writeFileSync(account.storageState, JSON.stringify(storageState, null, 2))
 }
 
-const giveTheRegressionATrace = async (prisma: PrismaClient, projectId: string) => {
+const BADGE_TOKEN = 'bdg_only-for-the-browser-tests'
+
+const turnBadgesOn = async (prisma: PrismaClient, projectId: string): Promise<void> => {
+  await prisma.project.update({ where: { id: projectId }, data: { badgeToken: BADGE_TOKEN } })
+}
+
+const giveTheRegressionATraceAndAScreenshot = async (
+  prisma: PrismaClient,
+  { orgId, projectId }: { orgId: string; projectId: string },
+) => {
   const report = await prisma.rcaReport.findFirst({
     where: { projectId, executionId: { not: null } },
     select: {
@@ -133,6 +143,15 @@ const giveTheRegressionATrace = async (prisma: PrismaClient, projectId: string) 
       otelTraceId: TRACE_ID,
       otelSpanId: ROOT_SPAN_ID,
       spans: regressionSpans(execution.startedAt),
+      artifactsRef: [
+        {
+          name: SCREENSHOT.name,
+          contentType: SCREENSHOT.contentType,
+          path: `test-results/${SCREENSHOT.name}`,
+          key: `org/${orgId}/proj/${projectId}/run/e2e/0/${SCREENSHOT.name}`,
+          sizeBytes: SCREENSHOT.body.byteLength,
+        },
+      ],
     },
   })
   return execution
@@ -374,7 +393,7 @@ const addRunsOfEveryKind = async (
   return { projectPath, runs: { rescued, mass, outage, empty, large } }
 }
 
-export default async function globalSetup(config: FullConfig): Promise<void> {
+export default async function globalSetup(config: FullConfig): Promise<() => Promise<void>> {
   if (!process.env.DATABASE_URL) {
     throw new Error('Set DATABASE_URL to the database the dashboard reads.')
   }
@@ -396,7 +415,11 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
       tests[role] = { title, path: `${projectPath}/tests/${id}` }
     }
 
-    const traced = await giveTheRegressionATrace(prisma, project.id)
+    await turnBadgesOn(prisma, project.id)
+    const traced = await giveTheRegressionATraceAndAScreenshot(prisma, {
+      orgId: project.orgId,
+      projectId: project.id,
+    })
     const runKinds = await addRunsOfEveryKind(prisma)
     const { identities, onceExecutionId } = await addTestsWithOneAndAFullHistory(prisma, {
       orgId: project.orgId,
@@ -427,4 +450,5 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
   } finally {
     await prisma.$disconnect()
   }
+  return startObjectStore()
 }

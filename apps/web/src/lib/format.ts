@@ -62,3 +62,13 @@ export const suiteName = (suite: string): string => suite || NO_SUITE_LABEL
 
 export const testLocation = (suite: string, filePath: string): string =>
   [...new Set([suite, filePath].filter(Boolean))].join(' · ')
+
+const DOLLARS = { style: 'currency', currency: 'USD' } as const
+const MOST_DECIMALS = 20
+
+const TOTAL = new Intl.NumberFormat('en', DOLLARS)
+const RATE = new Intl.NumberFormat('en', { ...DOLLARS, maximumFractionDigits: MOST_DECIMALS })
+
+export const formatMoney = (value: number): string => TOTAL.format(value)
+
+export const formatRate = (value: number): string => RATE.format(value)

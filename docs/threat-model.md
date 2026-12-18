@@ -40,9 +40,9 @@ Security model for a self-hosted Flakemetry instance. Scope: the ingestion API, 
 
 ## Transport hardening
 
-- **API** responds with `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cross-Origin-Resource-Policy: same-origin`, `Cache-Control: no-store`, and HSTS in production.
+- **API** responds with `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cross-Origin-Resource-Policy: same-origin`, `Cache-Control: no-store`, and HSTS in production. A badge is made to be shown on other sites, so it says `cross-origin` and may be cached.
 - **OTLP/gRPC listener** is off unless `FLAKEMETRY_OTLP_GRPC_PORT` is set, and speaks plaintext HTTP/2 (h2c), as the HTTP port speaks plaintext HTTP. TLS belongs to the proxy in front: `deploy/compose` routes gRPC through Caddy on the API's hostname, and the Helm chart through an ingress that speaks gRPC to the pod. The quickstart publishes it on `127.0.0.1`, like its other ports, unless `BIND_ADDRESS` says otherwise. The response headers above are for browsers and do not apply to gRPC answers.
-- **Dashboard** sets a Content-Security-Policy (`frame-ancestors 'none'`, `object-src 'none'`, `base-uri 'self'`), `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, and HSTS in production.
+- **Dashboard** sets a Content-Security-Policy (`frame-ancestors 'none'`, `object-src 'none'`, `base-uri 'self'`; images from the dashboard itself, `https:`, and the configured addresses of the object store and the API), `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, and HSTS in production.
 
 ## Public projects
 

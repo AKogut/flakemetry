@@ -134,7 +134,7 @@ hands the browser the cookie. The dashboard has no test-only way in, and the sui
 GitHub OAuth app.
 
 A WebKit pass runs part of the suite again: signing in, the flaky board, a trace opened from
-its test, and saving the policy. It runs over plain http on localhost, the way
+its test, saving the policy, and loading screenshots and badges. It runs over plain http on localhost, the way
 `docker compose up` serves the dashboard, because WebKit treats a plain http localhost more
 strictly than Chromium does: it applied `upgrade-insecure-requests` there and loaded nothing
 (#521).
@@ -151,7 +151,10 @@ pnpm --filter @flakemetry/web-e2e e2e
 `pnpm demo` replaces everything in that database, so point `DATABASE_URL` at one you can lose.
 The suite starts the dashboard on port 3000, or uses one already running there. Set
 `E2E_BASE_URL` to test another address, and open the last report with
-`pnpm --filter @flakemetry/web-e2e e2e:report`. On Linux, install the browsers with
+`pnpm --filter @flakemetry/web-e2e e2e:report`. It also starts the API on port 4010, for the
+badges, and a small object store on port 9010 that holds one screenshot. `E2E_API_PORT` and
+`E2E_STORE_PORT` move them. A dashboard that was already running does not know these addresses,
+so the tests of images fail against it. On Linux, install the browsers with
 `--with-deps`.
 
 `E2E_BROWSERS=chromium` leaves WebKit out of the config, not only out of the run. The
