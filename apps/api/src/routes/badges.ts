@@ -8,11 +8,10 @@ import {
 } from '@flakemetry/queries'
 import type { FastifyInstance, FastifyReply } from 'fastify'
 
-import { apiMetrics } from '../telemetry'
 import type { RouteDeps } from './deps'
 
 export const registerBadgeRoutes = (app: FastifyInstance, deps: RouteDeps): void => {
-  const { prisma, limiter } = deps
+  const { prisma, rateLimited } = deps
 
   const BADGE_CACHE_SECONDS = 300
   const unknownBadge = { label: 'flakemetry', message: 'unknown', color: '#8b949e' }
@@ -51,10 +50,7 @@ export const registerBadgeRoutes = (app: FastifyInstance, deps: RouteDeps): void
       const name = (variant ?? 'health').replace(/\.(svg|json)$/, '')
       if (!token || !isBadgeVariant(name)) return send(unknownBadge)
 
-      if (!limiter.check(`badge:${token}`).allowed) {
-        apiMetrics.rateLimited.add(1)
-        return send(unknownBadge, 429)
-      }
+      if (rateLimited(`badge:${token}`, reply)) return send(unknownBadge, 429)
 
       const project = await prisma.project.findUnique({
         where: { badgeToken: token },

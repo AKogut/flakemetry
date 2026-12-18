@@ -249,4 +249,113 @@ describe.skipIf(!hasDb)('read API', () => {
     // The PR-comment action holds an ingest token and reads this. Scoping must not break it.
     expect(response.statusCode).toBe(200)
   })
+
+  const addRun = async (
+    { orgId, projectId }: { orgId: string; projectId: string },
+    branch: string,
+    startedAt = new Date(),
+  ) =>
+    prisma.run.create({
+      data: {
+        orgId,
+        projectId,
+        idempotencyKey: randomUUID(),
+        commitSha: 'abc1234',
+        branch,
+        ciProvider: 'local',
+        trigger: 'manual',
+        status: 'passed',
+        startedAt,
+      },
+    })
+
+  it.each(['2024', 'true', '1e3', '0x10', ' 7'])('filters by a branch named "%s"', async (name) => {
+    const project = await seed(['read'])
+    const run = await addRun(project, name)
+    await addRun(project, 'main')
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/v1/runs',
+      query: { branch: name },
+      headers: bearer(project.raw),
+    })
+
+    expect(response.statusCode).toBe(200)
+    expect(response.json().items.map((item: { id: string }) => item.id)).toEqual([run.id])
+  })
+
+  it.each(['/v1/flaky', '/v1/health'])('takes a number as an owner on %s', async (url) => {
+    const { raw } = await seed(['read'])
+
+    const response = await app.inject({
+      method: 'GET',
+      url,
+      query: { owner: '2024' },
+      headers: bearer(raw),
+    })
+
+    expect(response.statusCode).toBe(200)
+  })
+
+  it('reads a year as a date, not as milliseconds since 1970', async () => {
+    const project = await seed(['read'])
+    await addRun(project, 'old', new Date('2023-12-31T23:00:00Z'))
+    const recent = await addRun(project, 'new', new Date('2024-01-01T01:00:00Z'))
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/v1/runs?since=2024',
+      headers: bearer(project.raw),
+    })
+
+    expect(response.json().items.map((item: { id: string }) => item.id)).toEqual([recent.id])
+  })
+
+  it.each([
+    '/v1/runs?limit=true',
+    '/v1/runs?limit=2&limit=3',
+    '/v1/runs?branch=a&branch=b',
+    '/v1/runs?branch=%00',
+    '/v1/runs?cursor=nope',
+    '/v1/runs?since=yesterday',
+    '/v1/flaky?includeQuarantined=1',
+    '/v1/health?days=1.5',
+  ])('answers 400 to %s', async (url) => {
+    const { raw } = await seed(['read'])
+
+    const response = await app.inject({ method: 'GET', url, headers: bearer(raw) })
+
+    expect(response.statusCode).toBe(400)
+    expect(response.json().error).toBe('invalid_query')
+  })
+
+  const ID_ENDPOINTS = REST_ENDPOINTS.filter((endpoint) => /:\w+Id\b/.test(endpoint.path))
+
+  it('knows the endpoints that take an id', () => {
+    expect(ID_ENDPOINTS.map((endpoint) => endpoint.path).sort()).toEqual([
+      '/v1/executions/:executionId/rca',
+      '/v1/runs/:runId',
+      '/v1/tests/:testIdentityId',
+      '/v1/tests/:testIdentityId/quarantine',
+    ])
+  })
+
+  it.each(
+    ID_ENDPOINTS.flatMap((endpoint) =>
+      ['nope', '42', '%00', `${randomUUID()}x`].map((id) => ({ ...endpoint, id })),
+    ),
+  )('answers 404 to $method $path with the id $id', async ({ method, path, id }) => {
+    const { raw } = await seed(['read', 'quarantine'])
+
+    const response = await app.inject({
+      method,
+      url: path.replace(/:\w+Id\b/, id),
+      headers: bearer(raw),
+      ...(method === 'POST' ? { payload: { decision: 'quarantined' } } : {}),
+    })
+
+    expect(response.statusCode).toBe(404)
+    expect(response.json().error).toBe('not_found')
+  })
 })

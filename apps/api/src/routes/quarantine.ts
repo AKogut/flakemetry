@@ -1,5 +1,5 @@
-import { quarantineSetSchema } from '@flakemetry/contracts'
-import { setQuarantine } from '@flakemetry/queries'
+import { idSchema, quarantineSetSchema } from '@flakemetry/contracts'
+import { setQuarantine, TEST_NOT_FOUND } from '@flakemetry/queries'
 import type { FastifyInstance } from 'fastify'
 
 import { authenticateProject, hasScope } from '../auth'
@@ -35,10 +35,17 @@ export const registerQuarantineRoute = (app: FastifyInstance, deps: RouteDeps): 
       return reply.code(400).send({ error: 'invalid_payload', message: parsed.error.message })
     }
 
+    const testIdentityId = idSchema.safeParse(
+      (request.params as { testIdentityId: string }).testIdentityId,
+    )
+    if (!testIdentityId.success) {
+      return reply.code(404).send({ error: 'not_found', message: TEST_NOT_FOUND })
+    }
+
     const outcome = await setQuarantine(prisma, {
       orgId: project.orgId,
       projectId: project.projectId,
-      testIdentityId: (request.params as { testIdentityId: string }).testIdentityId,
+      testIdentityId: testIdentityId.data,
       decision: parsed.data.decision,
       reason: parsed.data.reason ?? null,
     })

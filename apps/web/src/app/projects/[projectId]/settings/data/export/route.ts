@@ -2,6 +2,7 @@ import { getPrismaClient } from '@flakemetry/db'
 import {
   completeRequest,
   exportFilename,
+  recordExportFailure,
   startExportRecord,
   streamProjectExport,
 } from '@flakemetry/queries'
@@ -48,6 +49,10 @@ export const GET = async (
           artifactCount: summary.artifacts,
         }).catch(() => undefined),
     }),
+    async ({ error, reason }) => {
+      console.error(`the export ${requestId} failed`, error)
+      await recordExportFailure(prisma, requestId, reason)
+    },
   )
 
   return new Response(body, {

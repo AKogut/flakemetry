@@ -1,3 +1,6 @@
+import { pipeline, Readable } from 'node:stream'
+import { createGzip } from 'node:zlib'
+
 import type { PrismaClient } from '@flakemetry/db'
 
 export type ExportKeyType = 'uuid' | 'text' | 'date'
@@ -287,6 +290,42 @@ export const streamProjectExport = async function* (
   // from an export that died.
   await options.onComplete?.({ rows, artifacts, counts })
   yield line({ type: 'summary', rows, artifacts, counts })
+}
+
+export interface ExportFailure {
+  error: Error
+  reason: string
+}
+
+const SOURCE_FAILED = 'the database or the artifact store failed before the archive was complete'
+const CLIENT_LEFT = 'the download was closed before the archive was complete'
+
+export const gzipExport = (
+  lines: AsyncIterable<string>,
+  onFailure: (failure: ExportFailure) => Promise<void>,
+): Readable => {
+  let reason = CLIENT_LEFT
+  const watched = async function* (): AsyncGenerator<string> {
+    const iterator = lines[Symbol.asyncIterator]()
+    try {
+      for (;;) {
+        const step = await iterator.next().catch((error: unknown) => {
+          reason = SOURCE_FAILED
+          throw error
+        })
+        if (step.done) return
+        yield step.value
+      }
+    } finally {
+      await iterator.return?.()
+    }
+  }
+
+  const gzip = createGzip()
+  pipeline(Readable.from(watched()), gzip, (error) => {
+    if (error) void onFailure({ error, reason })
+  })
+  return gzip
 }
 
 export const exportFilename = (projectSlug: string, exportedAt: Date): string =>

@@ -302,11 +302,11 @@ export const buildApp = (options: AppOptions): FastifyInstance => {
   registerHealthRoute(app)
   registerBadgeRoutes(app, deps)
 
-  registerReadApi(app, { prisma, limiter, store: options.store ?? null })
+  registerReadApi(app, { prisma, rateLimited, store: options.store ?? null })
 
   void app.register(fastifyTRPCPlugin, {
     prefix: '/trpc',
-    trpcOptions: { router: appRouter, createContext: createContextFactory(prisma, limiter) },
+    trpcOptions: { router: appRouter, createContext: createContextFactory(prisma, rateLimited) },
   })
 
   registerIngestRoutes(app, deps)

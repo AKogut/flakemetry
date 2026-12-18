@@ -1,11 +1,12 @@
-import { Readable } from 'node:stream'
-import { createGzip } from 'node:zlib'
-
 import {
   flakyBoardInputSchema,
+  rcaGetInputSchema,
   REST_ENDPOINTS,
   type RestAuth,
   type RestEndpoint,
+  restParameters,
+  restPathNames,
+  runGetInputSchema,
   runsListInputSchema,
   testGetInputSchema,
   testHealthInputSchema,
@@ -19,7 +20,9 @@ import {
   getRun,
   getTest,
   getTestHealthMetrics,
+  gzipExport,
   listRuns,
+  recordExportFailure,
   startExportRecord,
   streamProjectExport,
 } from '@flakemetry/queries'
@@ -28,11 +31,11 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 
 import { type AuthenticatedProject, authenticateProject, hasScope } from './auth'
-import type { RateLimiter } from './rate-limit'
+import type { RouteDeps } from './routes/deps'
 
 export interface ReadApiDeps {
   prisma: PrismaClient
-  limiter: RateLimiter
+  rateLimited: RouteDeps['rateLimited']
   store?: ObjectStore | null
 }
 
@@ -47,83 +50,95 @@ export interface ReadContext {
 export interface ReadRoute {
   method: 'GET'
   path: string
-  summary: string
-  query?: { name: string; description: string }[]
-  params?: { name: string; description: string }[]
   produces?: string
   handler: (context: ReadContext) => Promise<unknown>
 }
 
-/**
- * Query strings arrive as strings; the contracts that already describe these inputs expect
- * numbers and booleans. Coercing here keeps one definition of what an input is rather than a
- * second, subtly different one for HTTP.
- */
-const coerce = (raw: Record<string, string | undefined>): Record<string, unknown> => {
-  const out: Record<string, unknown> = {}
-  for (const [key, value] of Object.entries(raw)) {
-    if (value === undefined || value === '') continue
-    if (value === 'true' || value === 'false') {
-      out[key] = value === 'true'
-      continue
-    }
-    const asNumber = Number(value)
-    out[key] = value.trim() !== '' && Number.isFinite(asNumber) ? asNumber : value
-  }
-  return out
-}
-
-const queryOf = (request: FastifyRequest): Record<string, unknown> =>
-  coerce(request.query as Record<string, string | undefined>)
-
-const paramOf = (request: FastifyRequest, name: string): string =>
-  String((request.params as Record<string, string>)[name] ?? '')
-
 export class NotFound extends Error {}
 
-/**
- * The routes are data so the OpenAPI document below is generated from the same table that
- * registers them. A specification maintained beside its implementation drifts from it, and a
- * drifted specification is worse than none — it is wrong with authority.
- */
+export class InvalidQuery extends Error {}
+
+const valueType = (schema: z.ZodTypeAny): string => {
+  const def = schema.def as { type: string; innerType?: z.ZodTypeAny }
+  return def.innerType ? valueType(def.innerType) : def.type
+}
+
+const asDeclared = (schema: z.ZodTypeAny, value: unknown): unknown => {
+  if (typeof value !== 'string') return value
+  const type = valueType(schema)
+  if (type === 'boolean') return value === 'true' ? true : value === 'false' ? false : value
+  if (type !== 'number' || value.trim() === '') return value
+  const number = Number(value)
+  return Number.isFinite(number) ? number : value
+}
+
+const readInput = <Input extends z.ZodObject>(
+  schema: Input,
+  subject: string,
+  path: string,
+  request: FastifyRequest,
+): z.infer<Input> => {
+  const query = request.query as Record<string, unknown>
+  const params = request.params as Record<string, string>
+  const inPath = restPathNames(path)
+  const raw: Record<string, unknown> = {}
+
+  for (const [name, declared] of Object.entries(schema.shape as Record<string, z.ZodTypeAny>)) {
+    if (inPath.includes(name)) {
+      if (!declared.safeParse(params[name]).success) throw new NotFound(`${subject} not found`)
+      raw[name] = params[name]
+      continue
+    }
+    const value = query[name]
+    if (value === undefined || value === '') continue
+    if (typeof value === 'string' && value.includes('\u0000')) {
+      throw new InvalidQuery(`${name} cannot hold a NUL character`)
+    }
+    raw[name] = asDeclared(declared, value)
+  }
+
+  const parsed = schema.safeParse(raw)
+  if (!parsed.success) throw new InvalidQuery(parsed.error.message)
+  return parsed.data
+}
+
+const readRoute = <Input extends z.ZodObject>(route: {
+  path: string
+  subject: string
+  input: Input
+  handler: (context: ReadContext & { input: z.infer<Input> }) => Promise<unknown>
+}): ReadRoute => ({
+  method: 'GET',
+  path: route.path,
+  handler: async (context) =>
+    route.handler({
+      ...context,
+      input: readInput(route.input, route.subject, route.path, context.request),
+    }),
+})
+
 export const READ_ROUTES: ReadRoute[] = [
-  {
-    method: 'GET',
+  readRoute({
     path: '/v1/runs',
-    summary: 'List runs, newest first',
-    query: [
-      { name: 'limit', description: 'Page size, 1-100 (default 20)' },
-      { name: 'cursor', description: 'nextCursor from the previous page' },
-      { name: 'branch', description: 'Restrict to one branch' },
-      { name: 'status', description: 'passed, failed, running or canceled' },
-      { name: 'since', description: 'ISO timestamp lower bound' },
-      { name: 'until', description: 'ISO timestamp upper bound' },
-    ],
-    handler: async ({ project, request, prisma }) =>
-      listRuns(prisma, project.projectId, runsListInputSchema.parse(queryOf(request))),
-  },
-  {
-    method: 'GET',
+    subject: 'runs',
+    input: runsListInputSchema,
+    handler: async ({ project, prisma, input }) => listRuns(prisma, project.projectId, input),
+  }),
+  readRoute({
     path: '/v1/runs/:runId',
-    summary: 'One run with its counts',
-    params: [{ name: 'runId', description: 'Run id' }],
-    handler: async ({ project, request, prisma }) => {
-      const run = await getRun(prisma, project.projectId, paramOf(request, 'runId'))
+    subject: 'run',
+    input: runGetInputSchema,
+    handler: async ({ project, prisma, input }) => {
+      const run = await getRun(prisma, project.projectId, input.runId)
       if (!run) throw new NotFound('run not found')
       return run
     },
-  },
-  {
-    method: 'GET',
+  }),
+  readRoute({
     path: '/v1/tests/:testIdentityId',
-    summary: 'One test identity with its recent history',
-    params: [{ name: 'testIdentityId', description: 'Test identity id' }],
-    query: [{ name: 'historyLimit', description: 'Executions to include, 1-200 (default 50)' }],
-    handler: async ({ project, request, prisma }) => {
-      const input = testGetInputSchema.parse({
-        ...queryOf(request),
-        testIdentityId: paramOf(request, 'testIdentityId'),
-      })
+    subject: 'test',
+    input: testGetInputSchema,
+    handler: async ({ project, prisma, input }) => {
       const test = await getTest(
         prisma,
         project.projectId,
@@ -133,38 +148,25 @@ export const READ_ROUTES: ReadRoute[] = [
       if (!test) throw new NotFound('test not found')
       return test
     },
-  },
-  {
-    method: 'GET',
+  }),
+  readRoute({
     path: '/v1/flaky',
-    summary: 'The flaky board: scored tests, worst first',
-    query: [
-      { name: 'limit', description: 'Page size, 1-100 (default 20)' },
-      { name: 'minScore', description: 'Only tests at or above this score' },
-      { name: 'includeQuarantined', description: 'true or false (default true)' },
-      {
-        name: 'quarantinedOnly',
-        description: 'true or false (default false); only quarantined tests',
-      },
-      { name: 'owner', description: 'Restrict to a CODEOWNERS owner' },
-    ],
-    handler: async ({ project, request, prisma }) =>
-      flakyBoard(prisma, project.projectId, flakyBoardInputSchema.parse(queryOf(request))),
-  },
-  {
-    method: 'GET',
+    subject: 'board',
+    input: flakyBoardInputSchema,
+    handler: async ({ project, prisma, input }) => flakyBoard(prisma, project.projectId, input),
+  }),
+  readRoute({
     path: '/v1/executions/:executionId/rca',
-    summary: 'The root-cause analysis for one execution, when there is one',
-    params: [{ name: 'executionId', description: 'Execution id' }],
-    handler: async ({ project, request, prisma }) =>
-      getRca(prisma, project.projectId, paramOf(request, 'executionId')),
-  },
+    subject: 'execution',
+    input: rcaGetInputSchema,
+    handler: async ({ project, prisma, input }) =>
+      getRca(prisma, project.projectId, input.executionId),
+  }),
   {
     method: 'GET',
     path: '/v1/export',
-    summary: 'Every row this project holds, as a gzipped NDJSON archive',
     produces: 'application/gzip',
-    handler: async ({ project, reply, prisma, store }) => {
+    handler: async ({ project, request, reply, prisma, store }) => {
       const record = await prisma.project.findUnique({
         where: { id: project.projectId },
         select: { slug: true, name: true },
@@ -199,8 +201,10 @@ export const READ_ROUTES: ReadRoute[] = [
       // Served as a gzip file rather than a gzip content-encoding: the archive is meant to
       // be saved and kept, and a client that transparently inflates it hands the caller a
       // file whose name says .gz and whose bytes do not.
-      const gzip = createGzip()
-      Readable.from(lines).pipe(gzip)
+      const archive = gzipExport(lines, async ({ error, reason }) => {
+        request.log.error({ err: error, requestId }, 'the export failed')
+        await recordExportFailure(prisma, requestId, reason)
+      })
 
       return reply
         .header('content-type', 'application/gzip')
@@ -208,22 +212,16 @@ export const READ_ROUTES: ReadRoute[] = [
           'content-disposition',
           `attachment; filename="${exportFilename(record.slug, exportedAt)}"`,
         )
-        .send(gzip)
+        .send(archive)
     },
   },
-  {
-    method: 'GET',
+  readRoute({
     path: '/v1/health',
-    summary: 'Project health metrics over a window',
-    query: [
-      { name: 'days', description: 'Window in days, 1-365 (default 90)' },
-      { name: 'owner', description: 'Restrict to a CODEOWNERS owner' },
-    ],
-    handler: async ({ project, request, prisma }) => {
-      const input = testHealthInputSchema.parse(queryOf(request))
-      return getTestHealthMetrics(prisma, project.projectId, input.days, input.owner)
-    },
-  },
+    subject: 'metrics',
+    input: testHealthInputSchema,
+    handler: async ({ project, prisma, input }) =>
+      getTestHealthMetrics(prisma, project.projectId, input.days, input.owner),
+  }),
 ]
 
 type JsonSchema = Record<string, unknown>
@@ -269,30 +267,17 @@ const successStatus = (response: string): number => {
 
 const readRouteByPath = new Map(READ_ROUTES.map((route) => [route.path, route]))
 
-const parametersFor = (endpoint: RestEndpoint): unknown[] => {
-  const route = readRouteByPath.get(endpoint.path)
-  const declared = [
-    ...(route?.params ?? []).map((param) => ({ ...param, in: 'path', required: true })),
-    ...(route?.query ?? []).map((param) => ({ ...param, in: 'query', required: false })),
-  ]
-  if (declared.length > 0) {
-    return declared.map((param) => ({
-      name: param.name,
-      in: param.in,
-      required: param.required,
-      description: param.description,
-      schema: { type: 'string' },
-    }))
-  }
-
-  // Paths carrying a segment that no route table describes still have to declare it, or
-  // the document is not a valid description of a URL a client can build.
-  return [...endpoint.path.matchAll(/:(\w+)/g)].map((match) => ({
-    name: match[1],
-    in: 'path',
-    required: true,
-    schema: { type: 'string' },
+const parametersFor = (endpoint: RestEndpoint): unknown[] =>
+  restParameters(endpoint).map(({ description, ...parameter }) => ({
+    ...parameter,
+    ...(description ? { description } : {}),
   }))
+
+const RETRY_AFTER_HEADER = {
+  'Retry-After': {
+    description: 'Seconds to wait before the next request',
+    schema: { type: 'integer', minimum: 1 },
+  },
 }
 
 /**
@@ -327,7 +312,7 @@ export const openApiDocument = (version: string): Record<string, unknown> => {
       if (endpoint.auth !== 'any-token') {
         responses[403] = { description: 'The token does not carry the required scope' }
       }
-      responses[429] = { description: 'Rate limited' }
+      responses[429] = { description: 'Rate limited', headers: RETRY_AFTER_HEADER }
     }
     if (alsoAccepts.length > 0) {
       responses[415] = { description: `The body is not one of ${bodyTypes.join(', ')}` }
@@ -394,7 +379,7 @@ export const openApiDocument = (version: string): Record<string, unknown> => {
 }
 
 export const registerReadApi = (app: FastifyInstance, deps: ReadApiDeps): void => {
-  const { prisma, limiter } = deps
+  const { prisma, rateLimited } = deps
   const store = deps.store ?? null
 
   const authorise = async (
@@ -413,7 +398,7 @@ export const registerReadApi = (app: FastifyInstance, deps: ReadApiDeps): void =
       })
       return null
     }
-    if (!limiter.check(project.projectId).allowed) {
+    if (rateLimited(project.projectId, reply)) {
       void reply.code(429).send({ error: 'rate_limited' })
       return null
     }
@@ -431,7 +416,7 @@ export const registerReadApi = (app: FastifyInstance, deps: ReadApiDeps): void =
         if (error instanceof NotFound) {
           return reply.code(404).send({ error: 'not_found', message: error.message })
         }
-        if (error instanceof Error && error.name === 'ZodError') {
+        if (error instanceof InvalidQuery) {
           return reply.code(400).send({ error: 'invalid_query', message: error.message })
         }
         throw error
