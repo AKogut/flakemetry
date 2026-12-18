@@ -99,6 +99,10 @@ spec:
             - name: FLAKEMETRY_AI_DAILY_TOKEN_BUDGET
               value: {{ .Values.ai.dailyTokenBudget | quote }}
             {{- end }}
+            {{- $urls := dict "FLAKEMETRY_DASHBOARD_URL" (include "flakemetry.dashboardUrl" .) "FLAKEMETRY_PUBLIC_API_URL" (include "flakemetry.apiUrl" .) }}
+            {{- with include "flakemetry.publicUrlEnv" (dict "extraEnv" .Values.web.extraEnv "urls" $urls) }}
+            {{- . | nindent 12 }}
+            {{- end }}
             {{- with .Values.web.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}

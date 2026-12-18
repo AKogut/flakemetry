@@ -71,6 +71,10 @@ spec:
                   name: {{ include "flakemetry.secretName" . }}
                   key: ai-api-key
             {{- end }}
+            {{- $urls := dict "FLAKEMETRY_DASHBOARD_URL" (include "flakemetry.dashboardUrl" .) }}
+            {{- with include "flakemetry.publicUrlEnv" (dict "extraEnv" .Values.worker.extraEnv "urls" $urls) }}
+            {{- . | nindent 12 }}
+            {{- end }}
             {{- with .Values.worker.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}

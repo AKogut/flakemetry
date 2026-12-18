@@ -188,7 +188,7 @@ services:
       FLAKEMETRY_DISCORD_WEBHOOK: ${FLAKEMETRY_DISCORD_WEBHOOK:-}
       FLAKEMETRY_EMAIL_TO: ${FLAKEMETRY_EMAIL_TO:-}
       FLAKEMETRY_NOTIFY_EVENTS: ${FLAKEMETRY_NOTIFY_EVENTS:-}
-      FLAKEMETRY_DASHBOARD_URL: ${FLAKEMETRY_DASHBOARD_URL:-}
+      FLAKEMETRY_DASHBOARD_URL: ${FLAKEMETRY_DASHBOARD_URL:-https://${WEB_DOMAIN}}
       FLAKEMETRY_SMTP_HOST: ${FLAKEMETRY_SMTP_HOST:-}
       FLAKEMETRY_SMTP_FROM: ${FLAKEMETRY_SMTP_FROM:-}
       FLAKEMETRY_SMTP_PORT: ${FLAKEMETRY_SMTP_PORT:-}
@@ -221,7 +221,7 @@ services:
       AUTH_OIDC_SECRET: ${AUTH_OIDC_SECRET:-}
       AUTH_OIDC_NAME: ${AUTH_OIDC_NAME:-}
       AUTH_URL: https://${WEB_DOMAIN}
-      FLAKEMETRY_DASHBOARD_URL: ${FLAKEMETRY_DASHBOARD_URL:-}
+      FLAKEMETRY_DASHBOARD_URL: ${FLAKEMETRY_DASHBOARD_URL:-https://${WEB_DOMAIN}}
       # Caddy terminates TLS, so Auth.js sees a plain HTTP request and has to be told the
       # forwarded host is the real one. Without this every OAuth callback redirects to the
       # container's own hostname.
