@@ -1,4 +1,9 @@
-import { findSharedFailures, isMassFailureRun } from '@flakemetry/core'
+import {
+  findSharedFailures,
+  isMassFailureRun,
+  MASS_FAILURE,
+  SHARED_FAILURE,
+} from '@flakemetry/core'
 import type { PrismaClient } from '@flakemetry/db'
 
 export interface RunFailures {
@@ -31,18 +36,34 @@ const loadFailingTests = (
   runIds: readonly string[],
 ): Promise<FailingTestRow[]> =>
   prisma.$queryRaw<FailingTestRow[]>`
-    SELECT e.run_id, e.test_identity_id, r.commit_sha, r.passed_count, r.flaky_count,
-           (array_agg(e.error_message ORDER BY e.attempt)
-             FILTER (WHERE e.status = 'fail'))[1] AS message,
-           bool_or(e.status IN ('pass', 'flaky')) AS recovered
-    FROM test_execution e
-    JOIN run r ON r.id = e.run_id
-    WHERE e.project_id = ${projectId}::uuid
-      AND e.run_id = ANY(${runIds as string[]}::uuid[])
-      AND r.project_id = ${projectId}::uuid
-      AND r.id = ANY(${runIds as string[]}::uuid[])
-    GROUP BY e.run_id, e.test_identity_id, r.commit_sha, r.passed_count, r.flaky_count
-    HAVING bool_or(e.status = 'fail')
+    WITH failing AS (
+      SELECT e.run_id, e.test_identity_id, r.commit_sha, r.passed_count, r.flaky_count,
+             (array_agg(e.error_message ORDER BY e.attempt)
+               FILTER (WHERE e.status = 'fail'))[1] AS message,
+             bool_or(e.status IN ('pass', 'flaky')) AS recovered
+      FROM test_execution e
+      JOIN run r ON r.id = e.run_id
+      WHERE e.project_id = ${projectId}::uuid
+        AND e.run_id = ANY(${runIds as string[]}::uuid[])
+        AND r.project_id = ${projectId}::uuid
+        AND r.id = ANY(${runIds as string[]}::uuid[])
+      GROUP BY e.run_id, e.test_identity_id, r.commit_sha, r.passed_count, r.flaky_count
+      HAVING bool_or(e.status = 'fail')
+    ),
+    counted AS (
+      SELECT failing.*, count(*) OVER of_run AS failed,
+             (count(*) OVER of_run)::float8
+               / (count(*) OVER of_run + passed_count + flaky_count) AS share
+      FROM failing
+      WINDOW of_run AS (PARTITION BY run_id)
+    )
+    SELECT run_id, test_identity_id, commit_sha, passed_count, flaky_count, recovered,
+           CASE
+             WHEN failed >= ${SHARED_FAILURE.minTests} AND share >= ${SHARED_FAILURE.minShare}::float8
+               AND NOT (failed >= ${MASS_FAILURE.minFailures} AND share >= ${MASS_FAILURE.minShare}::float8)
+             THEN message
+           END AS message
+    FROM counted
   `
 
 export const loadPassedElsewhere = async (
@@ -132,7 +153,7 @@ export const loadRunFailures = async (
 }
 
 export const failureSetAside = (
-  failures: ReadonlyMap<string, RunFailures>,
+  failures: ReadonlyMap<string, Pick<RunFailures, 'massFailure' | 'sharedFailures'>>,
   runId: string,
   testIdentityId: string,
 ): FailureSetAside | null => {

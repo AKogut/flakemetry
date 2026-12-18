@@ -3,6 +3,7 @@ import {
   createPrismaClient,
   deleteExecutions,
   executionsOlderThan,
+  type PrismaClient,
   type TestStatus,
 } from '@flakemetry/db'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
@@ -36,7 +37,12 @@ describe.skipIf(!hasDb)('the history of two separated tests', { timeout: 30_000 
 
   afterAll(() => prisma.$disconnect())
 
-  const ingest = async (startedAt: Date, files: Record<string, TestStatus[]>) => {
+  const ingest = async (
+    startedAt: Date,
+    files: Record<string, TestStatus[]>,
+    client: PrismaClient = prisma,
+    titleOf: (filePath: string) => string = () => 'renders',
+  ) => {
     runs += 1
     const batch: IngestRunBatch = {
       contractVersion: '0.1.0',
@@ -52,7 +58,7 @@ describe.skipIf(!hasDb)('the history of two separated tests', { timeout: 30_000 
         statuses.map((status, index) => ({
           filePath,
           suite: '',
-          title: 'renders',
+          title: titleOf(filePath),
           status,
           attempt: index + 1,
           startedAt: new Date(startedAt.getTime() + index * 60_000),
@@ -60,7 +66,7 @@ describe.skipIf(!hasDb)('the history of two separated tests', { timeout: 30_000 
         })),
       ),
     }
-    await processJob(prisma, batch, ctx)
+    await processJob(client, batch, ctx)
   }
 
   const prune = (before: Date) =>
@@ -144,4 +150,62 @@ describe.skipIf(!hasDb)('the history of two separated tests', { timeout: 30_000 
       expect(await sumsBeforeTheLastDay()).toEqual(before)
     },
   )
+
+  it('reads no day of the other tests of the run on which only these two changed', async () => {
+    const others = Array.from({ length: 40 }, (_, index) => `src/other-${index}.test.ts`)
+    const otherTests = Object.fromEntries(others.map((file) => [file, ['pass' as const]]))
+    await ingest(at(0, 1), { [CART]: ['pass'], ...otherTests })
+    for (let day = 0; day < LAST_DAY; day += 1) {
+      await ingest(at(day, 8), { [day % 2 === 0 ? LOGIN : CART]: ['pass'], ...otherTests })
+    }
+    expect(await prisma.testIdentity.count()).toBe(1 + others.length)
+
+    let mostDaysRead = 0
+    const watched = prisma.$extends({
+      query: {
+        async $allOperations({ args, query }) {
+          const rows: unknown = await query(args)
+          if (Array.isArray(rows) && rows[0] && 'firstAttemptRuns' in rows[0]) {
+            mostDaysRead = Math.max(mostDaysRead, rows.length)
+          }
+          return rows
+        },
+      },
+    }) as unknown as PrismaClient
+    await ingest(at(LAST_DAY, 8), { [CART]: ['pass'], [LOGIN]: ['pass'], ...otherTests }, watched)
+
+    expect(await prisma.testIdentity.count()).toBe(2 + others.length)
+    const daysOfTheRun = others.length + 2
+    const daysOfTheSeparatedTests = 2 * LAST_DAY
+    expect(mostDaysRead).toBeGreaterThanOrEqual(daysOfTheRun)
+    expect(mostDaysRead).toBeLessThanOrEqual(daysOfTheRun + daysOfTheSeparatedTests)
+  })
+
+  it('moves a long history over several runs, and separates every test in the end', async () => {
+    const daysOfHistory = 10_000
+    const [carts, logins] = ['cart', 'login'].map((name) =>
+      Array.from({ length: 3 }, (_, index) => `src/${name}/${index}.test.ts`),
+    ) as [string[], string[]]
+    const passing = (files: string[]) =>
+      Object.fromEntries(files.map((file) => [file, ['pass' as const]]))
+    const titledByNumber = (file: string) => `renders ${file.split('/').at(-1)}`
+    await ingest(at(0, 8), passing(carts), prisma, titledByNumber)
+    await ingest(at(1, 8), passing(logins), prisma, titledByNumber)
+    expect(await prisma.testIdentity.count()).toBe(3)
+    await prisma.$executeRaw`
+      INSERT INTO daily_test_stats (
+        test_identity_id, org_id, project_id, day, total, passed, updated_at
+      )
+      SELECT id, org_id, project_id, ${at(0, 0).toISOString()}::date - ago, 1, 1, now()
+      FROM test_identity CROSS JOIN generate_series(1, ${daysOfHistory}::int) AS ago
+    `
+
+    await ingest(at(2, 8), passing([...carts, ...logins]), prisma, titledByNumber)
+    expect(await prisma.testIdentity.count()).toBe(3 + 2)
+
+    await ingest(at(3, 8), passing([...carts, ...logins]), prisma, titledByNumber)
+    expect(await prisma.testIdentity.count()).toBe(3 + 3)
+    const executions = await prisma.testExecution.groupBy({ by: ['testIdentityId'], _count: true })
+    expect(executions.map(({ _count }) => _count)).toEqual([3, 3, 3, 3, 3, 3])
+  })
 })

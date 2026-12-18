@@ -17,6 +17,7 @@ type Transaction = Prisma.TransactionClient
 
 const UNKNOWN_COMMIT = '0000000'
 const SAME_CODE_RUNS = 1_000
+const DAYS_MOVED_BY_ONE_RUN = 25_000
 
 export interface ReportedRun {
   id: string
@@ -238,6 +239,25 @@ const groupBySource = (separations: readonly Separation[]): Map<string, Separati
   return bySource
 }
 
+const boundByHistory = async (
+  tx: Transaction,
+  separations: readonly Separation[],
+): Promise<Separation[]> => {
+  if (separations.length === 0) return []
+  const bySource = groupBySource(separations)
+  const stored = await tx.dailyTestStats.groupBy({
+    by: ['testIdentityId'],
+    where: { testIdentityId: { in: [...bySource.keys()] } },
+    _count: true,
+  })
+  const daysOf = new Map(stored.map((row) => [row.testIdentityId, row._count]))
+  let days = 0
+  return [...bySource].flatMap(([source, ofSource], index) => {
+    days += (daysOf.get(source) ?? 0) * ofSource.length
+    return index === 0 || days <= DAYS_MOVED_BY_ONE_RUN ? ofSource : []
+  })
+}
+
 const releaseAliases = async (
   tx: Transaction,
   separations: readonly Separation[],
@@ -373,7 +393,10 @@ export const separateSameNameTests = async (
     run,
     [...findMoveCandidates(candidates, existing), ...moved].map(({ id }) => id),
   )
-  const separations = planSeparations(moved, stitches, fingerprints, sightings)
+  const separations = await boundByHistory(
+    tx,
+    planSeparations(moved, stitches, fingerprints, sightings),
+  )
   const { created, movedDays } =
     separations.length > 0
       ? await applySeparations(tx, tenant, separations)

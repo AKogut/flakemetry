@@ -16,7 +16,7 @@ import {
   scrubBatch,
 } from '@flakemetry/db'
 import { DEFAULT_PLUGIN_TIMEOUT_MS } from '@flakemetry/plugin-host'
-import { computeIdentityScores, countRun, readRunDays } from '@flakemetry/queries'
+import { countRun, readRunDays, scoreInChunks } from '@flakemetry/queries'
 
 import type { EventBus } from './events'
 import { refreshParamsHashes } from './params-hash'
@@ -24,7 +24,7 @@ import { runAnalyzers } from './plugins'
 import { type FailureRecord, processFailures } from './rca'
 import { detectSuiteDurationRegressions, detectSuiteRegressions } from './regressions'
 import { updateFlakyTrend } from './rollups'
-import { applyScores, planScoreWrites } from './scoring'
+import { applyScores, type PlannedWrite, planScoreWrites } from './scoring'
 import { separateSameNameTests } from './separation'
 
 export interface ProcessContext {
@@ -414,16 +414,14 @@ export const processJob = async (
   for (const event of createdEvents) ctx.events?.emit('identity.created', event)
   for (const event of movedEvents) ctx.events?.emit('identity.moved', event)
 
-  // Read once, decide in memory, write once. Scoring used to cost five queries and a
-  // transaction per test, which is what made a full suite take half a minute of round
-  // trips rather than work.
-  const identityIds = [...rescored]
-  const scores = await computeIdentityScores(prisma, ctx.orgId, ctx.projectId, identityIds, {
+  const planned: PlannedWrite[] = []
+  const chunks = scoreInChunks(prisma, ctx.orgId, ctx.projectId, [...rescored], {
     now: ctx.now,
     threshold: ctx.threshold,
     minSamples: ctx.minSamples,
   })
-  await applyScores(prisma, planScoreWrites(identityIds, scores, ctx), ctx, TRANSACTION_LIMITS)
+  for await (const scores of chunks) planned.push(...planScoreWrites(scores, ctx))
+  await applyScores(prisma, planned, ctx, TRANSACTION_LIMITS)
 
   if (affected.size > 0) await updateFlakyTrend(prisma, tenant, ctx.now)
 

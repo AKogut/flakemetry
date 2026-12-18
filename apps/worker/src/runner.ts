@@ -31,6 +31,12 @@ export const RCA_SHARE_OF_LEASE = 0.8
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
+const countFailure = (jobId: string, outcome: 'retry' | 'dead', error: unknown): void => {
+  workerMetrics.jobsFailed.add(1, { outcome })
+  if (outcome === 'dead') workerMetrics.jobsDeadLettered.add(1)
+  process.stderr.write(`worker: job ${jobId} failed (${outcome}): ${String(error)}\n`)
+}
+
 export const createWorker = (
   prisma: PrismaClient,
   queue: IngestionQueue,
@@ -53,16 +59,13 @@ export const createWorker = (
       process.stderr.write(`worker: assembling staged OTLP traces failed: ${String(error)}\n`)
     }
 
-    const jobs = await queue.dequeue(batchSize)
     const policyCache = new Map<string, ScoringPolicy>()
-    for (const job of jobs) {
+    let taken = 0
+    while (taken < batchSize) {
+      const [job] = await queue.dequeue(1, ({ id, error }) => countFailure(id, 'dead', error))
+      if (!job) break
+      taken += 1
       const pickedUpAt = Date.now()
-      if (!(await queue.renew(job))) {
-        process.stderr.write(
-          `worker: job ${job.id} was handed to another worker while it waited, leaving it to that one\n`,
-        )
-        continue
-      }
       workerMetrics.processingLag.record(Math.max(0, pickedUpAt - job.createdAt.getTime()))
       try {
         const batch = ingestRunBatchSchema.parse(job.payload)
@@ -95,14 +98,12 @@ export const createWorker = (
           job.id,
           error instanceof Error ? error.message : String(error),
         )
-        workerMetrics.jobsFailed.add(1, { outcome })
-        if (outcome === 'dead') workerMetrics.jobsDeadLettered.add(1)
-        process.stderr.write(`worker: job ${job.id} failed (${outcome}): ${String(error)}\n`)
+        countFailure(job.id, outcome, error)
       } finally {
         workerMetrics.processingDuration.record(Date.now() - pickedUpAt)
       }
     }
-    return jobs.length
+    return taken
   }
 
   let inFlight: Promise<number> | null = null

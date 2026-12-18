@@ -1,14 +1,16 @@
 import { computeFlakyScore, type ExecutionPoint, type FlakyScoreResult } from '@flakemetry/core'
 import type { Prisma, PrismaClient } from '@flakemetry/db'
 
-import { failureSetAside, loadRunFailures } from './run-failures'
+import { failureSetAside, loadRunFailures, type RunFailures } from './run-failures'
 
 export const SCORING_WINDOW = 500
+export const EXECUTIONS_AT_ONCE = 25_000
 
 export interface ScoringOptions {
   now: Date
   threshold?: number
   minSamples?: number
+  executionsAtOnce?: number
 }
 
 export interface ScoredExecution {
@@ -57,31 +59,71 @@ interface ExecutionRow {
   ci_run_id: string | null
 }
 
-/**
- * One query for every identity's window instead of one per identity. `ROW_NUMBER` does the
- * per-identity `take` that Prisma can only express by asking again for each id, which is
- * what made scoring a run cost a round trip per test.
- */
+const chunkByWeight = <T>(
+  items: readonly T[],
+  weightOf: (item: T) => number,
+  limit: number,
+): T[][] => {
+  const chunks: T[][] = []
+  let weight = Infinity
+  for (const item of items) {
+    const added = weightOf(item)
+    if (weight + added > limit) {
+      chunks.push([])
+      weight = 0
+    }
+    chunks.at(-1)!.push(item)
+    weight += added
+  }
+  return chunks
+}
+
+const countWindows = async (
+  prisma: PrismaClient,
+  identityIds: readonly string[],
+): Promise<Map<string, number>> => {
+  const rows = await prisma.$queryRaw<{ id: string; executions: number }[]>`
+    SELECT wanted.id::text AS id, held.executions
+    FROM unnest(${identityIds as string[]}::uuid[]) AS wanted(id)
+    CROSS JOIN LATERAL (
+      SELECT count(*)::int AS executions
+      FROM (
+        SELECT 1 FROM test_execution e
+        WHERE e.test_identity_id = wanted.id
+        LIMIT ${SCORING_WINDOW}
+      ) newest
+    ) held
+  `
+  return new Map(rows.map(({ id, executions }) => [id, executions]))
+}
+
+const chunkByHistory = async (
+  prisma: PrismaClient,
+  identityIds: readonly string[],
+  executionsAtOnce: number,
+): Promise<string[][]> => {
+  const executions = await countWindows(prisma, identityIds)
+  return chunkByWeight(identityIds, (id) => executions.get(id) ?? 0, executionsAtOnce)
+}
+
 const loadWindows = async (
   prisma: PrismaClient,
   projectId: string,
   identityIds: readonly string[],
 ): Promise<Map<string, ScoredExecution[]>> => {
   const rows = await prisma.$queryRaw<ExecutionRow[]>`
-    SELECT test_identity_id, status, attempt, started_at, run_id, commit_sha, ci_run_id
-    FROM (
-      SELECT e.test_identity_id, e.status::text AS status, e.attempt, e.started_at, e.run_id,
-             r.commit_sha, r.ci_run_id,
-             ROW_NUMBER() OVER (
-               PARTITION BY e.test_identity_id ORDER BY e.started_at DESC
-             ) AS rn
-      FROM test_execution e
-      JOIN run r ON r.id = e.run_id
-      WHERE e.project_id = ${projectId}::uuid
-        AND e.test_identity_id = ANY(${identityIds as string[]}::uuid[])
-    ) windowed
-    WHERE rn <= ${SCORING_WINDOW}
-    ORDER BY test_identity_id, started_at ASC
+    SELECT wanted.id AS test_identity_id, e.status, e.attempt, e.started_at, e.run_id,
+           r.commit_sha, r.ci_run_id
+    FROM unnest(${identityIds as string[]}::uuid[]) AS wanted(id)
+    CROSS JOIN LATERAL (
+      SELECT newest.status::text AS status, newest.attempt, newest.started_at, newest.run_id
+      FROM test_execution newest
+      WHERE newest.test_identity_id = wanted.id AND newest.project_id = ${projectId}::uuid
+      ORDER BY newest.started_at DESC
+      LIMIT ${SCORING_WINDOW}
+    ) e
+    JOIN run r ON r.id = e.run_id
+    ORDER BY wanted.id, e.started_at ASC, e.attempt ASC
   `
 
   const byIdentity = new Map<string, ScoredExecution[]>()
@@ -104,23 +146,74 @@ const asOfNewestExecution = (executions: readonly ScoredExecution[], now: Date):
   return newest && newest < now ? newest : now
 }
 
-/**
- * Scores every identity a run touched from a fixed number of queries rather than a fixed
- * number per test. `computeIdentityScore` below is this function with one id — deliberately,
- * so there is one scoring implementation and not a fast one that drifts from a correct one.
- */
-export const computeIdentityScores = async (
+interface RunVerdict extends Pick<RunFailures, 'massFailure' | 'sharedFailures'> {
+  failingTestsOfCiRun: number
+}
+
+const NOTHING_FAILED: Pick<RunFailures, 'massFailure' | 'sharedFailures'> = {
+  massFailure: false,
+  sharedFailures: new Set(),
+}
+
+const distinct = <T>(values: readonly T[]): T[] => [...new Set(values)]
+
+const judgeNewRuns = async (
+  prisma: PrismaClient,
+  projectId: string,
+  executions: readonly ScoredExecution[],
+  verdicts: Map<string, RunVerdict>,
+  executionsAtOnce: number,
+): Promise<void> => {
+  const unjudged = executions.filter(({ runId }) => !verdicts.has(runId))
+  if (unjudged.length === 0) return
+  const runIds = distinct(unjudged.map(({ runId }) => runId))
+  const ciRunIds = distinct(unjudged.flatMap(({ run }) => (run.ciRunId ? [run.ciRunId] : [])))
+
+  const runs = await prisma.run.findMany({
+    where: {
+      projectId,
+      OR: [{ id: { in: runIds } }, ...(ciRunIds.length > 0 ? [{ ciRunId: { in: ciRunIds } }] : [])],
+    },
+    select: { id: true, ciRunId: true, failedCount: true },
+  })
+  const byCiRun = new Map<string, typeof runs>()
+  for (const run of runs) {
+    const key = run.ciRunId ?? run.id
+    byCiRun.set(key, [...(byCiRun.get(key) ?? []), run])
+  }
+
+  const failuresOf = (ciRun: typeof runs): number =>
+    ciRun.reduce((sum, { failedCount }) => sum + failedCount, 0)
+  for (const ciRuns of chunkByWeight([...byCiRun.values()], failuresOf, executionsAtOnce)) {
+    const failures = await loadRunFailures(
+      prisma,
+      projectId,
+      ciRuns.flat().map(({ id }) => id),
+    )
+    for (const ciRun of ciRuns) {
+      const failingTests = new Set(
+        ciRun.flatMap(({ id }) => [...(failures.get(id)?.failingTests ?? [])]),
+      )
+      for (const { id } of ciRun) {
+        const { massFailure, sharedFailures } = failures.get(id) ?? NOTHING_FAILED
+        verdicts.set(id, { massFailure, sharedFailures, failingTestsOfCiRun: failingTests.size })
+      }
+    }
+  }
+}
+
+export async function* scoreInChunks(
   prisma: PrismaClient,
   orgId: string,
   projectId: string,
   identityIds: readonly string[],
   options: ScoringOptions,
-): Promise<Map<string, ScoredIdentity>> => {
-  const scored = new Map<string, ScoredIdentity>()
-  if (identityIds.length === 0) return scored
+): AsyncGenerator<Map<string, ScoredIdentity>> {
+  if (identityIds.length === 0) return
+  const executionsAtOnce = options.executionsAtOnce ?? EXECUTIONS_AT_ONCE
 
-  const [windows, identities, previousScores] = await Promise.all([
-    loadWindows(prisma, projectId, identityIds),
+  const [chunks, identities, previousScores] = await Promise.all([
+    chunkByHistory(prisma, identityIds, executionsAtOnce),
     prisma.testIdentity.findMany({
       where: { id: { in: identityIds as string[] } },
       select: {
@@ -142,102 +235,80 @@ export const computeIdentityScores = async (
   const previousById = new Map(
     previousScores.map((row) => [row.testIdentityId, row.quarantineCandidate]),
   )
+  const verdicts = new Map<string, RunVerdict>()
 
-  // The run lookups are shared: every identity in a run references largely the same runs, so
-  // asking once for the union replaces N nearly identical queries with one.
-  const allExecutions = [...windows.values()].flat()
-  const runIds = [...new Set(allExecutions.map((execution) => execution.runId))]
-  const ciRunIds = [
-    ...new Set(
-      allExecutions
-        .map((execution) => execution.run.ciRunId)
-        .filter((ciRunId): ciRunId is string => Boolean(ciRunId)),
-    ),
-  ]
+  for (const chunk of chunks) {
+    const windows = await loadWindows(prisma, projectId, chunk)
+    await judgeNewRuns(prisma, projectId, [...windows.values()].flat(), verdicts, executionsAtOnce)
 
-  const groupRuns =
-    runIds.length === 0
-      ? []
-      : await prisma.run.findMany({
-          where: {
-            projectId,
-            OR: [
-              { id: { in: runIds } },
-              ...(ciRunIds.length > 0 ? [{ ciRunId: { in: ciRunIds } }] : []),
-            ],
-          },
-          select: { id: true, ciRunId: true },
-        })
-  const keyByRunId = new Map(groupRuns.map((run) => [run.id, run.ciRunId ?? run.id]))
+    const scored = new Map<string, ScoredIdentity>()
+    for (const identityId of chunk) {
+      const executions = windows.get(identityId) ?? []
+      const setAsideOf = (execution: ScoredExecution) =>
+        failureSetAside(verdicts, execution.runId, identityId)
 
-  const runFailures = await loadRunFailures(
-    prisma,
-    projectId,
-    groupRuns.map((run) => run.id),
-  )
+      const history: ExecutionPoint[] = executions.map((execution) => ({
+        status: execution.status,
+        attempt: execution.attempt,
+        startedAt: execution.startedAt,
+        commitSha: execution.run.commitSha,
+        runId: execution.runId,
+        runFailureCount: verdicts.get(execution.runId)?.failingTestsOfCiRun ?? 0,
+        inMassFailure: setAsideOf(execution) === 'mass',
+        inSharedFailure: setAsideOf(execution) === 'shared',
+      }))
 
-  const failingTestsByKey = new Map<string, Set<string>>()
-  for (const [runId, { failingTests }] of runFailures) {
-    const key = keyByRunId.get(runId) ?? runId
-    const set = failingTestsByKey.get(key) ?? new Set<string>()
-    for (const testIdentityId of failingTests) set.add(testIdentityId)
-    failingTestsByKey.set(key, set)
+      const asOf = asOfNewestExecution(executions, options.now)
+      const result = computeFlakyScore(history, {
+        now: asOf,
+        threshold: options.threshold,
+        minSamples: options.minSamples,
+        windowSize: SCORING_WINDOW,
+      })
+
+      const lastFlakedAt = executions
+        .filter((execution) => execution.status === 'fail' || execution.status === 'flaky')
+        .filter((execution) => execution.status === 'flaky' || !setAsideOf(execution))
+        .map((execution) => execution.startedAt)
+        .sort((a, b) => b.getTime() - a.getTime())[0]
+
+      scored.set(identityId, {
+        result,
+        asOf,
+        data: {
+          orgId,
+          projectId,
+          score: result.score,
+          flipRate: result.flipRate,
+          passOnRerunRate: result.passOnRerunRate,
+          sameShaVariance: result.sameShaVariance,
+          entropy: result.entropy,
+          failIsolation: result.failIsolation,
+          reasonCodes: result.reasonCodes as unknown as Prisma.InputJsonValue,
+          quarantineCandidate: result.quarantineCandidate,
+          lastFlakedAt: lastFlakedAt ?? null,
+          modelVersion: result.modelVersion,
+        },
+        executions,
+        identity: identityById.get(identityId) ?? null,
+        previousQuarantineCandidate: previousById.get(identityId) ?? false,
+      })
+    }
+    yield scored
   }
+}
 
-  for (const identityId of identityIds) {
-    const executions = windows.get(identityId) ?? []
-    const setAsideOf = (execution: ScoredExecution) =>
-      failureSetAside(runFailures, execution.runId, identityId)
-
-    const history: ExecutionPoint[] = executions.map((execution) => ({
-      status: execution.status,
-      attempt: execution.attempt,
-      startedAt: execution.startedAt,
-      commitSha: execution.run.commitSha,
-      runId: execution.runId,
-      runFailureCount:
-        failingTestsByKey.get(keyByRunId.get(execution.runId) ?? execution.runId)?.size ?? 0,
-      inMassFailure: setAsideOf(execution) === 'mass',
-      inSharedFailure: setAsideOf(execution) === 'shared',
-    }))
-
-    const asOf = asOfNewestExecution(executions, options.now)
-    const result = computeFlakyScore(history, {
-      now: asOf,
-      threshold: options.threshold,
-      minSamples: options.minSamples,
-      windowSize: SCORING_WINDOW,
-    })
-
-    const lastFlakedAt = executions
-      .filter((execution) => execution.status === 'fail' || execution.status === 'flaky')
-      .filter((execution) => execution.status === 'flaky' || !setAsideOf(execution))
-      .map((execution) => execution.startedAt)
-      .sort((a, b) => b.getTime() - a.getTime())[0]
-
-    scored.set(identityId, {
-      result,
-      asOf,
-      data: {
-        orgId,
-        projectId,
-        score: result.score,
-        flipRate: result.flipRate,
-        passOnRerunRate: result.passOnRerunRate,
-        sameShaVariance: result.sameShaVariance,
-        entropy: result.entropy,
-        failIsolation: result.failIsolation,
-        reasonCodes: result.reasonCodes as unknown as Prisma.InputJsonValue,
-        quarantineCandidate: result.quarantineCandidate,
-        lastFlakedAt: lastFlakedAt ?? null,
-        modelVersion: result.modelVersion,
-      },
-      executions,
-      identity: identityById.get(identityId) ?? null,
-      previousQuarantineCandidate: previousById.get(identityId) ?? false,
-    })
+export const computeIdentityScores = async (
+  prisma: PrismaClient,
+  orgId: string,
+  projectId: string,
+  identityIds: readonly string[],
+  options: ScoringOptions,
+): Promise<Map<string, ScoredIdentity>> => {
+  const scored = new Map<string, ScoredIdentity>()
+  for await (const chunk of scoreInChunks(prisma, orgId, projectId, identityIds, options)) {
+    for (const [identityId, identity] of chunk) scored.set(identityId, identity)
   }
-
   return scored
 }
 
