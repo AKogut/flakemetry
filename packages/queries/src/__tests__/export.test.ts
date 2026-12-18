@@ -154,6 +154,27 @@ describe('streamProjectExport', () => {
     expect(lines[1]).toMatchObject({ type: 'row', data: { kind: 'webhook' } })
   })
 
+  it('writes a dataset for managers only when a manager asks', async () => {
+    const prisma = fakePrisma({ run: [{ id: 'a' }], audit_event: [{ id: 'b', action: 'x' }] })
+    const datasets = [
+      dataset(),
+      dataset({ name: 'audit_event', table: 'audit_event', managersOnly: true }),
+    ]
+    const linesFor = (forManagers?: boolean) =>
+      collect(
+        streamProjectExport(prisma, { projectId: PROJECT, exportedAt, datasets, forManagers }),
+      )
+
+    for (const lines of [await linesFor(), await linesFor(false)]) {
+      expect(lines[0]).toMatchObject({ datasets: ['run'] })
+      expect(lines.at(-1)).toMatchObject({ rows: 1, counts: { run: 1 } })
+      expect(JSON.stringify(lines)).not.toContain('audit_event')
+    }
+    const lines = await linesFor(true)
+    expect(lines[0]).toMatchObject({ datasets: ['run', 'audit_event'] })
+    expect(lines.at(-1)).toMatchObject({ rows: 2, counts: { run: 1, audit_event: 1 } })
+  })
+
   it('inventories the artifacts alongside the rows', async () => {
     const prisma = fakePrisma({ run: [] })
     const store = {
@@ -206,7 +227,7 @@ const schemaModels = (): SchemaModel[] => {
   })
 }
 
-const SENSITIVE = /secret|token|password|credential/
+const SENSITIVE = /secret|token|password|credential|(^|_)(url|uri|link|webhook|endpoint|target)$/
 
 describe('export coverage', () => {
   const models = schemaModels()
@@ -246,11 +267,20 @@ describe('export coverage', () => {
     expect(unreviewed, 'add each column to the dataset omit or cleared list').toEqual([])
   })
 
+  it('keeps the address of a notification channel and the audit log of a workspace apart', () => {
+    const byTable = new Map(EXPORT_DATASETS.map((entry) => [entry.table, entry]))
+
+    expect(byTable.get('notification_channel')?.omit).toEqual(['secret', 'target'])
+    expect(byTable.get('audit_event')?.managersOnly).toBe(true)
+  })
+
   it('still trips on a credential column nobody classified', () => {
     // Guard the guard: the check above passes because every such column was decided, not
     // because it stopped looking.
     const naked = EXPORT_DATASETS.map((entry) =>
-      entry.table === 'ingest_token' ? { ...entry, omit: [] } : entry,
+      ['ingest_token', 'notification_channel'].includes(entry.table)
+        ? { ...entry, omit: [] }
+        : entry,
     )
     const unreviewed = naked.flatMap((entry) =>
       (models.find((candidate) => candidate.table === entry.table)?.columns ?? [])
@@ -263,6 +293,7 @@ describe('export coverage', () => {
     )
 
     expect(unreviewed).toContain('ingest_token.token_hash')
+    expect(unreviewed).toContain('notification_channel.target')
   })
 
   it('carries an org id on every project-scoped table', () => {
