@@ -2,6 +2,8 @@ import { getPrismaClient } from '@flakemetry/db'
 import { effectiveProjectRole } from '@flakemetry/queries'
 import { redirect } from 'next/navigation'
 
+import { isId } from './ids'
+
 const prisma = getPrismaClient()
 
 const grantsReaching = (userId: string) => ({
@@ -84,6 +86,7 @@ export const findProjectAccess = async (
   userId: string,
   projectId: string,
 ): Promise<AccessibleProject | null> => {
+  if (!isId(projectId)) return null
   const project = await prisma.project.findFirst({
     where: { id: projectId, org: { memberships: { some: { userId } } } },
     select: {
@@ -129,6 +132,7 @@ export const findProjectAccess = async (
 }
 
 export const findPublicProject = async (projectId: string): Promise<AccessibleProject | null> => {
+  if (!isId(projectId)) return null
   const project = await prisma.project.findFirst({
     where: { id: projectId, public: true, restricted: false },
     select: {

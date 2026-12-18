@@ -6,6 +6,7 @@ import { notFound } from 'next/navigation'
 
 import { SharedSetupNote, TraceDurations } from '@/components/trace-duration'
 import { TraceWaterfall } from '@/components/trace-waterfall'
+import { isId } from '@/lib/ids'
 import { traceDuration } from '@/lib/trace-duration'
 import { requireProjectViewer } from '@/lib/viewer'
 
@@ -26,7 +27,7 @@ export default async function ExecutionTracePage({
   const { projectId, testId, executionId } = await params
   await requireProjectViewer(projectId)
 
-  const trace = await getExecutionTrace(prisma, projectId, executionId)
+  const trace = isId(executionId) ? await getExecutionTrace(prisma, projectId, executionId) : null
   if (!trace || trace.testIdentityId !== testId) notFound()
 
   const signed = await signArtifacts(resolveObjectStore(process.env), trace.artifacts, {

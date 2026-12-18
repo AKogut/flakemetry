@@ -14,6 +14,26 @@ test('the projects page lists the workspace and opens a project on its runs', as
   await expect(page.getByRole('heading', { name: 'Runs', level: 1 })).toBeVisible()
 })
 
+test('an address with an id that is not one leads to the projects or to a page not found', async ({
+  page,
+  seeded,
+}) => {
+  await page.goto('/projects/not-a-project/runs')
+  await expect(page).toHaveURL(`${seeded.project}/runs`)
+
+  const tests = `${seeded.project}/tests`
+  const testPage = seeded.trace.path.split('/executions/')[0]
+  for (const path of [
+    `${seeded.project}/runs/not-a-run`,
+    `${tests}/not-a-test`,
+    `${testPage}/executions/not-an-execution`,
+  ]) {
+    const response = await page.goto(path)
+    expect(response?.status(), path).toBe(404)
+    await expect(page.getByText('This page could not be found.')).toBeVisible()
+  }
+})
+
 test('the runs page shows each run with its status, commit and branch', async ({
   page,
   seeded,
