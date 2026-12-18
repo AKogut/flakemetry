@@ -42,7 +42,9 @@ For one failure the model reads:
 - up to four earlier analyses, of other failures of the same test or in the same cluster.
 
 Credentials, email addresses, IP addresses and user names in home paths are taken out of this text
-first. They are found by their shape, so a secret that looks like an ordinary word stays.
+first. Credentials are found by their shape or by the name in front of them, as
+[What is stored](/reference/data-governance#what-is-stored) describes, so a secret that looks like an
+ordinary word and has no such name stays.
 Screenshots, traces and files of your repository are not sent. Some runners quote a few lines of the
 test in the error itself, and those lines are part of it.
 
