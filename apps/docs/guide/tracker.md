@@ -13,7 +13,7 @@ Two things are required, and the feature stays completely inert until both are p
 instance without credentials must never half-file a ticket.
 
 1. **A token on the instance.** `FLAKEMETRY_TRACKER_TOKEN` — for GitHub, a fine-grained PAT
-   with **Issues: write** on the repositories your projects point at.
+   with **Issues: read and write** on the repositories your projects point at.
 2. **A repository on the project.** Settings → Policy → Repository, as `owner/name` for GitHub or `gitlab:group/name` for GitLab, where subgroups are fine: `gitlab:group/subgroup/name`.
 
 Then set **Open tracker issues for flakes** to *On* in the same page.
@@ -45,6 +45,15 @@ produce a second ticket, for the same reason the [test identity](/concepts/test-
 survives refactors. The database enforces one issue per test rather than trusting the sweep
 to remember.
 
+You can run as many workers as you like. One of them at a time sweeps a project, and the others
+leave that project alone until the next hour.
+
+Before it files an issue, the sweep looks for one it filed earlier and could not record, because
+the worker was stopped or the answer never arrived. It asks for the issues with the `flaky-test`
+label that were created since the test became flaky, and looks for a hidden line in the text that
+names the test. When there is such an issue, Flakemetry goes on with it. So keep the label, and
+the hidden lines at the top of the text.
+
 ## What the issue contains
 
 The evidence, not a link to it — whoever picks the ticket up should not need a dashboard
@@ -62,7 +71,12 @@ account to know what they are looking at:
 
 ## While it is open
 
-The sweep runs hourly and updates the issue body when the score has moved materially, or when
+The sweep runs hourly. It looks at every test with an open issue, whatever its score, and at the 200
+flakiest tests without one. One sweep makes at most 20 changes in a project. It closes, reopens and
+files issues first and then updates texts, the issue that waited longest first. The rest follows in
+the next sweep.
+
+It updates the issue body when the score has moved materially, or when
 the body shows no root-cause analysis and there is one now, because the latest failure's error
 was analysed after the issue was filed. An analysis that replaces one the body already shows
 waits for the next score move: a cluster tracked as a known issue gets a new explanation with

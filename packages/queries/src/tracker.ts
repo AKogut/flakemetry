@@ -50,6 +50,13 @@ const MATERIAL_SCORE_MOVE = 0.05
 
 const daysSince = (from: Date, now: Date): number => (now.getTime() - from.getTime()) / DAY_MS
 
+const ORDER_OF_WORK: Record<TrackerAction['kind'], number> = {
+  close: 0,
+  reopen: 1,
+  open: 2,
+  update: 3,
+}
+
 /**
  * Deliberately pure, and deliberately the only place that decides. A sweep that reasons
  * about tickets while also talking to an API ends up filing duplicates the first time a
@@ -102,7 +109,7 @@ export const planTrackerSync = (
     }
   }
 
-  return actions
+  return actions.sort((a, b) => ORDER_OF_WORK[a.kind] - ORDER_OF_WORK[b.kind])
 }
 
 export interface TrackerCause {
@@ -135,6 +142,9 @@ const sparkline = (history: readonly { flaky: number; total: number }[]): string
 }
 
 export const TRACKER_MARKER = '<!-- flakemetry:tracker -->'
+
+export const trackerTestMarker = (testIdentityId: string): string =>
+  `<!-- flakemetry:test:${testIdentityId} -->`
 
 const inlineCode = (text: string): string => {
   const flat = text.replace(/\s+/g, ' ')
@@ -198,6 +208,7 @@ export const renderTrackerIssue = (
 ): string => {
   const lines = [
     TRACKER_MARKER,
+    trackerTestMarker(candidate.testIdentityId),
     `**${candidate.title}** in \`${candidate.filePath}\` has been flaky since ${candidate.flakySince?.toISOString().slice(0, 10) ?? 'recently'}.`,
     '',
     `| | |`,
@@ -271,40 +282,79 @@ const latestFailures = async (
   )
 }
 
+export interface SweepLimits {
+  timeout: number
+  maxWait: number
+}
+
+export const whileOnlyTrackerSweep = async <T>(
+  prisma: PrismaClient,
+  projectId: string,
+  limits: SweepLimits,
+  sweep: (stillOnlySweep: () => Promise<void>) => Promise<T>,
+): Promise<T | null> =>
+  prisma.$transaction(async (tx) => {
+    const [lock] = await tx.$queryRaw<{ taken: boolean }[]>`
+      SELECT pg_try_advisory_xact_lock(hashtextextended(${`tracker-sweep:${projectId}`}, 0)) AS taken
+    `
+    if (!lock?.taken) return null
+    return sweep(async () => {
+      await tx.$queryRaw`SELECT 1`
+    })
+  }, limits)
+
+const TRACKED_TEST = {
+  id: true,
+  title: true,
+  suite: true,
+  filePath: true,
+  flakyScore: { select: { score: true, quarantineCandidate: true } },
+  trackerIssue: {
+    select: {
+      externalId: true,
+      url: true,
+      state: true,
+      lastScore: true,
+      lastRcaReportId: true,
+    },
+  },
+} satisfies Prisma.TestIdentitySelect
+
+const testsWithOpenIssue = async (prisma: PrismaClient, projectId: string) => {
+  const issues = await prisma.trackerIssue.findMany({
+    where: { projectId, state: 'open' },
+    orderBy: { lastSyncedAt: 'asc' },
+    select: { identity: { select: TRACKED_TEST } },
+  })
+  return issues.flatMap(({ identity }) => (identity ? [identity] : []))
+}
+
+const flakiestWithoutOpenIssue = async (prisma: PrismaClient, projectId: string, limit: number) => {
+  const scores = await prisma.flakyScore.findMany({
+    where: {
+      projectId,
+      quarantineCandidate: true,
+      identity: { NOT: { trackerIssue: { is: { state: 'open' } } } },
+    },
+    orderBy: { score: 'desc' },
+    take: limit,
+    select: { identity: { select: TRACKED_TEST } },
+  })
+  return scores.map(({ identity }) => identity)
+}
+
 export const collectTrackerCandidates = async (
   prisma: PrismaClient,
   projectId: string,
-  limit = 200,
+  limitWithoutOpenIssue = 200,
 ): Promise<TrackerCandidate[]> => {
-  const scores = await prisma.flakyScore.findMany({
-    where: { projectId },
-    orderBy: { score: 'desc' },
-    take: limit,
-    select: {
-      testIdentityId: true,
-      score: true,
-      quarantineCandidate: true,
-      identity: {
-        select: {
-          title: true,
-          suite: true,
-          filePath: true,
-          trackerIssue: {
-            select: {
-              externalId: true,
-              url: true,
-              state: true,
-              lastScore: true,
-              lastRcaReportId: true,
-            },
-          },
-        },
-      },
-    },
-  })
-  if (scores.length === 0) return []
+  const tests = [
+    ...(await testsWithOpenIssue(prisma, projectId)),
+    ...(await flakiestWithoutOpenIssue(prisma, projectId, limitWithoutOpenIssue)),
+  ]
+  if (tests.length === 0) return []
 
-  const identityIds = scores.map((row) => row.testIdentityId)
+  const identityIds = tests.map((test) => test.id)
   const events = await prisma.testHealthEvent.findMany({
     where: {
       projectId,
@@ -333,28 +383,20 @@ export const collectTrackerCandidates = async (
   const failures = await latestFailures(prisma, projectId, identityIds)
   const reports = await shownReportIds(prisma, projectId, [...failures.values()])
 
-  return scores.map((row) => {
-    const failure = failures.get(row.testIdentityId) ?? null
+  return tests.map((test) => {
+    const failure = failures.get(test.id) ?? null
     return {
-      testIdentityId: row.testIdentityId,
-      title: row.identity.title,
-      suite: row.identity.suite,
-      filePath: row.identity.filePath,
-      score: row.score,
-      flaky: row.quarantineCandidate,
-      flakySince: spells.get(row.testIdentityId)?.flakySince ?? null,
-      stableSince: spells.get(row.testIdentityId)?.stableSince ?? null,
+      testIdentityId: test.id,
+      title: test.title,
+      suite: test.suite,
+      filePath: test.filePath,
+      score: test.flakyScore?.score ?? 0,
+      flaky: test.flakyScore?.quarantineCandidate ?? false,
+      flakySince: spells.get(test.id)?.flakySince ?? null,
+      stableSince: spells.get(test.id)?.stableSince ?? null,
       latestFailureId: failure?.id ?? null,
       rcaReportId: failure ? (reports.get(failure.id) ?? null) : null,
-      issue: row.identity.trackerIssue
-        ? {
-            externalId: row.identity.trackerIssue.externalId,
-            url: row.identity.trackerIssue.url,
-            state: row.identity.trackerIssue.state,
-            lastScore: row.identity.trackerIssue.lastScore,
-            lastRcaReportId: row.identity.trackerIssue.lastRcaReportId,
-          }
-        : null,
+      issue: test.trackerIssue,
     }
   })
 }

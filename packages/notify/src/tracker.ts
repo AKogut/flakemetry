@@ -3,8 +3,13 @@ export interface TrackerTicket {
   url: string
 }
 
+export interface FiledIssue extends TrackerTicket {
+  body: string
+}
+
 export interface TrackerProvider {
   readonly name: string
+  filedSince: (since: Date, label: string) => Promise<FiledIssue[]>
   create: (input: { title: string; body: string; labels: string[] }) => Promise<TrackerTicket>
   update: (externalId: string, body: string) => Promise<void>
   comment: (externalId: string, body: string) => Promise<void>
@@ -17,6 +22,22 @@ export interface GithubTrackerOptions {
   token: string
   apiBase?: string
   fetchImpl?: typeof fetch
+}
+
+export const TRACKER_REQUEST_TIMEOUT_MS = 30_000
+
+const ISSUES_PER_PAGE = 100
+const MAX_ISSUE_PAGES = 5
+
+const readPages = async (readPage: (page: number) => Promise<unknown>): Promise<unknown[]> => {
+  const issues: unknown[] = []
+  for (let page = 1; page <= MAX_ISSUE_PAGES; page += 1) {
+    const found = await readPage(page)
+    if (!Array.isArray(found)) throw new Error('the tracker did not answer with a list of issues')
+    issues.push(...found)
+    if (found.length < ISSUES_PER_PAGE) break
+  }
+  return issues
 }
 
 const REPOSITORY_PATTERN = /^[\w.-]+\/[\w.-]+$/
@@ -56,6 +77,7 @@ class GithubTracker implements TrackerProvider {
           'content-type': 'application/json',
           'x-github-api-version': '2022-11-28',
         },
+        signal: AbortSignal.timeout(TRACKER_REQUEST_TIMEOUT_MS),
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       },
     )
@@ -64,6 +86,25 @@ class GithubTracker implements TrackerProvider {
       throw new Error(`github ${method} ${path} failed: ${response.status} ${detail.slice(0, 200)}`)
     }
     return response.json().catch(() => ({}))
+  }
+
+  async filedSince(since: Date, label: string): Promise<FiledIssue[]> {
+    const query = new URLSearchParams({
+      labels: label,
+      state: 'all',
+      since: since.toISOString(),
+      sort: 'created',
+      direction: 'desc',
+      per_page: String(ISSUES_PER_PAGE),
+    })
+    const issues = await readPages((page) => this.request(`/issues?${query}&page=${page}`, 'GET'))
+    return (issues as { number: number; html_url?: string; body?: string | null }[]).map(
+      (issue) => ({
+        externalId: String(issue.number),
+        url: issue.html_url ?? '',
+        body: issue.body ?? '',
+      }),
+    )
   }
 
   async create(input: { title: string; body: string; labels: string[] }): Promise<TrackerTicket> {
@@ -122,20 +163,40 @@ class GitlabTracker implements TrackerProvider {
     this.fetchImpl = options.fetchImpl ?? fetch
   }
 
-  private async request(path: string, method: string, body: unknown): Promise<unknown> {
+  private async request(path: string, method: string, body?: unknown): Promise<unknown> {
     const response = await this.fetchImpl(`${this.projectUrl}${path}`, {
       method,
       headers: {
         'private-token': this.options.token,
         'content-type': 'application/json',
       },
-      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(TRACKER_REQUEST_TIMEOUT_MS),
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     })
     if (!response.ok) {
       const detail = await response.text().catch(() => '')
       throw new Error(`gitlab ${method} ${path} failed: ${response.status} ${detail.slice(0, 200)}`)
     }
     return response.json().catch(() => ({}))
+  }
+
+  async filedSince(since: Date, label: string): Promise<FiledIssue[]> {
+    const query = new URLSearchParams({
+      labels: label,
+      scope: 'all',
+      created_after: since.toISOString(),
+      order_by: 'created_at',
+      sort: 'desc',
+      per_page: String(ISSUES_PER_PAGE),
+    })
+    const issues = await readPages((page) => this.request(`/issues?${query}&page=${page}`, 'GET'))
+    return (issues as { iid: number; web_url?: string; description?: string | null }[]).map(
+      (issue) => ({
+        externalId: String(issue.iid),
+        url: issue.web_url ?? '',
+        body: issue.description ?? '',
+      }),
+    )
   }
 
   async create(input: { title: string; body: string; labels: string[] }): Promise<TrackerTicket> {

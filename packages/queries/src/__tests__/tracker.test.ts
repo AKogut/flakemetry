@@ -6,6 +6,7 @@ import {
   TRACKER_MARKER,
   type TrackerCandidate,
   type TrackerCause,
+  trackerTestMarker,
 } from '../tracker'
 
 const NOW = new Date('2026-08-05T12:00:00Z')
@@ -253,6 +254,41 @@ describe('planTrackerSync', () => {
     expect(replacedAndMoved[0]?.kind).toBe('update')
   })
 
+  it('puts the updates last, so a busy project still closes and files its issues', () => {
+    const issue = (state: string, lastScore: number) => ({
+      externalId: '7',
+      url: 'u',
+      state,
+      lastScore,
+      lastRcaReportId: null,
+    })
+    const actions = planTrackerSync(
+      [
+        candidate({ testIdentityId: 'moved', issue: issue('open', 0.1) }),
+        candidate({ testIdentityId: 'new' }),
+        candidate({ testIdentityId: 'back', issue: issue('closed', 0.1) }),
+        candidate({
+          testIdentityId: 'recovered',
+          flaky: false,
+          flakySince: null,
+          stableSince: daysAgo(9),
+          issue: issue('open', 0.9),
+        }),
+      ],
+      POLICY,
+      NOW,
+    )
+
+    expect(
+      actions.map(({ kind, candidate: { testIdentityId } }) => [kind, testIdentityId]),
+    ).toEqual([
+      ['close', 'recovered'],
+      ['reopen', 'back'],
+      ['open', 'new'],
+      ['update', 'moved'],
+    ])
+  })
+
   it('ignores a test that is flaky but has no recorded spell', () => {
     const actions = planTrackerSync([candidate({ flakySince: null })], POLICY, NOW)
 
@@ -293,6 +329,12 @@ describe('renderTrackerIssue', () => {
 
   it('carries a marker so the issue can be recognised later', () => {
     expect(renderTrackerIssue(candidate(), evidence)).toContain(TRACKER_MARKER)
+  })
+
+  it('names the test in a marker of its own', () => {
+    const body = renderTrackerIssue(candidate({ testIdentityId: 'test-7' }), evidence)
+    expect(body).toContain(trackerTestMarker('test-7'))
+    expect(body).not.toContain(trackerTestMarker('test-70'))
   })
 
   it('renders without optional evidence', () => {
