@@ -3,6 +3,7 @@ import type { PrismaClient } from '@flakemetry/db'
 import {
   createTrackerFor,
   type FiledIssue,
+  isIssueGone,
   resolveTrackerToken,
   type TrackerProvider,
 } from '@flakemetry/notify'
@@ -205,6 +206,51 @@ const apply = async (
   return 'updated'
 }
 
+const currentUrl = async (
+  provider: TrackerProvider,
+  testIdentityId: string,
+  issue: { externalId: string; url: string },
+): Promise<string | null> => {
+  if (provider.holds(issue.url)) return issue.url
+  const found = await provider.find(issue.externalId)
+  return found?.body.includes(trackerTestMarker(testIdentityId)) ? found.url : null
+}
+
+const forgetIssue = async (
+  prisma: PrismaClient,
+  testIdentityId: string,
+  url: string,
+  reason: string,
+): Promise<null> => {
+  await prisma.trackerIssue.deleteMany({ where: { testIdentityId } })
+  process.stderr.write(`worker: tracker forgot ${url}: ${reason}\n`)
+  return null
+}
+
+const applyToOwnIssue = async (
+  prisma: PrismaClient,
+  provider: TrackerProvider,
+  { candidate: { testIdentityId, issue } }: TrackerAction,
+  applyAction: () => Promise<keyof TrackerSyncResult>,
+): Promise<keyof TrackerSyncResult | null> => {
+  if (!issue) return applyAction()
+
+  const url = await currentUrl(provider, testIdentityId, issue)
+  if (url === null) {
+    return forgetIssue(prisma, testIdentityId, issue.url, 'the project has another repository now')
+  }
+  if (url !== issue.url) {
+    await prisma.trackerIssue.update({ where: { testIdentityId }, data: { url } })
+  }
+
+  try {
+    return await applyAction()
+  } catch (error) {
+    if (!isIssueGone(error)) throw error
+    return forgetIssue(prisma, testIdentityId, issue.url, 'it was deleted')
+  }
+}
+
 const closeSuperseded = async (
   prisma: PrismaClient,
   provider: TrackerProvider,
@@ -238,7 +284,9 @@ const sweepProject = async (
 ): Promise<TrackerSyncResult> => {
   const result = empty()
   const actions = planTrackerSync(await collectTrackerCandidates(prisma, project.id), policy, now)
-  const superseded = await collectSupersededIssues(prisma, project.id, provider.name)
+  const superseded = (await collectSupersededIssues(prisma, project.id, provider.name)).filter(
+    ({ url }) => provider.holds(url),
+  )
   const findUnrecordedIssue = unrecordedIssueFinder(prisma, provider, project.id, actions)
   const tasks = [
     ...superseded.map((issue) => ({
@@ -256,14 +304,8 @@ const sweepProject = async (
             ? `${dashboard}/projects/${project.id}/tests/${action.candidate.testIdentityId}`
             : null,
         )
-        return apply(
-          prisma,
-          provider,
-          project.id,
-          project.orgId,
-          action,
-          evidence,
-          findUnrecordedIssue,
+        return applyToOwnIssue(prisma, provider, action, () =>
+          apply(prisma, provider, project.id, project.orgId, action, evidence, findUnrecordedIssue),
         )
       },
     })),
@@ -273,7 +315,8 @@ const sweepProject = async (
     if (Date.now() >= lastStart) break
     await stillOnlySweep()
     try {
-      result[await run()] += 1
+      const done = await run()
+      if (done) result[done] += 1
     } catch (error) {
       // One repository being misconfigured must not stop the rest of the sweep, and a
       // failure here must never leave a row claiming an issue exists when it does not.

@@ -43,6 +43,9 @@ const fakeProvider = (): { provider: TrackerProvider; log: Recorded } => {
     log,
     provider: {
       name: 'github',
+      holds: () => true,
+      find: async (externalId) =>
+        log.filed.find((issue) => issue.externalId === externalId) ?? null,
       filedSince: async (since, label) => {
         log.lookups.push({ since, label })
         return [...log.filed]

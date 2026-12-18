@@ -84,6 +84,14 @@ every later run, and a test failing with two analysed errors alternates between 
 deliberately does *not* comment every hour — an issue that updates itself sixty times a week
 is one nobody reads.
 
+## When the repository changes
+
+An issue belongs to the repository it was filed in. After you set another repository on the project, Flakemetry leaves the old issues as they are and files new ones in the new repository for the tests that are still flaky. Close the old ones yourself.
+
+A renamed repository is not another one: its issues have the hidden line that names the test, so Flakemetry goes on with them.
+
+When somebody deletes an issue on GitHub, a test that is still flaky gets a new one. To stop the issue of one test, close it instead.
+
 ## When the test recovers
 
 After **Days stable before closing it** (default 7) the issue is closed with a comment.
