@@ -79,11 +79,14 @@ const recorder = (artifact = false): TestRunRecorder => {
   return recorded
 }
 
+const send = (options: FlakemetryDeliveryOptions, run = recorder()) =>
+  deliverRun(run, KEY, { endpoint, token: TOKEN, ...options }, {}, directory)
+
 const deliver = async (
   options: FlakemetryDeliveryOptions = { transport: 'json' },
   run = recorder(),
 ): Promise<string> => {
-  await deliverRun(run, KEY, { endpoint, token: TOKEN, ...options }, {}, directory)
+  await send(options, run)
   expect(lines).toHaveLength(1)
   expect(lines[0]).toMatch(/^flakemetry: [^\n\r]+\n$/)
   return lines[0]!.slice('flakemetry: '.length, -1)
@@ -140,6 +143,26 @@ describe('the line about a refused upload', () => {
     expect(await deliver({})).toBe(
       `sent as json, because the otlp export failed (status 400: ${errorMessage})`,
     )
+  })
+
+  it('says how much of a run the server did not take, and why', async () => {
+    const errorMessage = 'the trace has more than 100000 spans'
+    refuse['/v1/traces'] = json(200, { partialSuccess: { rejectedSpans: '12', errorMessage } })
+
+    expect(await deliver({})).toBe(`the server did not take 12 spans of the run: ${errorMessage}`)
+  })
+
+  it.each([
+    ['nothing', {}],
+    ['an empty part', { partialSuccess: {} }],
+    ['a warning about no span', { partialSuccess: { rejectedSpans: '0', errorMessage: 'old' } }],
+    ['something else than json', 'ok'],
+  ])('is not there when the server took the run and answered with %s', async (_, body) => {
+    refuse['/v1/traces'] = json(200, body)
+
+    await send({})
+
+    expect(lines).toEqual([])
   })
 
   it('is cut to fit', async () => {
@@ -271,6 +294,16 @@ describe('the token of the project', () => {
     const line = await deliver({})
     expect(line).toContain('***')
     expect(line).not.toContain(TOKEN.slice(0, 8))
+  })
+
+  it('is not printed with the reason a part of the run was refused', async () => {
+    const errorMessage = `bad ${TOKEN}`
+    refuse['/v1/traces'] = json(200, { partialSuccess: { rejectedSpans: '1', errorMessage } })
+
+    const line = await deliver({})
+
+    expect(line).toContain('the server did not take 1 span of the run: bad ')
+    expect(line).not.toContain(TOKEN)
   })
 
   it('is not printed when it is not one of ours', async () => {
