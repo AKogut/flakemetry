@@ -111,6 +111,7 @@ const readArtifact = (root, path) => {
   }
 }
 
+const MAX_ARTIFACT_NAME_LENGTH = 1024
 const MAX_OBJECT_NAME_LENGTH = 120
 const UNNAMED_OBJECT = 'artifact'
 
@@ -151,6 +152,8 @@ const distinctNames = (names) => {
     return asked
   })
 }
+
+const withinLimit = (name) => (name.length > MAX_ARTIFACT_NAME_LENGTH ? objectNameOf(name) : name)
 
 const sendChunk = async (artifacts) => {
   const presign = await fetch(`${endpoint}/v1/artifacts/presign`, {
@@ -195,7 +198,7 @@ const sendArtifacts = async () => {
   let chunk = []
   for (const [executionIndex, execution] of (batch.executions ?? []).entries()) {
     const refs = execution.artifacts ?? []
-    const askedNames = distinctNames(refs.map((ref) => ref.name))
+    const askedNames = distinctNames(refs.map((ref) => ref.name)).map(withinLimit)
     for (const [position, ref] of refs.entries()) {
       const contentType = ref.contentType.split(';')[0].trim().toLowerCase()
       if (ref.key || !ARTIFACT_CONTENT_TYPES.includes(contentType)) continue

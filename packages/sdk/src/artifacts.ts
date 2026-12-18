@@ -8,7 +8,9 @@ import {
   distinctArtifactNames,
   isAllowedArtifactContentType,
   MAX_ARTIFACT_BYTES,
+  MAX_ARTIFACT_NAME_LENGTH,
   MAX_ARTIFACTS_PER_PRESIGN,
+  sanitizeObjectKeySegment,
 } from '@flakemetry/contracts'
 
 import { trimTrailingSlashes } from './endpoint'
@@ -43,6 +45,9 @@ interface PendingArtifact {
   ref: ArtifactRef
   body: Uint8Array<ArrayBuffer>
 }
+
+const withinLimit = (name: string): string =>
+  name.length > MAX_ARTIFACT_NAME_LENGTH ? sanitizeObjectKeySegment(name) : name
 
 const uploadChunk = async (
   params: UploadArtifactsParams,
@@ -110,7 +115,7 @@ export const uploadArtifacts = async (
   const recorded = params.executions.flatMap((execution, executionIndex) =>
     (execution.artifacts ?? []).map((ref) => ({ executionIndex, name: ref.name, ref })),
   )
-  const askedNames = distinctArtifactNames(recorded)
+  const askedNames = distinctArtifactNames(recorded).map(withinLimit)
   const wanted = recorded
     .map(({ executionIndex, ref }, index) => ({
       executionIndex,
