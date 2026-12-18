@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 
 import { Prisma, type PrismaClient } from '@prisma/client'
 
-import { scrubBatch } from './scrub'
+import { scrubBatch, storable } from './scrub'
 
 export interface EnqueueInput {
   orgId: string
@@ -162,7 +162,8 @@ export class IngestionQueue {
     })
   }
 
-  async enqueue(input: EnqueueInput): Promise<EnqueueResult> {
+  async enqueue(received: EnqueueInput): Promise<EnqueueResult> {
+    const input = storable(received)
     const payload = scrubBatch(input.payload)
     const contentDigest = batchContentDigest(payload)
     const created = await this.createJob(input, input.idempotencyKey, payload, contentDigest)

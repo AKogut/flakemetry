@@ -89,6 +89,42 @@ describe.skipIf(!hasDb)('IngestionQueue', () => {
     })
   })
 
+  it.each([
+    ['a NUL', '\0'],
+    ['the first half of a surrogate pair', '\ud83d'],
+    ['the second half of a surrogate pair', '\ude00'],
+  ])('replaces %s in every string of a batch, its keys included', async (_kind, character) => {
+    const { orgId, projectId } = await seedProject()
+    const queue = new IngestionQueue(prisma)
+    const batchWith = (text: string) => ({
+      idempotencyKey: `run${text}1`,
+      resource: { branch: `main${text}` },
+      executions: [
+        {
+          title: `reads ${text} 😀`,
+          params: {
+            [`case${text}`]: [`a${text}`, { [`deep${text}`]: text }],
+            count: 1,
+            none: null,
+          },
+          error: { message: `got ${text}${text}`, stack: `at ${text}` },
+          spans: [{ name: text, attributes: { [text]: text } }],
+        },
+      ],
+    })
+    const received = batchWith(character)
+    const job = { orgId, projectId, idempotencyKey: received.idempotencyKey, payload: received }
+
+    const first = await queue.enqueue(job)
+    const retried = await queue.enqueue(job)
+
+    const stored = await prisma.ingestionJob.findFirstOrThrow()
+    expect(stored.payload).toEqual(batchWith('\ufffd'))
+    expect(stored.idempotencyKey).toBe('run\ufffd1')
+    expect(first.deduplicated).toBe(false)
+    expect(retried).toEqual({ jobId: first.jobId, deduplicated: true })
+  })
+
   describe('a repeated key with different results', () => {
     const job = (key: string, title: string, durationMs = 100) => ({
       idempotencyKey: key,

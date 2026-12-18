@@ -19,6 +19,7 @@ import { DEFAULT_PLUGIN_TIMEOUT_MS } from '@flakemetry/plugin-host'
 import { countRun, readRunDays, scoreInChunks } from '@flakemetry/queries'
 
 import type { EventBus } from './events'
+import { refreshParamsHashes } from './params-hash'
 import { runAnalyzers } from './plugins'
 import { type FailureRecord, processFailures } from './rca'
 import { detectSuiteDurationRegressions, detectSuiteRegressions } from './regressions'
@@ -172,7 +173,7 @@ export const processJob = async (
     const titles = [...new Set(prepared.map((item) => item.execution.title))]
     const filePaths = [...new Set(prepared.map((item) => item.execution.filePath))]
 
-    const identities =
+    const storedIdentities =
       prepared.length === 0
         ? []
         : await tx.testIdentity.findMany({
@@ -191,10 +192,12 @@ export const processJob = async (
               suite: true,
               title: true,
               paramsHash: true,
+              params: true,
               aliases: true,
               filePath: true,
             },
           })
+    const identities = await refreshParamsHashes(tx, storedIdentities)
     const candidates = prepared.map(({ execution, paramsHash, fingerprint }) => ({
       fingerprint,
       suite: execution.suite,

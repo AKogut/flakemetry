@@ -6,6 +6,23 @@ type Json = Record<string, unknown>
 const isObject = (value: unknown): value is Json =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
+const REFUSED_BY_POSTGRES = /[\0\p{Surrogate}]/gu
+const REPLACEMENT_CHARACTER = '\ufffd'
+
+const storableText = (text: string): string =>
+  text.replace(REFUSED_BY_POSTGRES, REPLACEMENT_CHARACTER)
+
+const storableValue = (value: unknown): unknown => {
+  if (typeof value === 'string') return storableText(value)
+  if (Array.isArray(value)) return value.map(storableValue)
+  if (!isObject(value) || value instanceof Date) return value
+  return Object.fromEntries(
+    Object.entries(value).map(([key, entry]) => [storableText(key), storableValue(entry)]),
+  )
+}
+
+export const storable = <Value>(value: Value): Value => storableValue(value) as Value
+
 const scrubField = (record: Json, field: string): Json =>
   typeof record[field] === 'string' ? { ...record, [field]: scrubSecrets(record[field]) } : record
 
