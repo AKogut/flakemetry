@@ -8,10 +8,11 @@ import { resourceFromAttributes } from '@opentelemetry/resources'
 import { CONVENTIONS_VERSION, RESOURCE_ATTR } from './conventions'
 import { trimTrailingSlashes } from './endpoint'
 import { reportCut } from './fit'
+import { notice } from './guard'
 import { toOtlpBodies } from './otlp'
 import { splitBatch } from './parts'
 import type { TestRunRecorder } from './recorder'
-import { describeRefusal } from './refusal'
+import { describeRefusal, describeRefusedPart } from './refusal'
 import { Requests } from './requests'
 
 export interface OtlpExporterOptions {
@@ -81,7 +82,11 @@ const retryAfterMs = (response: Response): number | undefined => {
 }
 
 const refusalOf = async (response: Response, token: string): Promise<Refusal | null> => {
-  if (response.ok) return null
+  if (response.ok) {
+    const refusedPart = await describeRefusedPart(response, token)
+    if (refusedPart) notice(refusedPart)
+    return null
+  }
   const error = new Error(await describeRefusal(response, token))
   if (!RETRYABLE_STATUSES.has(response.status)) throw error
   return { error, retryAfterMs: retryAfterMs(response) }

@@ -1,3 +1,5 @@
+import { describeAnswer } from '@flakemetry/sdk'
+
 import type { CommandModule } from '../registry'
 
 export type QuarantineDecision = 'quarantined' | 'released' | 'auto'
@@ -56,7 +58,7 @@ export const setQuarantineState = async (
     return { ok: false, reason: 'no such test in this project' }
   }
   if (!response.ok) {
-    return { ok: false, reason: `the server answered ${response.status}` }
+    return { ok: false, reason: await describeAnswer(response, request.token) }
   }
 
   const body = (await response.json().catch(() => null)) as {

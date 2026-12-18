@@ -58,9 +58,27 @@ const firstIssueOf = (issues: unknown): string => {
   return issue && issues.length > 1 ? `${issue}, and ${issues.length - 1} more` : issue
 }
 
-export const describeRefusal = async (response: Response, token: string): Promise<string> => {
+const describe = async (what: string, response: Response, token: string): Promise<string> => {
   const { error, message, issues, partialSuccess } = parsed(await readShortBody(response))
   const explanation =
     joined(recordOf(partialSuccess).errorMessage) || joined(error, message, firstIssueOf(issues))
-  return reasonOf(withoutSecret(joined(`status ${response.status}`, explanation), token))
+  return reasonOf(withoutSecret(joined(what, explanation), token))
+}
+
+export const describeRefusal = (response: Response, token: string): Promise<string> =>
+  describe(`status ${response.status}`, response, token)
+
+export const describeAnswer = (response: Response, token: string): Promise<string> =>
+  describe(`the server answered ${response.status}`, response, token)
+
+export const describeRefusedPart = async (
+  response: Response,
+  token: string,
+): Promise<string | null> => {
+  const { partialSuccess } = parsed(await response.text())
+  const { rejectedSpans, errorMessage } = recordOf(partialSuccess)
+  const refused = Number(rejectedSpans ?? 0)
+  if (!(refused > 0)) return null
+  const what = `the server did not take ${refused} ${refused === 1 ? 'span' : 'spans'} of the run`
+  return reasonOf(withoutSecret(joined(what, errorMessage), token))
 }
