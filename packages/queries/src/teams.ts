@@ -1,6 +1,7 @@
 import type { PrismaClient } from '@flakemetry/db'
 
 import { canManage } from './access'
+import { fromOneSnapshot } from './snapshot'
 
 export const TEAM_NAME_MAX = 80
 
@@ -57,23 +58,25 @@ export interface TeamRow {
 }
 
 export const listTeams = async (prisma: PrismaClient, orgId: string): Promise<TeamRow[]> => {
-  const teams = await prisma.team.findMany({
-    where: { orgId },
-    orderBy: { name: 'asc' },
-    select: {
-      id: true,
-      name: true,
-      slug: true,
-      handle: true,
-      members: {
-        orderBy: { createdAt: 'asc' },
-        select: {
-          userId: true,
-          membership: { select: { user: { select: { name: true, email: true } } } },
+  const teams = await fromOneSnapshot(prisma, (snapshot) =>
+    snapshot.team.findMany({
+      where: { orgId },
+      orderBy: { name: 'asc' },
+      select: {
+        id: true,
+        name: true,
+        slug: true,
+        handle: true,
+        members: {
+          orderBy: { createdAt: 'asc' },
+          select: {
+            userId: true,
+            membership: { select: { user: { select: { name: true, email: true } } } },
+          },
         },
       },
-    },
-  })
+    }),
+  )
 
   return teams.map((team) => ({
     id: team.id,
