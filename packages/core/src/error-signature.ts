@@ -2,10 +2,17 @@ import { createHash } from 'node:crypto'
 import { STATUS_CODES } from 'node:http'
 import { stripVTControlCharacters } from 'node:util'
 
+import { checkoutRoots, withoutCheckout } from './checkout'
+
 export interface ErrorSignatureResult {
   normalizedHash: string
   template: string
   stackTemplate: string
+  formerHash: string | null
+}
+
+export interface ErrorSignatureOptions {
+  filePath?: string | null
 }
 
 const normalize = (input: string): string =>
@@ -39,14 +46,25 @@ const withoutLibraryFrames = (stack: string): string => {
   return hasOwnFrame ? kept.join('\n') : stack
 }
 
-export const computeErrorSignature = (
-  message: string,
-  stack?: string | null,
-): ErrorSignatureResult => {
+const sign = (message: string, stack: string): Omit<ErrorSignatureResult, 'formerHash'> => {
   const template = normalize(message)
-  const stackTemplate = stack ? normalize(withoutLibraryFrames(stack)).slice(0, 500) : ''
+  const stackTemplate = normalize(stack).slice(0, 500)
   const details = [comparedStatusCodes(message), stackTemplate].filter(Boolean)
   const basis = [template, ...details].join('\n')
   const normalizedHash = createHash('sha256').update(basis).digest('hex').slice(0, 40)
   return { normalizedHash, template, stackTemplate }
+}
+
+export const computeErrorSignature = (
+  message: string,
+  stack?: string | null,
+  { filePath }: ErrorSignatureOptions = {},
+): ErrorSignatureResult => {
+  const kept = stack ? withoutLibraryFrames(stack) : ''
+  const former = sign(message, kept)
+  const roots = stack ? checkoutRoots(stack, filePath) : []
+  if (roots.length === 0) return { ...former, formerHash: null }
+  const signature = sign(withoutCheckout(message, roots), withoutCheckout(kept, roots))
+  const isSame = signature.normalizedHash === former.normalizedHash
+  return { ...signature, formerHash: isSame ? null : former.normalizedHash }
 }
