@@ -21,6 +21,7 @@ import { exportBatchOverOtlp } from './exporter'
 import { reportCut } from './fit'
 import { reasonOf } from './guard'
 import { splitBatch } from './parts'
+import { describeRefusal } from './refusal'
 import { OutOfTime, Requests } from './requests'
 
 export interface IngestClientOptions {
@@ -145,7 +146,7 @@ export class IngestClient {
           const { ok, status } = response
           return ok
             ? { ok, status, ack: ingestAckSchema.parse(await response.json()) }
-            : { ok, status }
+            : { ok, status, error: await describeRefusal(response, this.options.token) }
         },
       )
     } catch (error) {

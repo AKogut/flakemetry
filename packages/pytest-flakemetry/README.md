@@ -97,6 +97,9 @@ stderr says so. The file from `--flakemetry-output` always holds the whole run.
 Upload problems — an unreachable endpoint, a rejected token, a timeout — are written to stderr
 and swallowed. A Flakemetry outage cannot turn a green test run red.
 
+When the server refuses the run, the line has the status, the error and the first field that is wrong.
+Your token is never in it.
+
 ## Development
 
 ```bash

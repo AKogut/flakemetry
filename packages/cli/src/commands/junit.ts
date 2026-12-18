@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 
-import { type JunitRun, parseJunitXml, runHasFailure } from '@flakemetry/contracts'
+import { type JunitRun, parseJunitXml, runEndOf, runHasFailure } from '@flakemetry/contracts'
 import {
   buildIdempotencyKey,
   IngestClient,
@@ -42,7 +42,7 @@ const sendRun = async (params: UploadRunParams): Promise<UploadOutcome> => {
       error: execution.error ?? null,
     })
   }
-  recorder.finishRun(runHasFailure(run.executions) ? 'failed' : 'passed', new Date())
+  recorder.finishRun(runHasFailure(run.executions) ? 'failed' : 'passed', runEndOf(run, startedAt))
 
   const batch = recorder.toIngestBatch(buildIdempotencyKey(context, params.env))
   const client = new IngestClient({

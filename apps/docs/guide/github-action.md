@@ -39,7 +39,8 @@ Let the test step write the results file, then upload it:
 
 The upload sends the results in the file and the screenshots, videos and traces it names, so keep it
 in the job that ran the tests, where those files are. A file over 50 MB, one that is gone and one
-outside the workspace are left out, and the log says how many.
+outside the workspace are left out, and the log says how many. When the server refuses the results,
+the log has the status, the error and the first field that is wrong.
 
 CODEOWNERS and notification routing are
 [sent only by the reporter](/guide/reporters#what-a-reporter-sends). To sync them, give the test step

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
 import { trimTrailingSlashes } from './endpoint'
+import { describeRefusal } from './refusal'
 import { Requests } from './requests'
 
 const LOCATIONS = ['CODEOWNERS', join('.github', 'CODEOWNERS'), join('docs', 'CODEOWNERS')]
@@ -46,6 +47,7 @@ export interface UploadCodeownersParams {
   fetchImpl?: typeof fetch
   timeoutMs?: number
   requests?: Requests
+  onRefused?: (reason: string) => void
 }
 
 export const uploadCodeowners = async (params: UploadCodeownersParams): Promise<boolean> => {
@@ -59,6 +61,9 @@ export const uploadCodeowners = async (params: UploadCodeownersParams): Promise<
   return requests.send(
     `${endpoint}/v1/codeowners`,
     { method: 'PUT', headers, body: JSON.stringify({ content: params.content }) },
-    (response) => response.ok,
+    async (response) => {
+      if (!response.ok) params.onRefused?.(await describeRefusal(response, params.token))
+      return response.ok
+    },
   )
 }

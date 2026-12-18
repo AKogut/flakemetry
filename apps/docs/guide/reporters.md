@@ -17,8 +17,18 @@ line on stderr that says what and why, and the rest still goes:
 flakemetry: the results file was not written (EACCES: permission denied, open 'out/results.json')
 ```
 
+When the server refuses the run, the line has the status, the error and the first field that is wrong:
+
+```text
+flakemetry: upload skipped (status 400: invalid_payload: resource.branch: Too small: expected string to have >=1 characters)
+```
+
+Only the status is there when the answer did not come from Flakemetry, such as the page of a proxy.
+Your token is never in the line. If the server repeats it, you see `***`.
+
 A value the server would refuse costs only that value where it can. An error with no message is
-stored as `test failed`, and a `FLAKEMETRY_COMMIT_SHA` that is not a SHA counts as missing.
+stored as `test failed`, a duration over 24.8 days as 0 ms, and a `FLAKEMETRY_COMMIT_SHA` that is not
+a SHA counts as missing.
 
 You can also point a reporter at a file with `FLAKEMETRY_OUTPUT_FILE` and upload later —
 handy for splitting the test step from the upload step in CI (see the

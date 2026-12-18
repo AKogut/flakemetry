@@ -1,0 +1,66 @@
+import { reasonOf, withoutSecret } from './guard'
+
+const MAX_BODY_BYTES = 1024 * 1024
+const MAX_BODY_MS = 2_000
+
+const alarm = (ms: number): { rang: Promise<null>; stop: () => void } => {
+  let timer: NodeJS.Timeout
+  const rang = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), ms)
+  })
+  return { rang, stop: () => clearTimeout(timer) }
+}
+
+export const readShortBody = async (response: Response): Promise<string | null> => {
+  const reader = response.body?.getReader()
+  if (!reader) return null
+  const { rang, stop } = alarm(MAX_BODY_MS)
+  const chunks: Uint8Array[] = []
+  let size = 0
+  try {
+    for (;;) {
+      const next = await Promise.race([reader.read(), rang])
+      if (!next) return null
+      if (next.done) return Buffer.concat(chunks).toString('utf8')
+      chunks.push(next.value)
+      size += next.value.byteLength
+      if (size > MAX_BODY_BYTES) return null
+    }
+  } catch {
+    return null
+  } finally {
+    stop()
+    reader.cancel().catch(() => undefined)
+  }
+}
+
+const recordOf = (value: unknown): Record<string, unknown> =>
+  typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {}
+
+const parsed = (body: string | null): Record<string, unknown> => {
+  try {
+    return recordOf(JSON.parse(body ?? ''))
+  } catch {
+    return {}
+  }
+}
+
+const joined = (...texts: unknown[]): string =>
+  texts
+    .map((text) => (typeof text === 'string' ? text.trim() : ''))
+    .filter(Boolean)
+    .join(': ')
+
+const firstIssueOf = (issues: unknown): string => {
+  if (!Array.isArray(issues)) return ''
+  const { path, message } = recordOf(issues[0])
+  const issue = joined(path, message)
+  return issue && issues.length > 1 ? `${issue}, and ${issues.length - 1} more` : issue
+}
+
+export const describeRefusal = async (response: Response, token: string): Promise<string> => {
+  const { error, message, issues, partialSuccess } = parsed(await readShortBody(response))
+  const explanation =
+    joined(recordOf(partialSuccess).errorMessage) || joined(error, message, firstIssueOf(issues))
+  return reasonOf(withoutSecret(joined(`status ${response.status}`, explanation), token))
+}

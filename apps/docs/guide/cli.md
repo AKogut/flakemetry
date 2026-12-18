@@ -300,8 +300,9 @@ A file with more than 5,000 executions is sent [in parts](/guide/reporters#large
 The upload is skipped (not failed) when no endpoint or token is set, so it is safe to leave
 in a pipeline that sometimes runs without credentials.
 
-Pass `--fail-on-error` to make the step exit non-zero on a delivery failure; by default it
-never breaks the build.
+When the server refuses the results, the line on stderr has the status, the error and the first field
+that is wrong. Pass `--fail-on-error` to make the step exit non-zero on a delivery failure; by default
+it never breaks the build.
 
 ## `flakemetry junit [file]`
 

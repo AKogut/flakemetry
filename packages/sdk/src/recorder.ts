@@ -4,7 +4,10 @@ import {
   type IngestExecution,
   type IngestRunBatch,
   type IngestSpan,
+  isStorableDate,
+  isStorablePeriod,
   type JsonRecord,
+  MAX_DURATION_MS,
   MAX_SPANS_PER_EXECUTION,
   MAX_VARIANT_LENGTH,
   recordedRunSchema,
@@ -13,6 +16,7 @@ import {
   type SpanKind,
   type SpanStatus,
   type TestStatus,
+  totalDurationMs,
 } from '@flakemetry/contracts'
 
 import { CONVENTIONS_VERSION } from './conventions'
@@ -87,11 +91,13 @@ const usableError = (
   }
 }
 
-const usableDuration = (durationMs: number): number =>
-  Number.isFinite(durationMs) ? Math.max(0, Math.round(durationMs)) : 0
+const usableDuration = (durationMs: number): number => {
+  const rounded = Math.round(durationMs)
+  return rounded > 0 && rounded <= MAX_DURATION_MS ? rounded : 0
+}
 
 const usableDate = (date: Date, fallback: Date | null): Date =>
-  Number.isNaN(date.getTime()) ? (fallback ?? new Date()) : date
+  isStorableDate(date) ? date : (fallback ?? new Date())
 
 const usableArtifact = (artifact: ArtifactRef): ArtifactRef => ({
   ...artifact,
@@ -144,7 +150,7 @@ export class TestRunRecorder {
   constructor(readonly context: RunContext) {}
 
   startRun(startedAt: Date): void {
-    this.runStartedAt = startedAt
+    this.runStartedAt = usableDate(startedAt, null)
   }
 
   record(recorded: RecordedTest): RecordedTestWithIdentity {
@@ -170,6 +176,14 @@ export class TestRunRecorder {
 
   get recorded(): readonly RecordedTestWithIdentity[] {
     return this.tests
+  }
+
+  private endOf(startedAt: Date): Date | undefined {
+    const finishedAt = this.runFinishedAt
+    if (!finishedAt) return undefined
+    return isStorableDate(finishedAt) && isStorablePeriod(startedAt, finishedAt)
+      ? finishedAt
+      : new Date(startedAt.getTime() + totalDurationMs(this.tests))
   }
 
   private flattenSteps(
@@ -242,7 +256,7 @@ export class TestRunRecorder {
       run: {
         status: this.runStatus,
         startedAt,
-        finishedAt: this.runFinishedAt ?? undefined,
+        finishedAt: this.endOf(startedAt),
       },
       executions: this.tests.map((test, index) => this.toExecution(test, index)),
     })
