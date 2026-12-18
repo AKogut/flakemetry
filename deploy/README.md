@@ -68,6 +68,26 @@ balancer, that is the client only with `externalTrafficPolicy: Local` on the con
 Service or with the PROXY protocol, and otherwise a node. [Rate limits and the client address](../docs/configuration.md#rate-limits-and-the-client-address)
 covers what goes wrong either way.
 
+The example sets `nginx.ingress.kubernetes.io/proxy-body-size: 8m` on the Ingress. The api takes
+request bodies of up to 8 MiB, and ingress-nginx refuses anything over 1 MB unless it is told
+otherwise. A run with long errors or many tests passes 1 MB easily. The ingress then answers `413`,
+the reporter prints that the upload was skipped, and the run is missing from the dashboard while
+the CI job stays green. Screenshots, video and traces do not count: they go straight to the object
+store. With another ingress controller, or a proxy or CDN in front of it, look up its own limit and
+set it to at least 8 MiB.
+
+ingress-nginx itself gets no more releases since March 2026. The chart does not depend on it: set
+`ingress.className` and `ingress.annotations` for the controller you run.
+
+A new value of a secret or of `database.caBundle` reaches the pods with `helm upgrade`. Each
+deployment has a checksum of them in its pod annotations, so the upgrade replaces the pods when one
+of them changed, and leaves them alone when none did. With `existingSecret` the chart does not see
+the values. Restart the deployments yourself after you change that Secret:
+
+```bash
+kubectl -n flakemetry rollout restart deploy -l app.kubernetes.io/instance=flakemetry
+```
+
 To take OTLP over gRPC as well, for an OpenTelemetry Collector's `otlp` exporter or an SDK set
 to `OTEL_EXPORTER_OTLP_PROTOCOL=grpc`, set `api.otlpGrpc.enabled`. The api then listens on
 `api.otlpGrpc.port`, `4317`, as plaintext HTTP/2, and its Service gets an `otlp-grpc` port
