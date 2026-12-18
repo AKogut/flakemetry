@@ -21,6 +21,7 @@ import { revalidatePath } from 'next/cache'
 import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 
+import { publicDashboardUrl } from '../addresses'
 import { requireUser } from '../session'
 import { requireProjectAccess } from '../tenant'
 
@@ -37,11 +38,8 @@ const refuse = (refusal: MemberRefusal | null): void => {
   if (refusal) throw new Error(REFUSAL[refusal])
 }
 
-const inviteUrl = async (token: string): Promise<string> => {
-  const host = (await headers()).get('host') ?? 'localhost:3000'
-  const protocol = host.startsWith('localhost') || host.startsWith('127.') ? 'http' : 'https'
-  return `${protocol}://${host}/invite/${token}`
-}
+const inviteUrl = async (token: string): Promise<string> =>
+  `${publicDashboardUrl(process.env, await headers())}/invite/${token}`
 
 export const inviteMember = async (
   _previous: string | null,

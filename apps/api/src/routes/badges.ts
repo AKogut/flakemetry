@@ -36,6 +36,7 @@ export const registerBadgeRoutes = (app: FastifyInstance, deps: RouteDeps): void
     const send = (badge: { label: string; message: string; color: string }, status = 200) => {
       const body = format === 'svg' ? renderBadgeSvg(badge) : JSON.stringify(toShieldsJson(badge))
       reply.header('cache-control', `public, max-age=${BADGE_CACHE_SECONDS}`)
+      reply.header('cross-origin-resource-policy', 'cross-origin')
       reply.header(
         'etag',
         `W/"${Buffer.from(`${badge.label}:${badge.message}`).toString('base64url')}"`,

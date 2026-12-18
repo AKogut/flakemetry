@@ -73,7 +73,7 @@ Unknown keys are rejected with an error naming the offending path — typos fail
 | `FLAKEMETRY_TRACKER_RECOVERY_DAYS` | `tracker.recoveryDays` |
 | `FLAKEMETRY_STORAGE_MAX_EXECUTIONS` | Most raw executions a project keeps; the worker removes the oldest beyond it (rollups keep the history). `0` means no cap |
 | `FLAKEMETRY_STORAGE_MAX_ARTIFACT_MB` | Most artifact storage a project keeps; the worker deletes the oldest artifacts beyond it. `0` means no cap |
-| `FLAKEMETRY_PUBLIC_API_URL` | Base URL printed in badge snippets |
+| `FLAKEMETRY_PUBLIC_API_URL` | Base URL of the API as readers of a badge reach it (default `http://localhost:4000`). It is printed in badge snippets, and the dashboard loads its badge previews from it |
 
 The policy variables above (thresholds, quarantine, AI, cost and tracker) take precedence over
 the Policy page and must reach the **web** service as well as the worker. The worker enforces
@@ -218,7 +218,7 @@ The worker pushes intelligence to Slack, Discord, email and [signed webhooks](ht
 | `FLAKEMETRY_DISCORD_WEBHOOK` | Global Discord webhook URL to post to. `flakemetry discord` reads the same name in CI, where it needs no worker |
 | `FLAKEMETRY_EMAIL_TO` | Global recipient address for email notifications (requires `FLAKEMETRY_SMTP_*` below) |
 | `FLAKEMETRY_NOTIFY_EVENTS` | Comma-separated event filter for the global channels (default: all) |
-| `FLAKEMETRY_DASHBOARD_URL` | Public dashboard base URL, used to deep-link notifications back to the test |
+| `FLAKEMETRY_DASHBOARD_URL` | Public dashboard base URL. Notifications, badges and invitations link to it. Unset, a notification has no link, and the dashboard uses `AUTH_URL` for badges and invitations |
 
 Email delivery (global recipient and per-project email channels) needs an SMTP relay:
 
@@ -244,7 +244,7 @@ Screenshots, video, traces, and HAR files are stored in an S3-compatible object 
 | `FLAKEMETRY_S3_FORCE_PATH_STYLE` | `true` for MinIO; defaults on when an endpoint is set |
 | `FLAKEMETRY_ARTIFACT_RETENTION_DAYS` | Worker prunes objects older than this on a periodic sweep, but never sooner than the executions that point at them: a shorter window, or none, is raised to the execution window. With no execution window, artifacts are kept whatever this says |
 
-`docker compose up` wires the bundled MinIO to all of these automatically. Nothing has to be set while the reporters and the browser run on the same machine. For any other, set `FLAKEMETRY_S3_PUBLIC_ENDPOINT` to an address of MinIO that they can reach.
+`docker compose up` wires the bundled MinIO to all of these automatically. Nothing has to be set while the reporters and the browser run on the same machine. For any other, set `FLAKEMETRY_S3_PUBLIC_ENDPOINT` to an address of MinIO that they can reach. The dashboard reads the address when it starts and lets the browser load images from it.
 
 ### Trend rollups and retention
 

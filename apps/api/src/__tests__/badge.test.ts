@@ -62,6 +62,16 @@ describe.skipIf(!hasDb)('GET /badge/:token/:variant', () => {
     expect(response.headers.etag).toBeDefined()
   })
 
+  it('lets a page on any other address show it, an unknown badge too', async () => {
+    const token = `bdg_${randomUUID()}`
+    await seedProject(token)
+
+    for (const url of [`/badge/${token}/health.svg`, '/badge/nope/health.svg']) {
+      const response = await app.inject({ method: 'GET', url })
+      expect(response.headers['cross-origin-resource-policy']).toBe('cross-origin')
+    }
+  })
+
   it('renders unknown rather than failing for a token that does not exist', async () => {
     const response = await app.inject({ method: 'GET', url: '/badge/nope/health.svg' })
 
