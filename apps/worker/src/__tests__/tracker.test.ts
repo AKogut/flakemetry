@@ -1065,7 +1065,7 @@ describe.skipIf(!hasDb)('tracker sync', () => {
       expect(result).toMatchObject({ opened: 0, updated: 1, closed: 0 })
       expect(log.updated[0]).toMatchObject({
         externalId: SOURCE_ISSUE,
-        body: expect.stringContaining('**logs in** in `e2e/login.spec.ts`'),
+        body: expect.stringContaining('**`logs in`** in `e2e/login.spec.ts`'),
       })
     })
 

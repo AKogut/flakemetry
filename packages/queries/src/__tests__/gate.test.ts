@@ -248,6 +248,15 @@ describe('renderGateComment', () => {
     expect(row).toContain('splits on a\\\\\\|b')
     expect(row).toContain('`tests/login.spec.ts`')
   })
+
+  it('shows the name of a test as it is written', () => {
+    const gate = baseGate()
+    gate.tests[0]!.title = '@smoke [Open](https://example.com) <b>x</b> \\d+'
+
+    expect(renderGateComment(gate)).toContain(
+      ' › `@smoke [Open](https://example.com) <b>x</b> \\d+` |',
+    )
+  })
 })
 
 describe.skipIf(!hasDb)('getPrGate', () => {

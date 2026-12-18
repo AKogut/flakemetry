@@ -42,6 +42,27 @@ describe('renderPrComment', () => {
     expect(row).toContain('`tests/login.spec.ts`')
     expect(md).toContain('<sub>Why: retried \\\\\\| passed</sub>')
   })
+
+  it.each([
+    ['@smoke logs in', '`@smoke logs in`'],
+    ['[Open](https://example.com)', '`[Open](https://example.com)`'],
+    ['shows <b>bold</b>\n#12', '`shows <b>bold</b> #12`'],
+    ['matches \\d+ | \\w+', '`matches \\d+ \\| \\w+`'],
+    ['opens `cart`', '`opens cart`'],
+  ])('shows the name %s as it is written', (title, code) => {
+    const md = renderPrComment(summary(title, 'a`b.spec.ts'))
+
+    expect(md.split('\n').find((line) => line.startsWith('| `'))).toBe(
+      `| \`ab.spec.ts\` › ${code} | failed | 0.40 |`,
+    )
+  })
+
+  it('keeps a branch in one piece', () => {
+    const named = { ...summary('logs in', 'a.spec.ts'), branch: 'a`@smoke`' }
+
+    expect(renderPrComment(named)).toContain('on `a@smoke` —')
+    expect(renderPrComment({ ...named, tests: [] })).toContain('on `a@smoke`.')
+  })
 })
 
 describe('renderPrComment of an incomplete commit', () => {

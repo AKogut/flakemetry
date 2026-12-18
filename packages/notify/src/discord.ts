@@ -1,4 +1,5 @@
 import type { NotificationEvent, NotificationType } from './message'
+import { clipPieces, oneLine } from './names'
 
 export interface DiscordPayload {
   content: string
@@ -14,6 +15,14 @@ const MAX_FIELD_VALUE = 300
 
 const clip = (text: string, limit: number): string =>
   text.length <= limit ? text : `${text.slice(0, limit - 1)}…`
+
+const asWritten = (text: string, limit: number): string =>
+  clipPieces(
+    Array.from(oneLine(text), (character) =>
+      /[\\`*_~|<>[\]#]/.test(character) ? `\\${character}` : character,
+    ),
+    limit,
+  )
 
 const COLOR: Record<NotificationType, number> = {
   flaky_detected: 0xf5a800,
@@ -43,7 +52,7 @@ export const formatDiscord = (event: NotificationEvent): DiscordPayload => {
           ? {
               fields: fields.map((field) => ({
                 name: clip(field.label, MAX_FIELD_NAME),
-                value: clip(field.value, MAX_FIELD_VALUE),
+                value: asWritten(field.value, MAX_FIELD_VALUE),
                 inline: true,
               })),
             }

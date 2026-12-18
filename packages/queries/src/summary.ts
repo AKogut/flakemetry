@@ -8,6 +8,7 @@ import {
   progressOf,
   shardKeyOf,
 } from './commit-progress'
+import { codeCell, inlineCode } from './markdown'
 import { variantOf } from './params'
 
 export interface RunSummaryTest {
@@ -243,7 +244,7 @@ export const renderPrComment = (summary: RunSummary): string => {
 
   if (summary.tests.length === 0) {
     lines.push(
-      `No flaky or failing tests${progress.complete ? '' : ' so far'} in \`${shortSha(summary.commitSha)}\` on \`${summary.branch}\`.`,
+      `No flaky or failing tests${progress.complete ? '' : ' so far'} in \`${shortSha(summary.commitSha)}\` on ${inlineCode(summary.branch)}.`,
     )
     return lines.join('\n')
   }
@@ -252,14 +253,14 @@ export const renderPrComment = (summary: RunSummary): string => {
   if (summary.failed > 0) parts.push(`**${summary.failed} failed**`)
   if (summary.flaky > 0) parts.push(`${summary.flaky} flaky`)
   lines.push(
-    `\`${shortSha(summary.commitSha)}\` on \`${summary.branch}\` — ${parts.join(' · ')}`,
+    `\`${shortSha(summary.commitSha)}\` on ${inlineCode(summary.branch)} — ${parts.join(' · ')}`,
     '',
     '| Test | In this run | Flaky score |',
     '| --- | --- | --- |',
   )
 
   for (const test of summary.tests) {
-    const label = `\`${escapeCell(displayPath(test.filePath))}\` › ${escapeCell(testLabel(test))}`
+    const label = `${codeCell(displayPath(test.filePath))} › ${codeCell(testLabel(test))}`
     const state = test.status === 'fail' ? 'failed' : 'flaked'
     const score =
       test.score === null ? '—' : `${test.score.toFixed(2)}${test.quarantined ? ' 🔒' : ''}`
