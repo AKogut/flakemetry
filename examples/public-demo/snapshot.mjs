@@ -6,7 +6,7 @@ import * as cheerio from 'cheerio'
 
 import { analysedFailuresOf } from './lib/analyses.mjs'
 import { browserTestsOf, renderOverview } from './lib/overview.mjs'
-import { pageFileFor, relativeLink, selectedExecutionOf } from './lib/site.mjs'
+import { pageFileFor, pointsAtApp, relativeLink, selectedExecutionOf } from './lib/site.mjs'
 
 const [provisionedFile, output] = process.argv.slice(2)
 if (!provisionedFile || !output) {
@@ -226,8 +226,8 @@ for (const page of pages) {
   if (/<form\b/i.test(html)) problems.push(`${page}: has a form`)
   if (/fmk_[a-z0-9]{8,}/i.test(html)) problems.push(`${page}: has something like an ingest token`)
   if (/bdg_[a-z0-9]{8,}/i.test(html)) problems.push(`${page}: has a badge token`)
-  if (html.includes(web) || /\/sign-in/.test(html)) problems.push(`${page}: points at the app`)
   const $ = cheerio.load(html)
+  if (pointsAtApp($, web)) problems.push(`${page}: points at the app`)
   if ($('.pager span:contains("Next page")').length > 0) {
     problems.push(`${page}: has a dead "Next page"`)
   }

@@ -63,6 +63,14 @@ export const selectedExecutionOf = (url, projectBase) => {
     : null
 }
 
+const ADDRESS_ATTRIBUTES = ['href', 'src', 'srcset', 'action', 'formaction', 'poster', 'content']
+
+export const pointsAtApp = ($, web) =>
+  $('*')
+    .toArray()
+    .flatMap((element) => ADDRESS_ATTRIBUTES.map((name) => $(element).attr(name) ?? ''))
+    .some((address) => address.includes(web) || /(^|[\s=,])\/sign-in(?![\w-])/.test(address))
+
 export const escapeHtml = (value) =>
   String(value)
     .replace(/&/g, '&amp;')
