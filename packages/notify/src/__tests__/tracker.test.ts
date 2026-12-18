@@ -133,6 +133,58 @@ describe('the GitLab tracker', () => {
   })
 })
 
+describe('whose an issue is', () => {
+  const github = (fetchImpl?: typeof fetch) =>
+    createGithubTracker({ repository: 'acme/web', token: 'ghp_x', fetchImpl })
+
+  it.each([
+    ['https://github.com/acme/web/issues/12', true],
+    ['https://github.com/Acme/Web/issues/12', true],
+    ['https://github.com/acme/web-next/issues/12', false],
+    ['https://github.com/other-acme/web/issues/12', false],
+    ['', false],
+  ])('knows from the address %s', (url, held) => {
+    expect(github().holds(url)).toBe(held)
+  })
+
+  it('knows a GitLab project with its groups', () => {
+    const { tracker } = gitlab()
+
+    expect(tracker.holds('https://gitlab.com/acme/platform/web/-/issues/7')).toBe(true)
+    expect(tracker.holds('https://gitlab.com/acme/web/-/issues/7')).toBe(false)
+  })
+
+  it('reads one issue of GitHub and of GitLab', async () => {
+    const onGithub = fakeFetch({ number: 12, html_url: 'https://github.test/12', body: null })
+    const onGitlab = gitlab({ iid: 7, web_url: 'https://gitlab.test/7', description: 'flaky' })
+
+    expect(await github(onGithub.fetchImpl).find('12')).toEqual({
+      externalId: '12',
+      url: 'https://github.test/12',
+      body: '',
+    })
+    expect(await onGitlab.tracker.find('7')).toEqual({
+      externalId: '7',
+      url: 'https://gitlab.test/7',
+      body: 'flaky',
+    })
+    expect(onGitlab.calls[0]).toMatchObject({ method: 'GET', url: `${PROJECT}/issues/7` })
+  })
+
+  it.each([404, 410])('finds nothing when the tracker answers %i', async (status) => {
+    const fetchImpl = (async () => new Response('{}', { status })) as typeof fetch
+
+    expect(await github(fetchImpl).find('12')).toBeNull()
+    expect(await gitlabWith(fetchImpl).find('12')).toBeNull()
+  })
+
+  it('does not take a refusal for a missing issue', async () => {
+    const fetchImpl = (async () => new Response('{}', { status: 403 })) as typeof fetch
+
+    await expect(github(fetchImpl).find('12')).rejects.toThrow('403')
+  })
+})
+
 describe('the issues filed since a day', () => {
   const SINCE = new Date('2026-12-01T10:00:00Z')
 
