@@ -37,6 +37,7 @@ Security model for a self-hosted Flakemetry instance. Scope: the ingestion API, 
 - **OTLP trace and span ids** — chosen by the sender. Spans of a run sent in several exports are held under the token's project as well as the trace id, so a sender that reuses another project's trace id starts a trace of its own rather than adding to that project's run, and a repeated span id only ever deduplicates within its own project.
 - **Notification targets** — a target is typed on the Notifications page or synced from `flakemetry.yml` with an ingest token, so it is checked again when a message is sent. Slack, Discord and signed webhook URLs must be https, must not name a loopback, private, link-local or metadata address, and must resolve to public addresses only. Redirects are not followed, and a call has a timeout. Email targets are format-validated on the page.
 - **Post-sign-in destination** — the `next` parameter on `/sign-in` is validated to a plain path on this origin; `//host` and `/\host` are read as protocol-relative URLs by browsers and would turn the sign-in page into an open redirect wearing our domain.
+- **Sign-in errors** — the `error` parameter on `/sign-in` only picks one of the texts the dashboard has. An unknown value gets a general text, and the value itself is never shown, so a link cannot put words on the sign-in page.
 
 ## Transport hardening
 

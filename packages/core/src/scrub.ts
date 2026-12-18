@@ -47,6 +47,8 @@ const holdsAKey = (block: string): boolean => /[A-Za-z0-9+/=]{16}/.test(block)
 
 const NOT_A_SCHEME_IN_PROSE = String.raw`(?!(?:auth|authentication|authorization|credentials)\b)`
 
+const LOGIN = atLeast(4, String.raw`(?:(?!\bbasic\s)[\w+/-])`)
+
 const isLogin = (encoded: string): boolean =>
   /^[\x20-\x7e]*:[\x20-\x7e]*$/.test(Buffer.from(encoded, 'base64').toString('latin1'))
 
@@ -151,10 +153,7 @@ const SECRET_RULES: Rule[] = [
     replace: '$1[REDACTED_TOKEN]',
   },
   {
-    pattern: new RegExp(
-      String.raw`${WORD_START}(basic\s+)(${atLeast(4, String.raw`[\w+/-]`)}={0,2})`,
-      'gi',
-    ),
+    pattern: new RegExp(String.raw`${WORD_START}(basic\s+)(${LOGIN}={0,2})`, 'gi'),
     replace: (match, scheme, login) => (isLogin(login!) ? `${scheme}[REDACTED_TOKEN]` : match),
   },
   ...valuesNamed(SECRET_WORD, 'gi'),
@@ -181,8 +180,18 @@ const applyRules = (input: string, rules: readonly Rule[]): string =>
     input,
   )
 
+const MOST_PASSES = 5
+
 /** Removes credentials and leaves the rest, so a stored error still says what failed. */
-export const scrubSecrets = (input: string): string => applyRules(input, SECRET_RULES)
+export const scrubSecrets = (input: string): string => {
+  let text = input
+  for (let pass = 0; pass < MOST_PASSES; pass += 1) {
+    const scrubbed = applyRules(text, SECRET_RULES)
+    if (scrubbed === text) break
+    text = scrubbed
+  }
+  return text
+}
 
 /** Removes credentials and personal data: what a model or an error signature may see. */
 export const scrubText = (input: string): string => applyRules(scrubSecrets(input), PERSONAL_RULES)

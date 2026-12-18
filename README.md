@@ -36,7 +36,7 @@ The [live demo](https://akogut.github.io/flakemetry/demo/) runs on the real CI h
 | --- | --- |
 | **History per test, not per report** | Runs arrive as OTLP. A test keeps its identity through file moves and renames, and each browser, platform or set of parameters is scored on its own. |
 | **Explainable flaky scoring** | A Beta-Binomial score with time decay and reason codes. A mass failure or a shared outage is set aside instead of counted against every test. |
-| **AI root-cause analysis** | Failures are clustered by signature first, and only new signatures reach a model, Claude, a local Ollama or any OpenAI-compatible server, within a budget. |
+| **AI root-cause analysis** | Failures are clustered by signature first, and only a signature without an analysis reaches a model, Claude, a local Ollama or any OpenAI-compatible server, within a budget. |
 | **Which change, and what it costs** | The commit a test stopped being reliable at, and the CI minutes and engineer hours a flaky test spends. |
 | **Acts on what it finds** | Auto-quarantine, tracker issues filed and closed as tests recover, health badges, Slack, Discord, email and signed webhooks. |
 | **CI-native** | A GitHub Action, a sticky PR comment and a gate that blocks only new failures. Ingestion answers `202` and never blocks CI. |
@@ -68,7 +68,7 @@ flowchart TD
   R["Reporter · OTLP · GitHub Action"] -- "OTLP over HTTP or gRPC, idempotency key" --> API["Ingestion API (Fastify)<br/>validate + enqueue"]
   API -. "202, never blocks CI" .-> R
   API -- "durable queue (Postgres SKIP LOCKED)" --> W["Workers<br/>normalize → test identity → flaky scoring<br/>→ signature clustering → AI RCA"]
-  W --> PG[("PostgreSQL<br/>relational + JSONB")] & OS[("Object store<br/>S3 / MinIO")]
+  W --> PG[("PostgreSQL<br/>relational + JSONB")] & OS[("Object store<br/>S3 compatible")]
   PG & OS --> UI["Next.js dashboard<br/>runs · test history · flaky board · RCA"] & Q["REST API<br/>CLI · badges · export"]
 ```
 

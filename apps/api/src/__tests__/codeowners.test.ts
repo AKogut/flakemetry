@@ -62,6 +62,28 @@ describe.skipIf(!hasDb)('PUT /v1/codeowners', () => {
     await app.close()
   })
 
+  it('answers 400 with the reason to a file in UTF-16, and keeps the stored one', async () => {
+    const { raw, projectId } = await seedToken()
+    await prisma.project.update({ where: { id: projectId }, data: { codeowners: '* @team' } })
+    const app = buildApp({ prisma })
+
+    const res = await app.inject({
+      method: 'PUT',
+      url: '/v1/codeowners',
+      headers: { authorization: `Bearer ${raw}` },
+      payload: { content: Buffer.from('*.spec.ts @org/qa\n', 'utf16le').toString('utf8') },
+    })
+
+    expect(res.statusCode).toBe(400)
+    expect(res.json()).toEqual({
+      error: 'invalid_payload',
+      issues: [{ path: 'content', message: 'CODEOWNERS has to be a text file in UTF-8' }],
+    })
+    const project = await prisma.project.findUniqueOrThrow({ where: { id: projectId } })
+    expect(project.codeowners).toBe('* @team')
+    await app.close()
+  })
+
   it('rejects an unauthenticated request', async () => {
     const app = buildApp({ prisma })
     const res = await app.inject({

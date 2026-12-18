@@ -1,6 +1,7 @@
 import { getPrismaClient } from '@flakemetry/db'
 import { canManage, listMembers, listTeams } from '@flakemetry/queries'
 
+import { ActionForm, FormInput, FormSelect } from '@/components/action-form'
 import {
   addWorkspaceTeamMember,
   createWorkspaceTeam,
@@ -50,17 +51,17 @@ export default async function TeamsPage({ params }: { params: Promise<{ projectI
 
       {manager ? (
         <div className="card" style={{ marginBottom: '1.25rem' }}>
-          <form
+          <ActionForm
             action={createWorkspaceTeam}
             style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}
           >
             <input type="hidden" name="projectId" value={projectId} />
-            <input name="name" placeholder="Team name" required maxLength={80} />
-            <input name="handle" placeholder="@org/team (optional)" className="mono" />
+            <FormInput name="name" placeholder="Team name" required maxLength={80} />
+            <FormInput name="handle" placeholder="@org/team (optional)" className="mono" />
             <button className="btn" type="submit" style={{ whiteSpace: 'nowrap' }}>
               Create team
             </button>
-          </form>
+          </ActionForm>
         </div>
       ) : null}
 
@@ -82,13 +83,13 @@ export default async function TeamsPage({ params }: { params: Promise<{ projectI
         return (
           <div key={team.id} className="card" style={{ marginBottom: '1.25rem' }}>
             {manager ? (
-              <form
+              <ActionForm
                 action={updateWorkspaceTeam}
                 style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}
               >
                 <input type="hidden" name="projectId" value={projectId} />
                 <input type="hidden" name="teamId" value={team.id} />
-                <input
+                <FormInput
                   name="name"
                   defaultValue={team.name}
                   required
@@ -96,7 +97,7 @@ export default async function TeamsPage({ params }: { params: Promise<{ projectI
                   aria-label="Team name"
                   style={{ fontWeight: 600 }}
                 />
-                <input
+                <FormInput
                   name="handle"
                   defaultValue={team.handle ?? ''}
                   placeholder="@org/team"
@@ -106,7 +107,7 @@ export default async function TeamsPage({ params }: { params: Promise<{ projectI
                 <button className="btn" type="submit">
                   Save
                 </button>
-              </form>
+              </ActionForm>
             ) : (
               <h2 style={{ marginTop: 0 }}>
                 {team.name}
@@ -152,20 +153,23 @@ export default async function TeamsPage({ params }: { params: Promise<{ projectI
             {manager ? (
               <div className="row-between" style={{ marginTop: '0.75rem', gap: '0.75rem' }}>
                 {addable.length > 0 ? (
-                  <form action={addWorkspaceTeamMember} style={{ display: 'flex', gap: '0.5rem' }}>
+                  <ActionForm
+                    action={addWorkspaceTeamMember}
+                    style={{ display: 'flex', gap: '0.5rem' }}
+                  >
                     <input type="hidden" name="projectId" value={projectId} />
                     <input type="hidden" name="teamId" value={team.id} />
-                    <select name="userId" aria-label="Person to add">
+                    <FormSelect name="userId" aria-label="Person to add">
                       {addable.map((member) => (
                         <option key={member.userId} value={member.userId}>
                           {member.name ?? member.email ?? 'unknown'}
                         </option>
                       ))}
-                    </select>
+                    </FormSelect>
                     <button className="btn" type="submit">
                       Add
                     </button>
-                  </form>
+                  </ActionForm>
                 ) : (
                   <span className="muted">Everyone in the workspace is in this team.</span>
                 )}

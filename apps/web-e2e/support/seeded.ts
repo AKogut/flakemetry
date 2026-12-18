@@ -9,7 +9,7 @@ export const SEEDED_FILE = join(AUTH_DIR, 'seeded.json')
 export interface Account {
   name: string
   email: string
-  role: 'owner' | 'member'
+  role: 'owner' | 'member' | 'viewer'
   storageState: string
 }
 
@@ -25,6 +25,13 @@ export const MEMBER: Account = {
   email: 'member@e2e.flakemetry.test',
   role: 'member',
   storageState: join(AUTH_DIR, 'member.json'),
+}
+
+export const VIEWER: Account = {
+  name: 'Vira Viewer',
+  email: 'viewer@e2e.flakemetry.test',
+  role: 'viewer',
+  storageState: join(AUTH_DIR, 'viewer.json'),
 }
 
 export const SEEDED_TITLES = {

@@ -1,5 +1,7 @@
 import type { PrismaClient } from '@flakemetry/db'
 
+import { fromOneSnapshot } from './snapshot'
+
 export type MemberRole = 'owner' | 'admin' | 'member' | 'viewer'
 
 export const MEMBER_ROLES: readonly MemberRole[] = ['owner', 'admin', 'member', 'viewer']
@@ -80,16 +82,18 @@ export interface MemberRow {
 }
 
 export const listMembers = async (prisma: PrismaClient, orgId: string): Promise<MemberRow[]> => {
-  const rows = await prisma.membership.findMany({
-    where: { orgId },
-    orderBy: { createdAt: 'asc' },
-    select: {
-      userId: true,
-      role: true,
-      createdAt: true,
-      user: { select: { name: true, email: true } },
-    },
-  })
+  const rows = await fromOneSnapshot(prisma, (snapshot) =>
+    snapshot.membership.findMany({
+      where: { orgId },
+      orderBy: { createdAt: 'asc' },
+      select: {
+        userId: true,
+        role: true,
+        createdAt: true,
+        user: { select: { name: true, email: true } },
+      },
+    }),
+  )
 
   return rows.map((row) => ({
     userId: row.userId,

@@ -25,7 +25,7 @@
 }
 
 # Artifacts are presigned and expire in minutes, so the object store is exposed but not
-# open: an unsigned request is refused by MinIO itself. Uploads come straight from CI
+# open: an unsigned request is refused by the store itself. Uploads come straight from CI
 # runners and downloads from browsers, which is why this needs a public name at all.
 {$ARTIFACTS_DOMAIN} {
 	# No compression: bodies are already-compressed screenshots, video and traces, and

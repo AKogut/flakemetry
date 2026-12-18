@@ -1,31 +1,14 @@
-import type { PolicySource } from '@flakemetry/contracts'
+import type { PolicyField, PolicySource } from '@flakemetry/contracts'
 import { getPrismaClient } from '@flakemetry/db'
 import { getEffectiveProjectPolicy, listPolicyChanges } from '@flakemetry/queries'
 
+import { ActionForm, FormInput, FormSelect } from '@/components/action-form'
 import { updateProjectPolicy, updateProjectRepository } from '@/lib/actions/policy'
+import { POLICY_LABELS } from '@/lib/policy-form'
 import { requireUser } from '@/lib/session'
 import { requireProjectAccess } from '@/lib/tenant'
 
 const prisma = getPrismaClient()
-
-const FIELD_LABELS: Record<string, string> = {
-  flakyThreshold: 'Flaky threshold',
-  minSamples: 'Minimum samples',
-  quarantineEnabled: 'Auto-quarantine',
-  quarantineCooldownRuns: 'Quarantine cooldown (runs)',
-  aiRcaEnabled: 'AI root-cause analysis',
-  aiDailyTokenBudget: 'Daily LLM token budget',
-  executionRetentionDays: 'Execution retention (days)',
-  artifactRetentionDays: 'Artifact retention (days)',
-  ciMinuteCost: 'CI cost per minute',
-  developerHourCost: 'Developer cost per hour',
-  investigationMinutes: 'Minutes lost per interruption',
-  trackerEnabled: 'Open tracker issues for flakes',
-  trackerAfterDays: 'Days flaky before opening an issue',
-  trackerRecoveryDays: 'Days stable before closing it',
-  storageMaxExecutions: 'Most executions to keep',
-  storageMaxArtifactMb: 'Most artifact storage (MB)',
-}
 
 const formatDateTime = (date: Date): string =>
   new Intl.DateTimeFormat('en', {
@@ -113,12 +96,12 @@ export default async function PolicyPage({
       </p>
 
       <div className="card" style={{ marginBottom: '1.25rem' }}>
-        <form action={updateProjectRepository}>
+        <ActionForm action={updateProjectRepository}>
           <input type="hidden" name="projectId" value={projectId} />
           <div className="policy-field">
             <div>
               <label htmlFor="repository">Repository</label>
-              <input
+              <FormInput
                 id="repository"
                 name="repository"
                 placeholder="owner/name or gitlab:group/name"
@@ -136,7 +119,7 @@ export default async function PolicyPage({
               Save repository
             </button>
           ) : null}
-        </form>
+        </ActionForm>
       </div>
 
       {saved ? (
@@ -154,13 +137,13 @@ export default async function PolicyPage({
       ) : null}
 
       <div className="card" style={{ marginBottom: '1.5rem' }}>
-        <form action={updateProjectPolicy}>
+        <ActionForm action={updateProjectPolicy}>
           <input type="hidden" name="projectId" value={projectId} />
           <fieldset disabled={!canEdit} style={{ border: 'none', margin: 0, padding: 0 }}>
             <div className="policy-field">
               <div>
-                <label htmlFor="flakyThreshold">{FIELD_LABELS.flakyThreshold}</label>
-                <input
+                <label htmlFor="flakyThreshold">{POLICY_LABELS.flakyThreshold}</label>
+                <FormInput
                   id="flakyThreshold"
                   name="flakyThreshold"
                   type="number"
@@ -181,8 +164,8 @@ export default async function PolicyPage({
 
             <div className="policy-field">
               <div>
-                <label htmlFor="minSamples">{FIELD_LABELS.minSamples}</label>
-                <input
+                <label htmlFor="minSamples">{POLICY_LABELS.minSamples}</label>
+                <FormInput
                   id="minSamples"
                   name="minSamples"
                   type="number"
@@ -201,8 +184,8 @@ export default async function PolicyPage({
 
             <div className="policy-field">
               <div>
-                <label htmlFor="quarantineEnabled">{FIELD_LABELS.quarantineEnabled}</label>
-                <select
+                <label htmlFor="quarantineEnabled">{POLICY_LABELS.quarantineEnabled}</label>
+                <FormSelect
                   id="quarantineEnabled"
                   name="quarantineEnabled"
                   defaultValue={tristateValue('quarantineEnabled')}
@@ -210,7 +193,7 @@ export default async function PolicyPage({
                   <option value="inherit">Default (off)</option>
                   <option value="on">On</option>
                   <option value="off">Off</option>
-                </select>
+                </FormSelect>
               </div>
               <Effective
                 value={eff.quarantineEnabled.value}
@@ -226,9 +209,9 @@ export default async function PolicyPage({
             <div className="policy-field">
               <div>
                 <label htmlFor="quarantineCooldownRuns">
-                  {FIELD_LABELS.quarantineCooldownRuns}
+                  {POLICY_LABELS.quarantineCooldownRuns}
                 </label>
-                <input
+                <FormInput
                   id="quarantineCooldownRuns"
                   name="quarantineCooldownRuns"
                   type="number"
@@ -251,8 +234,8 @@ export default async function PolicyPage({
 
             <div className="policy-field">
               <div>
-                <label htmlFor="aiRcaEnabled">{FIELD_LABELS.aiRcaEnabled}</label>
-                <select
+                <label htmlFor="aiRcaEnabled">{POLICY_LABELS.aiRcaEnabled}</label>
+                <FormSelect
                   id="aiRcaEnabled"
                   name="aiRcaEnabled"
                   defaultValue={tristateValue('aiRcaEnabled')}
@@ -260,20 +243,20 @@ export default async function PolicyPage({
                   <option value="inherit">Default (on)</option>
                   <option value="on">On</option>
                   <option value="off">Off</option>
-                </select>
+                </FormSelect>
               </div>
               <Effective value={eff.aiRcaEnabled.value} source={eff.aiRcaEnabled.source} />
               <p className="policy-help">
-                When on, each new failure signature gets an AI root-cause analysis. Enforced by the
-                worker.
+                When on, each failure signature without an analysis gets one from the AI provider.
+                Enforced by the worker.
               </p>
               <EnvNote source={eff.aiRcaEnabled.source} />
             </div>
 
             <div className="policy-field">
               <div>
-                <label htmlFor="aiDailyTokenBudget">{FIELD_LABELS.aiDailyTokenBudget}</label>
-                <input
+                <label htmlFor="aiDailyTokenBudget">{POLICY_LABELS.aiDailyTokenBudget}</label>
+                <FormInput
                   id="aiDailyTokenBudget"
                   name="aiDailyTokenBudget"
                   type="number"
@@ -297,9 +280,9 @@ export default async function PolicyPage({
             <div className="policy-field">
               <div>
                 <label htmlFor="executionRetentionDays">
-                  {FIELD_LABELS.executionRetentionDays}
+                  {POLICY_LABELS.executionRetentionDays}
                 </label>
-                <input
+                <FormInput
                   id="executionRetentionDays"
                   name="executionRetentionDays"
                   type="number"
@@ -319,8 +302,8 @@ export default async function PolicyPage({
 
             <div className="policy-field">
               <div>
-                <label htmlFor="artifactRetentionDays">{FIELD_LABELS.artifactRetentionDays}</label>
-                <input
+                <label htmlFor="artifactRetentionDays">{POLICY_LABELS.artifactRetentionDays}</label>
+                <FormInput
                   id="artifactRetentionDays"
                   name="artifactRetentionDays"
                   type="number"
@@ -339,8 +322,8 @@ export default async function PolicyPage({
 
             <div className="policy-field">
               <div>
-                <label htmlFor="storageMaxExecutions">{FIELD_LABELS.storageMaxExecutions}</label>
-                <input
+                <label htmlFor="storageMaxExecutions">{POLICY_LABELS.storageMaxExecutions}</label>
+                <FormInput
                   id="storageMaxExecutions"
                   name="storageMaxExecutions"
                   type="number"
@@ -364,8 +347,8 @@ export default async function PolicyPage({
 
             <div className="policy-field">
               <div>
-                <label htmlFor="storageMaxArtifactMb">{FIELD_LABELS.storageMaxArtifactMb}</label>
-                <input
+                <label htmlFor="storageMaxArtifactMb">{POLICY_LABELS.storageMaxArtifactMb}</label>
+                <FormInput
                   id="storageMaxArtifactMb"
                   name="storageMaxArtifactMb"
                   type="number"
@@ -388,8 +371,8 @@ export default async function PolicyPage({
 
             <div className="policy-field">
               <div>
-                <label htmlFor="ciMinuteCost">{FIELD_LABELS.ciMinuteCost}</label>
-                <input
+                <label htmlFor="ciMinuteCost">{POLICY_LABELS.ciMinuteCost}</label>
+                <FormInput
                   id="ciMinuteCost"
                   name="ciMinuteCost"
                   type="number"
@@ -409,8 +392,8 @@ export default async function PolicyPage({
 
             <div className="policy-field">
               <div>
-                <label htmlFor="developerHourCost">{FIELD_LABELS.developerHourCost}</label>
-                <input
+                <label htmlFor="developerHourCost">{POLICY_LABELS.developerHourCost}</label>
+                <FormInput
                   id="developerHourCost"
                   name="developerHourCost"
                   type="number"
@@ -428,8 +411,8 @@ export default async function PolicyPage({
 
             <div className="policy-field">
               <div>
-                <label htmlFor="investigationMinutes">{FIELD_LABELS.investigationMinutes}</label>
-                <input
+                <label htmlFor="investigationMinutes">{POLICY_LABELS.investigationMinutes}</label>
+                <FormInput
                   id="investigationMinutes"
                   name="investigationMinutes"
                   type="number"
@@ -448,8 +431,8 @@ export default async function PolicyPage({
 
             <div className="policy-field">
               <div>
-                <label htmlFor="trackerEnabled">{FIELD_LABELS.trackerEnabled}</label>
-                <select
+                <label htmlFor="trackerEnabled">{POLICY_LABELS.trackerEnabled}</label>
+                <FormSelect
                   id="trackerEnabled"
                   name="trackerEnabled"
                   defaultValue={tristateValue('trackerEnabled')}
@@ -457,7 +440,7 @@ export default async function PolicyPage({
                   <option value="inherit">Inherit ({String(eff.trackerEnabled.value)})</option>
                   <option value="on">On</option>
                   <option value="off">Off</option>
-                </select>
+                </FormSelect>
               </div>
               <p className="policy-help">
                 Opens one issue per test that stays flaky, keeps it updated, and closes it when the
@@ -469,8 +452,8 @@ export default async function PolicyPage({
 
             <div className="policy-field">
               <div>
-                <label htmlFor="trackerAfterDays">{FIELD_LABELS.trackerAfterDays}</label>
-                <input
+                <label htmlFor="trackerAfterDays">{POLICY_LABELS.trackerAfterDays}</label>
+                <FormInput
                   id="trackerAfterDays"
                   name="trackerAfterDays"
                   type="number"
@@ -488,8 +471,8 @@ export default async function PolicyPage({
 
             <div className="policy-field">
               <div>
-                <label htmlFor="trackerRecoveryDays">{FIELD_LABELS.trackerRecoveryDays}</label>
-                <input
+                <label htmlFor="trackerRecoveryDays">{POLICY_LABELS.trackerRecoveryDays}</label>
+                <FormInput
                   id="trackerRecoveryDays"
                   name="trackerRecoveryDays"
                   type="number"
@@ -511,7 +494,7 @@ export default async function PolicyPage({
               </button>
             ) : null}
           </fieldset>
-        </form>
+        </ActionForm>
       </div>
 
       <h2 className="page-title" style={{ fontSize: '1.1rem' }}>
@@ -534,7 +517,7 @@ export default async function PolicyPage({
               {changes.map((change) => (
                 <tr key={change.id}>
                   <td className="muted">{formatDateTime(change.createdAt)}</td>
-                  <td>{FIELD_LABELS[change.field] ?? change.field}</td>
+                  <td>{POLICY_LABELS[change.field as PolicyField] ?? change.field}</td>
                   <td className="mono">
                     {change.oldValue ?? 'default'} → {change.newValue ?? 'default'}
                   </td>

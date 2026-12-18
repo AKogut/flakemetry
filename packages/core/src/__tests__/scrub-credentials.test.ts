@@ -73,6 +73,11 @@ const CREDENTIALS: [kind: string, text: string, scrubbed: string][] = [
     `expected '${basic('app:pass')}' to be undefined`,
     "expected 'Basic [REDACTED_TOKEN]' to be undefined",
   ],
+  [
+    'a login after a word that is not one',
+    `Basic abcd-${basic('app:pass')}, basic ${basic('app:pass')}`,
+    'Basic abcd-Basic [REDACTED_TOKEN], basic Basic [REDACTED_TOKEN]',
+  ],
   ['a bearer token in base64', 'Bearer abc+def/ghi==', 'Bearer [REDACTED_TOKEN]'],
   [
     'a token in colour',
@@ -267,7 +272,15 @@ describe('the credentials an error can hold', () => {
         const stored = scrubSecrets(parts.join(''))
         expect(scrubSecrets(stored)).toBe(stored)
       }),
-      { numRuns: 5_000 },
+      {
+        numRuns: 5_000,
+        examples: [
+          [['token', ':', basic('a:b'), '-', basic('a:b')]],
+          [['password', ': ', 'basic', ' ', basic('a:b')]],
+          [['password', '=', '\\"', 'token', ' = ', 'is']],
+          [['//', 'apiKey', ':', '//', RED, '@']],
+        ],
+      },
     )
   })
 })
@@ -279,9 +292,38 @@ describe('the ordinary text of an error', () => {
 })
 
 describe('hostile text', () => {
-  const SIZE = 256 * 1024
-  const fill = (unit: string, head = '', tail = ''): string =>
-    head + unit.repeat(Math.ceil(SIZE / unit.length)) + tail
+  const SHORT = 8 * 1024
+  const TIMES_LONGER = 8
+  const MOST_GROWTH = 3 * TIMES_LONGER
+  const ROUNDS = 5
+
+  type TextOf = (size: number) => string
+
+  const fill =
+    (unit: string, head = '', tail = ''): TextOf =>
+    (size) =>
+      head + unit.repeat(Math.ceil(size / unit.length)) + tail
+
+  const processorTime = (work: () => void): number => {
+    const before = process.cpuUsage()
+    work()
+    const { user, system } = process.cpuUsage(before)
+    return user + system
+  }
+
+  const growthOf = (work: (text: string) => void, textOf: TextOf, size = SHORT): number => {
+    const short = textOf(size)
+    const long = textOf(size * TIMES_LONGER)
+    work(long)
+    const rounds = Array.from({ length: ROUNDS }, () => ({
+      short: processorTime(() => {
+        for (let copy = 0; copy < TIMES_LONGER; copy += 1) work(short)
+      }),
+      long: processorTime(() => work(long)),
+    }))
+    const least = (of: 'short' | 'long') => Math.min(...rounds.map((round) => round[of]))
+    return (least('long') / least('short')) * TIMES_LONGER
+  }
 
   it.each([
     ['one long word', fill('a')],
@@ -312,9 +354,12 @@ describe('hostile text', () => {
     ['hyphens in a private key', fill('-a', madeUp('-----BEG', 'IN PRIVATE KEY-----'))],
     ['line breaks in a private key', fill('\n', madeUp('-----BEG', 'IN PRIVATE KEY-----'))],
     ['backslashes in a private key', fill('\\', madeUp('-----BEG', 'IN PRIVATE KEY-----'))],
-  ])('takes time in proportion to its length: %s', (_kind, text) => {
-    const started = performance.now()
-    scrubText(text)
-    expect(performance.now() - started).toBeLessThan(1_000)
+  ])('takes time in proportion to its length: %s', (_kind, textOf) => {
+    expect(growthOf(scrubText, textOf)).toBeLessThan(MOST_GROWTH)
+  })
+
+  it('notices time that grows with the square of the length', () => {
+    const squared = (text: string): string => text.replace(/a+b/g, '')
+    expect(growthOf(squared, fill('a'), 1024)).toBeGreaterThan(MOST_GROWTH)
   })
 })

@@ -69,6 +69,26 @@ jobs:
           test "$(grep -c 'kind: Ingress' /tmp/grpc.yaml)" -eq 2
           grep -q 'path: /opentelemetry.proto.collector.trace.v1.TraceService' /tmp/grpc.yaml
 
+      - name: The dashboard and the worker know the addresses people open
+        run: |
+          addresses() {
+            helm template ci deploy/helm/flakemetry \
+              --set database.url='postgresql://u:p@db:5432/flakemetry?schema=public' \
+              --set auth.secret='ci-placeholder-secret-value-0001' \
+              --set auth.url=https://tests.example.com "$@" > /tmp/addresses.yaml
+            grep -A1 -E 'name: FLAKEMETRY_(DASHBOARD|PUBLIC_API)_URL' /tmp/addresses.yaml |
+              sed -n 's/^ *value: //p' | tr -d '"' | xargs
+          }
+          dashboard=https://tests.example.com
+          test "$(addresses)" = "$dashboard $dashboard"
+          test "$(addresses --set ingress.enabled=true --set ingress.api.host=in.example.com)" = \
+            "$dashboard https://in.example.com $dashboard"
+          test "$(addresses --set publicUrls.dashboard=https://a.example --set publicUrls.api=https://b.example)" = \
+            'https://a.example https://b.example https://a.example'
+          test "$(addresses --set 'worker.extraEnv[0].name=FLAKEMETRY_DASHBOARD_URL' \
+            --set 'worker.extraEnv[0].value=https://mine.example')" = "$dashboard https://mine.example"
+          test "$(addresses --set publicUrls=null)" = "$dashboard $dashboard"
+
       - name: A database CA bundle reaches every component that connects
         run: |
           helm template ci deploy/helm/flakemetry \
