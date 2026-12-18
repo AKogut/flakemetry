@@ -196,17 +196,20 @@ commands above.
 Artifacts are regenerable; the database is not.
 
 ```bash
-FLAKEMETRY_COMPOSE="docker compose -f deploy/compose/docker-compose.yml --env-file deploy/compose/.env" \
-  sh deploy/backup/backup.sh /var/backups/flakemetry
+export FLAKEMETRY_COMPOSE="docker compose -f deploy/compose/docker-compose.yml --env-file deploy/compose/.env"
+sh deploy/backup/backup.sh /var/backups/flakemetry
 ```
 
 Put it on a timer and **ship the result off the box** — a backup on the machine that dies
-is not one. Nothing in this stack copies it for you.
+is not one. Nothing in this stack copies it for you. The [runbook](../RUNBOOK.md#taking-one) has
+the cron line for this stack.
 
-Restoring is `deploy/backup/restore.sh <dump>` followed by `deploy/backup/verify.sh`, and
-the whole path is drilled in CI on every change: it destroys the database volume and brings
-the instance back from a dump. See the [runbook](../RUNBOOK.md#backups--disaster-recovery)
-for RPO/RTO and the reasoning.
+Restoring, with the same variable set, is `sh deploy/backup/restore.sh <dump>` followed by
+`sh deploy/backup/verify.sh`. A dump of an older release works too: the migrations since then run
+as part of the restore. If the restore fails, the database stays as it was and the services start
+again. CI runs the whole path on every change. It destroys the database volume and brings the
+instance back from a dump, and it restores dumps of older releases into this stack. See the
+[runbook](../RUNBOOK.md#backups--disaster-recovery) for RPO/RTO and the reasoning.
 
 ## Verified, and what that covers
 

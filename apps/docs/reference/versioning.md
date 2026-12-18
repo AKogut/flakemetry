@@ -99,7 +99,9 @@ What CI checks:
 
 - every migration applies in order to an empty database;
 - the result is exactly the schema the code expects;
-- a database lost completely comes back from a backup.
+- a database lost completely comes back from a backup;
+- a backup of the previous product release restores into this version, which then runs the
+  migrations since.
 
 What it does not check: an older release against a newer schema. There are no down migrations
 either, so [take a backup](https://github.com/AKogut/flakemetry/blob/main/deploy/RUNBOOK.md#backups--disaster-recovery)
