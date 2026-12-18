@@ -114,3 +114,31 @@ volumes:
     configMap:
       name: {{ include "flakemetry.fullname" . }}-database-ca
 {{- end -}}
+
+{{- define "flakemetry.secretData" -}}
+database-url: {{ required "database.url is required (or set existingSecret)" .Values.database.url | quote }}
+s3-access-key-id: {{ .Values.storage.accessKeyId | quote }}
+s3-secret-access-key: {{ .Values.storage.secretAccessKey | quote }}
+auth-secret: {{ required "auth.secret is required (or set existingSecret)" .Values.auth.secret | quote }}
+auth-github-id: {{ .Values.auth.githubId | quote }}
+auth-github-secret: {{ .Values.auth.githubSecret | quote }}
+ai-api-key: {{ .Values.ai.apiKey | quote }}
+{{- end -}}
+
+{{- define "flakemetry.databaseCaData" -}}
+ca.pem: |
+  {{- .Values.database.caBundle | trim | nindent 2 }}
+{{- end -}}
+
+{{- define "flakemetry.podAnnotations" -}}
+{{- $annotations := deepCopy .Values.podAnnotations -}}
+{{- if not .Values.existingSecret -}}
+{{- $_ := set $annotations "checksum/secret" (include "flakemetry.secretData" . | sha256sum) -}}
+{{- end -}}
+{{- if .Values.database.caBundle -}}
+{{- $_ := set $annotations "checksum/database-ca" (include "flakemetry.databaseCaData" . | sha256sum) -}}
+{{- end -}}
+{{- if $annotations -}}
+{{- toYaml $annotations -}}
+{{- end -}}
+{{- end -}}

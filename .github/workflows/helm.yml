@@ -97,6 +97,27 @@ jobs:
           test "$(policies --set image.tag=v2026.12.15 --set api.image.tag=latest)" = '1 Always 3 IfNotPresent'
           test "$(policies --set image.pullPolicy=IfNotPresent)" = '4 IfNotPresent'
 
+      - name: Pods carry a checksum of the secret and the CA they read, and of nothing else
+        run: |
+          checksums() {
+            helm template ci deploy/helm/flakemetry \
+              --set database.url='postgresql://u:p@db:5432/flakemetry?schema=public' \
+              --set auth.secret='ci-placeholder-secret-value-0001' \
+              "$@" | grep "checksum/" | sort
+          }
+          before=$(checksums)
+          test "$(echo "$before" | wc -l)" -eq 3
+          test "$(checksums --set image.tag=v2026.12.15 --set web.replicaCount=4)" = "$before"
+          for key in database.url storage.accessKeyId storage.secretAccessKey auth.secret \
+            auth.githubId auth.githubSecret ai.apiKey; do
+            after=$(checksums --set "$key=rotated")
+            test "$(echo "$after" | wc -l)" -eq 3
+            test "$(echo "$after" | grep -cFf <(echo "$before"))" -eq 0 || { echo "$key does not roll the pods"; exit 1; }
+          done
+          test "$(checksums --set database.caBundle=one | grep -c checksum/database-ca)" -eq 3
+          test "$(checksums --set database.caBundle=one)" != "$(checksums --set database.caBundle=two)"
+          test -z "$(checksums --set existingSecret=mine)"
+
       - name: The example values name an existing product release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -212,6 +233,90 @@ jobs:
             curl -sf "http://localhost:$port/health" > /dev/null
           done
 
+      - name: A new secret replaces the pods, and an upgrade without one leaves them
+        run: |
+          revisions() {
+            kubectl -n flakemetry get deploy -l app.kubernetes.io/instance=fm \
+              -o jsonpath='{range .items[*]}{.metadata.name} {.metadata.annotations.deployment\.kubernetes\.io/revision}{"\n"}{end}'
+          }
+          upgrade() {
+            helm upgrade fm deploy/helm/flakemetry -n flakemetry --reuse-values --wait --timeout 5m "$@"
+          }
+          before=$(revisions)
+          test "$(echo "$before" | wc -l)" -eq 3
+          upgrade
+          test "$(revisions)" = "$before"
+          dashboards=$(kubectl -n flakemetry get pods -l app.kubernetes.io/component=web -o name)
+          upgrade --set auth.githubSecret=rotated-in-ci
+          revisions
+          test "$(revisions | grep -cFxf <(echo "$before"))" -eq 0
+          kubectl -n flakemetry wait --for=delete $dashboards --timeout=180s
+          test "$(kubectl -n flakemetry exec deploy/fm-flakemetry-web -- printenv AUTH_GITHUB_SECRET)" = rotated-in-ci
+
+      - name: ingress-nginx stands in front, set up as in the example values
+        run: |
+          kubectl apply -f https://raw.githubusercontent.com/kubernetes/ingress-nginx/controller-v1.15.1/deploy/static/provider/baremetal/deploy.yaml
+          kubectl -n ingress-nginx rollout status deploy/ingress-nginx-controller --timeout=180s
+          for attempt in $(seq 1 30); do
+            if kubectl create ingress probe --class=nginx --rule='probe.example.com/=probe:80' --dry-run=server; then break; fi
+            if [ "$attempt" = 30 ]; then echo 'the admission webhook never answered'; exit 1; fi
+            sleep 2
+          done
+          yq '{"ingress": .ingress}' deploy/helm/example-values.yaml | tee /tmp/ingress-values.yaml
+          helm upgrade fm deploy/helm/flakemetry -n flakemetry --reuse-values --wait --timeout 5m \
+            -f /tmp/ingress-values.yaml
+
+      - name: A run of several megabytes goes through the ingress and is stored
+        run: |
+          token=fmk_$(openssl rand -hex 24)
+          hash=$(printf %s "$token" | openssl dgst -sha256 -r | cut -d' ' -f1)
+          query() { kubectl -n flakemetry exec deploy/postgres -- psql -U flakemetry -qtAc "$1"; }
+          query "with o as (insert into org (id, name, slug) values (gen_random_uuid(), 'ci', 'ci') returning id),
+            p as (insert into project (id, org_id, name, slug) select gen_random_uuid(), id, 'ci', 'ci' from o returning id, org_id)
+            insert into ingest_token (id, org_id, project_id, name, token_hash, scopes)
+            select gen_random_uuid(), org_id, id, 'ci', '$hash', '{ingest}' from p"
+          node -e '
+            const startedAt = new Date().toISOString()
+            const stack = "    at step (checkout.spec.ts:1:1)\n".repeat(700)
+            const executions = Array.from({ length: 300 }, (_, index) => ({
+              filePath: "checkout.spec.ts",
+              suite: "checkout",
+              title: `case ${index}`,
+              status: "fail",
+              startedAt,
+              durationMs: 5,
+              error: { message: `case ${index} failed`, stack },
+            }))
+            console.log(JSON.stringify({
+              contractVersion: "0.1.0",
+              idempotencyKey: `ingress-${Date.now()}`,
+              resource: { commitSha: "abc1234", branch: "main", ciProvider: "local", trigger: "manual" },
+              run: { status: "failed", startedAt },
+              executions,
+            }))' > /tmp/run.json
+          size=$(wc -c < /tmp/run.json)
+          echo "the run is $size bytes"
+          test "$size" -gt 7000000
+          test "$size" -le 8388608
+          kubectl -n ingress-nginx port-forward svc/ingress-nginx-controller 8443:443 > /dev/null 2>&1 &
+          host=$(yq .ingress.api.host deploy/helm/example-values.yaml)
+          ingress() { curl -sk --resolve "$host:8443:127.0.0.1" "$@"; }
+          for attempt in $(seq 1 30); do
+            if ingress -f "https://$host:8443/health"; then echo; break; fi
+            if [ "$attempt" = 30 ]; then echo 'the api never answered through the ingress'; exit 1; fi
+            sleep 2
+          done
+          status=$(ingress -o /tmp/answer -w '%{http_code}' -X POST "https://$host:8443/v1/ingest" \
+            -H "authorization: Bearer $token" -H 'content-type: application/json' --data-binary @/tmp/run.json)
+          echo "$status $(head -c 500 /tmp/answer)"
+          test "$status" -eq 202
+          for attempt in $(seq 1 60); do
+            stored=$(query 'select count(*) from test_execution')
+            if [ "$stored" -eq 300 ]; then break; fi
+            if [ "$attempt" = 60 ]; then echo "stored $stored of 300 executions"; exit 1; fi
+            sleep 2
+          done
+
       - name: The api takes OTLP over gRPC through its Service
         run: |
           kubectl -n flakemetry port-forward svc/fm-flakemetry-api 4317:4317 > /dev/null 2>&1 &
@@ -294,7 +399,7 @@ jobs:
       - name: Cluster state
         if: failure()
         run: |
-          for namespace in flakemetry flakemetry-tls; do
+          for namespace in flakemetry flakemetry-tls ingress-nginx; do
             kubectl -n "$namespace" get all,jobs,secrets || true
             kubectl -n "$namespace" get events --sort-by=.lastTimestamp | tail -40 || true
             kubectl -n "$namespace" logs -l app.kubernetes.io/part-of!=nothing --all-containers --tail=80 || true
