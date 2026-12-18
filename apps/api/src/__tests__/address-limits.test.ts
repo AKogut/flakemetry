@@ -116,16 +116,20 @@ describe.skipIf(!hasDb)('limits keyed by the client address', () => {
 
   it('never counts a request that authenticates', async () => {
     const raw = await seedToken()
-    const api = await serve({ prisma, trustProxy: ['127.0.0.1'] })
+    const max = 5
+    const api = await serve({
+      prisma,
+      trustProxy: ['127.0.0.1'],
+      failedAuthLimit: { max, windowMs: 60_000 },
+    })
 
     try {
-      const almost = FAILED_AUTH_LIMIT.max - 1
-      expect(await statuses(almost, (n) => api.summary(wrong(n), ATTACKER))).toEqual(
-        Array.from({ length: almost }, () => 401),
+      expect(await statuses(max - 1, (n) => api.summary(wrong(n), ATTACKER))).toEqual(
+        Array.from({ length: max - 1 }, () => 401),
       )
 
-      const valid = await statuses(3 * FAILED_AUTH_LIMIT.max, () => api.summary(raw, ATTACKER))
-      expect(valid).toEqual(Array.from({ length: 3 * FAILED_AUTH_LIMIT.max }, () => 200))
+      const valid = await statuses(3 * max, () => api.summary(raw, ATTACKER))
+      expect(valid).toEqual(Array.from({ length: 3 * max }, () => 200))
 
       expect((await api.summary(wrong(0), ATTACKER)).status).toBe(401)
       expect((await api.summary(raw, ATTACKER)).status).toBe(429)
