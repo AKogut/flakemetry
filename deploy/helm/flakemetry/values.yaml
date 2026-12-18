@@ -56,6 +56,14 @@ auth:
   githubId: ''
   githubSecret: ''
 
+# The addresses people open. Notifications, tracker issues and badges link to the
+# dashboard, and the Badges page prints the address of the api in its snippets.
+# Empty takes auth.url for the dashboard, and the api host of the ingress with the
+# scheme of auth.url for the api. A variable set through extraEnv wins.
+publicUrls:
+  dashboard: ''
+  api: ''
+
 ai:
   enabled: false
   provider: ''

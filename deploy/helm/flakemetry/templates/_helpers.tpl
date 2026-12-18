@@ -142,3 +142,31 @@ ca.pem: |
 {{- toYaml $annotations -}}
 {{- end -}}
 {{- end -}}
+
+{{- define "flakemetry.dashboardUrl" -}}
+{{- (.Values.publicUrls).dashboard | default .Values.auth.url -}}
+{{- end -}}
+
+{{- define "flakemetry.apiUrl" -}}
+{{- if (.Values.publicUrls).api -}}
+{{- .Values.publicUrls.api -}}
+{{- else if .Values.ingress.enabled -}}
+{{- printf "%s://%s" ((urlParse .Values.auth.url).scheme | default "https") .Values.ingress.api.host -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "flakemetry.publicUrlEnv" -}}
+{{- $given := list -}}
+{{- range .extraEnv -}}
+{{- $given = append $given .name -}}
+{{- end -}}
+{{- $env := list -}}
+{{- range $name, $url := .urls -}}
+{{- if and $url (not (has $name $given)) -}}
+{{- $env = append $env (dict "name" $name "value" $url) -}}
+{{- end -}}
+{{- end -}}
+{{- if $env -}}
+{{- toYaml $env -}}
+{{- end -}}
+{{- end -}}
