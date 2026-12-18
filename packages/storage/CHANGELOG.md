@@ -1,5 +1,19 @@
 # @flakemetry/storage
 
+## 0.0.14
+
+### Patch Changes
+
+- Updated dependencies [2ce9b07]
+- Updated dependencies [a092c95]
+- Updated dependencies [6136295]
+- Updated dependencies [98a45e3]
+- Updated dependencies [3dc2d2b]
+- Updated dependencies [b720e38]
+- Updated dependencies [ae0bff2]
+- Updated dependencies [b720e38]
+  - @flakemetry/contracts@1.3.0
+
 ## 0.0.13
 
 ### Patch Changes

@@ -1,5 +1,33 @@
 # @flakemetry/queries
 
+## 0.0.15
+
+### Patch Changes
+
+- 5207e32: The tracker no longer changes issues it did not file.
+  
+  It knew an issue by its number only. After a project got another repository, the next sweep took the issue with the same number there, put its own text into it, and closed it when the test recovered. The worker now checks that an issue is in the repository of the project, or has the hidden line that names the test. It leaves any other issue alone and files a new one for a test that is still flaky.
+  
+  An issue that was deleted on GitHub made every sweep fail for its test. The test gets a new issue now.
+- Updated dependencies [2ce9b07]
+- Updated dependencies [a092c95]
+- Updated dependencies [6136295]
+- Updated dependencies [98a45e3]
+- Updated dependencies [967d549]
+- Updated dependencies [6cbe4c3]
+- Updated dependencies [6a3c9b2]
+- Updated dependencies [07205ae]
+- Updated dependencies [3dc2d2b]
+- Updated dependencies [b720e38]
+- Updated dependencies [38098f9]
+- Updated dependencies [ae0bff2]
+- Updated dependencies [b720e38]
+- Updated dependencies [bd1be36]
+  - @flakemetry/contracts@1.3.0
+  - @flakemetry/core@1.3.0
+  - @flakemetry/ai@0.0.15
+  - @flakemetry/db@0.0.4
+
 ## 0.0.14
 
 ### Patch Changes

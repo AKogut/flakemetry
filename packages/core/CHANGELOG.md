@@ -1,5 +1,49 @@
 # @flakemetry/core
 
+## 1.3.0
+
+### Minor Changes
+
+- 6a3c9b2: The same failure has the same signature in every checkout folder, on Linux, macOS and Windows. Before, the folder was a part of it, so a project that runs on two CI providers, or on a runner that changed its folder, paid for the analysis of one failure twice.
+  
+  A stored signature moves to the new form when its failure comes back, and keeps its count, its cluster and its analysis. Where one failure already has two stored signatures, the first one that comes back goes on, and the other one stays with its history. Workers of an older version store the old form, so update all of them together.
+
+### Patch Changes
+
+- 967d549: More kinds of credentials are taken out of an error before it is stored, sent to a model or posted to Discord. Before, these stayed as they were: `AWS_SECRET_ACCESS_KEY=…`, OpenAI project keys, Slack tokens, fine-grained GitHub tokens, GitLab tokens, a password in a URL without a user, and `Authorization: Basic …`. Now they go, and so does the value of any name that ends in `SECRET`, `KEY`, `TOKEN` or `PASSWORD` and is followed by `=` or `:`. A quoted value goes as a whole, where before only its first word did.
+  
+  Less of the ordinary text is cut. `token: undefined` and `password: must be at least 8 characters` stay as they are now, and names such as `primaryKey` and `cacheKey` do not count.
+  
+  An error whose cleaned text changes gets a new signature once. Its next failure then starts a new group and may be analysed again. Errors that are already stored are not cleaned again.
+  
+  A very long word in an error no longer holds up the worker. Before, the time grew with the square of its length.
+- 6cbe4c3: Tests whose parameters differ only inside a nested object are told apart. Before, the keys inside nested objects were ignored, so `{ user: { role: 'admin' } }` and `{ user: { role: 'guest' } }` shared one history, and when one of them failed, both looked flaky.
+  
+  Nothing changes for flat parameters, variants and lists of plain values: their tests keep their history, quarantine and score.
+  
+  Tests with nested parameters are put right by their next run. The case that was reported first keeps the shared history and the quarantine. Every other case starts a new history without a quarantine, so if it fails, it can break a build again. The runs that are already stored stay together, because nothing recorded which case each of them was. A test with nested parameters that had also moved or been renamed keeps its history when its next run is of a new commit. When that run repeats a commit that was already reported, the test starts a new history.
+  
+  Update the SDK together with the server. An older SDK still takes two such cases for attempts of one test when it sends a run over OTLP.
+- 07205ae: A private key in an error is taken out before the error is stored, sent to a model or posted to a chat: PKCS #8, RSA, EC, OpenSSH and PGP keys, in plain text and in JSON, also when the text was cut off before the key ends. Public keys and certificates stay.
+- 38098f9: A basic login is taken out of an error also when the word `basic` stands before it twice, as in `password: basic Basic dXNlcjpwYXNz`. An error that is read back from the database and scrubbed again stays as it is, so it keeps its signature.
+- b720e38: Runs whose commit is not known are no longer compared with one another as one commit. They are stored with the commit `0000000`, and the score took them all for the same code. A test that was green before a change and red after it looked like a flake: the same twelve runs scored 0.63 without commits and 0.23 with them. Now only the retries inside one such run count as results on one commit.
+  
+  Two more places made the same mistake. Bisect could say that a test failed on the same commit as its last green run, or name `0000000` as the commit that broke it. Now it leaves these runs out. And a failure that many tests shared was set aside because the test had passed in another run without a commit. Now such a failure counts.
+  
+  A test gets its new score the next time it runs. `@flakemetry/contracts` has the placeholder as `UNKNOWN_COMMIT`, with `isKnownCommit` to check for it.
+- bd1be36: A run with a very long test title, suite or file path is stored.
+  
+  The server accepted such a run and then could not store it, because a database index takes at most about 2,700 bytes. All tests of the run were missing from the dashboard. A name over 1,000 bytes is now stored cut, with `…` and eight characters that tell it from others with the same start. A test is still recognized by its whole name.
+- Updated dependencies [2ce9b07]
+- Updated dependencies [a092c95]
+- Updated dependencies [6136295]
+- Updated dependencies [98a45e3]
+- Updated dependencies [3dc2d2b]
+- Updated dependencies [b720e38]
+- Updated dependencies [ae0bff2]
+- Updated dependencies [b720e38]
+  - @flakemetry/contracts@1.3.0
+
 ## 1.2.0
 
 ### Minor Changes

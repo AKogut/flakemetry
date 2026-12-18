@@ -1,5 +1,126 @@
 # @flakemetry/api
 
+## 0.4.0
+
+### Minor Changes
+
+- ae0bff2: Notifications go to Microsoft Teams. Create a webhook with **Workflows** in the channel, then add a channel of kind **Microsoft Teams** on the Notifications page, or `kind: teams` in `flakemetry.yml`. Before, a Teams channel needed a relay of your own behind a signed webhook.
+  
+  - The message is a card with the event, its details and a button that opens the test or the suite. Test names and reasons are shown as they were written, so nothing in them turns into a link.
+  - `kind: teams` in `flakemetry.yml` needs a server, a reporter and a CLI from this release. Older ones refuse the kind.
+
+### Patch Changes
+
+- 2ce9b07: `POST /v1/artifacts/presign` takes names of up to 1,024 characters. It answers `400` to a request with a longer one and says which artifact it was. Before, only the size of the whole request was limited.
+  
+  The reporters, the CLI and the GitHub Action ask with a short form of a longer name. The file is stored, and the test keeps the whole name. A stored file always had a short name, so the place of the files does not change.
+  
+  An older reporter that sends a longer name gets the `400` for that request. Its attachments are then not stored, and the results of the run still arrive.
+- a092c95: `PUT /v1/codeowners` answers `400` with the reason when the file is not text in UTF-8, for example one that was saved as UTF-16. Before, it answered `500`. The stored file stays as it was.
+- e94af02: `flakemetry run` starts commands with cross-spawn 8. On Windows a batch file, such as `npx.cmd`, no longer prints the commands it runs.
+  
+  The api takes the patched `@fastify/proxy-addr` 5.1.3. An IPv6 address with a zone in `FLAKEMETRY_TRUST_PROXY` trusts that zone only.
+- 3dc2d2b: A failed export no longer stops the API. Before, when the database or the artifact store failed while `GET /v1/export` was being sent, the API process exited and every other request went with it. In the dashboard the same failure left a download that never ended.
+  
+  Now the connection is closed, so the download fails at once and the archive has no `summary` line. The history on the **Data** page shows the export as `failed` with the reason. An export that the client closed before its end is shown as `failed` too, and the server stops reading the project for it.
+  
+  Exports that an earlier version lost stay `running` in the history. Nothing says any more how they ended.
+- 85575c7: The project export leaves out the address of a notification channel, which is a webhook URL or an email address. The other fields of the channel stay in the archive.
+  
+  The audit log is in the archive that an owner or an admin downloads from the dashboard. A member or a viewer gets the archive without it, and so does `GET /v1/export`, because a token has no role. This is the rule that the audit log page has.
+  
+  The first line of an archive names the datasets it has. Archives downloaded with an earlier version still have both.
+- 2046cce: The quality gate and the pull request comment wait for the whole commit. Before, both took the first run they found. When one shard of two was processed and the other was still in the queue, the gate passed with `0 new failure(s)`, also when the second shard had a new failure.
+  
+  Now `GET /v1/runs/gate` and `GET /v1/runs/summary` say what of the commit is still to come: how many batches are in the queue, which shards of a sharded run have not arrived, and how many batches could not be processed. `flakemetry gate` and the two GitHub Actions ask again while something is to come, up to their `retries`. When something is still missing at the end, the gate is `incomplete` and not `passed`, the comment names what is missing, and the commit status is `pending`.
+  
+  `flakemetry gate` exits `0` on an incomplete gate, as it does when no run is found, and `1` with `--fail-on-error`. A failure that blocks exits `1` without the rest. A suite without shards waits only for its own results. An older CLI works with the new server as before, and the new CLI takes the first verdict of an older server.
+  
+  The shards of a run without a CI run id, such as one started on a laptop, are now read together. Before, only the last one counted.
+  
+  The new migration adds five empty columns and an index to `ingestion_job`. Batches that were in the queue before the upgrade are not counted.
+- 9326063: The Helm chart, now 0.1.6, sends new secrets to the pods. Before, `helm upgrade` with a new value changed the Secret and left the pods running with the old one until something restarted them. Now each deployment carries a checksum of the Secret and of the database CA, so an upgrade replaces the pods when one of them changed. The first upgrade to this chart replaces them once. With `existingSecret` the chart cannot see the values, so restart the deployments yourself after you change it.
+  
+  The example values set the request size of ingress-nginx to 8 MiB, the limit of the api. Before, ingress-nginx refused every run over 1 MB with `413`, the reporter said that the upload was skipped, and the run was missing from the dashboard. If you copied the example, add `nginx.ingress.kubernetes.io/proxy-body-size: 8m` to `ingress.annotations` in your values. Runs that were refused are lost unless you upload their results again.
+- 84fc65b: Screenshots and badge previews load in the dashboard. Before, the browser refused every image from an address without https, so on the stack from the quickstart a trace showed broken screenshots. Now the dashboard allows the addresses of the store and the API it is configured with. It reads `FLAKEMETRY_S3_PUBLIC_ENDPOINT`, or `FLAKEMETRY_S3_ENDPOINT` when that is not set, and `FLAKEMETRY_PUBLIC_API_URL` when it starts.
+  
+  Badge previews did not load with https either, because the API told browsers to show a badge only on its own address. A badge can now be shown on any site.
+  
+  The badge snippet links to `FLAKEMETRY_DASHBOARD_URL`, and to `AUTH_URL` when that is not set. Before, it linked to the API unless the API was on port 4000. Snippets already in a README keep the old link, so copy them again. Invitation links use the same address. Before, an invitation from a dashboard on plain http, such as `http://192.168.1.5:3000`, started with https and did not open.
+  
+  In a compose file of your own, pass `FLAKEMETRY_DASHBOARD_URL` to the `web` service too.
+- 6136295: Tests from PHPUnit and `node --test` reports are known by the right name, and a PHPUnit failure by its assertion.
+  
+  - **Paths.** Both tools write absolute paths, so a test was another test on every machine with another folder. `flakemetry junit` and `flakemetry import` now take the folder they run in off the paths. `--root-dir` names another folder, such as the one in a container or on CI. `POST /v1/ingest/junit` cannot know the folder and stores the paths as you send them.
+  - **Suites of `node --test`.** Older versions of Node, such as 22.22, write `classname="test"` for every case, so tests with one name in different suites shared a history. They now take the names of their suites, joined with dots as newer Node does.
+  - **Two files of `node --test`.** A test outside any suite that failed in one file and passed in another was read as one test that passed on retry, and the run was stored as passed. They are now two results.
+  - **PHPUnit messages.** The message was the name of the test, and the stack began with it, so failures with one cause each got a signature of their own. The message is now the assertion, such as `Failed asserting that 1 is identical to 0.`, and the stack begins there too.
+  
+  Tests stored with an absolute path keep their history: their next run is recognised as the same test in a new place. These start a new one: tests that were stored from several folders, tests with the same suite and name in two files of the same file name, and tests inside a suite of an older Node.
+- 98a45e3: A run that cannot be stored is refused with the reason. Before, the API answered `202` for a test or a run longer than 24.8 days, the worker could not store it, and the run was lost without a word. The same happened with a number over 2,147,483,647 in `attempt`, `prNumber`, `shardIndex` or `shardTotal`, with a date outside the years 1 to 9999, and over OTLP with a contract version, a time or an integer that cannot be read. Now the answer is `400` and names the field or the span. A step with no name, which OpenTelemetry allows, no longer loses the run.
+  
+  `flakemetry junit`, `allure` and `xcresult` end a run when its tests ended, not when the report is uploaded. So a report from last month is stored with the right duration, where before it was lost. A report sent to `POST /v1/ingest/junit` and one read by `flakemetry import` got a duration of 0 ms, and now get one from their tests too. Runs that are already stored keep the duration they have.
+  
+  The reporters send a duration that cannot be stored as 0 ms, so one broken clock does not cost the run. `@flakemetry/contracts` has the limit as `MAX_DURATION_MS`.
+- 967d549: More kinds of credentials are taken out of an error before it is stored, sent to a model or posted to Discord. Before, these stayed as they were: `AWS_SECRET_ACCESS_KEY=…`, OpenAI project keys, Slack tokens, fine-grained GitHub tokens, GitLab tokens, a password in a URL without a user, and `Authorization: Basic …`. Now they go, and so does the value of any name that ends in `SECRET`, `KEY`, `TOKEN` or `PASSWORD` and is followed by `=` or `:`. A quoted value goes as a whole, where before only its first word did.
+  
+  Less of the ordinary text is cut. `token: undefined` and `password: must be at least 8 characters` stay as they are now, and names such as `primaryKey` and `cacheKey` do not count.
+  
+  An error whose cleaned text changes gets a new signature once. Its next failure then starts a new group and may be analysed again. Errors that are already stored are not cleaned again.
+  
+  A very long word in an error no longer holds up the worker. Before, the time grew with the square of its length.
+- fcc4345: Names of suites, tests and files appear in Slack exactly as they are written. Before, `&`, `<` and `>` in a name had the meaning they have in Slack, and a word that starts with `@` or `#` could become a mention or a link to a channel. Long texts are cut to fit the limits of Slack, which refuses a longer message as a whole.
+  
+  The same holds for Discord, for the comment on a pull request and for tracker issues. A test with a tag in its title, such as `@smoke logs in`, mentioned the GitHub or GitLab user of that name. Titles are now set as code there. An error that holds a Markdown code fence stays in one block of the issue.
+  
+  An open tracker issue gets the new text with its next update. Comments and messages that were already sent stay as they are.
+- 7023af2: Both compose files run the bundled object store from `pgsty/silo` `RELEASE.2026-12-07T07-00-00Z`. Before, they ran `pgsty/minio` of 2026-08-04, which is the last release under that name and misses the security fixes since then. The new image opens the volume of the old one as it is. The README of `deploy/compose` has the upgrade steps and the way back.
+  
+  `FLAKEMETRY_S3_ENDPOINT` and `FLAKEMETRY_S3_PUBLIC_ENDPOINT` now work in `deploy/compose`. Before, the file set both from `ARTIFACTS_DOMAIN` and ignored the values in `.env`. `ARTIFACTS_DOMAIN` is still the default. With a store of your own, set `FLAKEMETRY_S3_ACCESS_KEY_ID` and `FLAKEMETRY_S3_SECRET_ACCESS_KEY` too, and `FLAKEMETRY_BUNDLED_STORE=0` to leave the bundled one out.
+  
+  Check `.env` before you upgrade. If `FLAKEMETRY_S3_ENDPOINT` has been there without effect, the services start to use that store now. The files uploaded so far are in the bundled one, and nothing copies them.
+- 07205ae: A private key in an error is taken out before the error is stored, sent to a model or posted to a chat: PKCS #8, RSA, EC, OpenSSH and PGP keys, in plain text and in JSON, also when the text was cut off before the key ends. Public keys and certificates stay.
+- cf06e38: Notifications and tracker issues link to the dashboard out of the box. The Helm chart passes `auth.url` to the worker and the dashboard, and `deploy/compose` passes `WEB_DOMAIN`. Before, the messages had no link until `FLAKEMETRY_DASHBOARD_URL` was set by hand.
+  
+  With the Helm chart, the Badges page prints the address of the api from `ingress.api.host`. Before, it printed `http://localhost:4000`. The new values `publicUrls.dashboard` and `publicUrls.api` name other addresses. A variable that you already set through `extraEnv` or `.env` wins.
+- 3dc2d2b: The read API takes each query parameter by the type that its contract gives it. Before, every value that looked like a number or like `true` was turned into one first, so `?branch=2024` and `?owner=true` got `400`, and `?since=2024` meant two seconds after the start of 1970. `since` and `until` take ISO timestamps, as documented; milliseconds no longer work. A parameter that is given twice gets `400` instead of `500`.
+  
+  An id of a run, a test or an execution that is not a UUID gets `404`. Before, it got `500`, or `400` for a test.
+  
+  Every `429` has a `Retry-After` header. Before, the read API, the tRPC API and the badges left it out.
+  
+  `/openapi.json` and the API reference list the parameters of each endpoint with their types. `@flakemetry/contracts` exports `restParameters`, which both are made from.
+- df022e7: A backup taken before an upgrade restores after it. Before, `deploy/backup/restore.sh` failed when the new release had added a table that refers to an older one, and it left the api, the worker and the dashboard stopped. Now it loads the dump into a new database, runs the migrations of the installed version there, and only then puts it in place of the current one. When a step fails, the database stays as it was and the services start again. The disk of Postgres needs room for both databases while it runs.
+  
+  `deploy/backup/backup.sh` keeps a dump only when it is complete and `pg_restore` can read it to its end. Before, the file of a failed backup stayed and pushed a good dump out of the rotation. `FLAKEMETRY_BACKUP_KEEP` must be 1 or more now, because 0 deleted the new dump too. Files that failed backups left behind still count as dumps: the runbook has a command that finds them.
+  
+  The cron line in the runbook now names the `deploy/compose` stack. If you copied the old line on such a host, it looked for the quickstart stack and made no backup, so compare yours with the new one.
+- b720e38: A retry sent over OTLP points at the attempt it repeats. Before, when tests ran in parallel, it could be stored as a retry of another test, because the server read the place of the attempt in the order the tests started and the reporter counted it in the order they ended.
+  
+  The reporters now send the place of every test in the run as `test.index`. The server also finds the right attempt for reporters that are already installed and do not send it, so updating the server alone is enough. Links that are already stored wrong stay as they are. No score and no page reads them, only the export does.
+- 38098f9: A basic login is taken out of an error also when the word `basic` stands before it twice, as in `password: basic Basic dXNlcjpwYXNz`. An error that is read back from the database and scrubbed again stays as it is, so it keeps its signature.
+- 967d549: A run with a NUL character or half of a surrogate pair in it is stored. Tests of binary formats print such characters. Before, Postgres refused the whole run: `/v1/ingest` and `/v1/traces` answered `500`, also to every retry, and the run never arrived. Now each of these characters is stored as `�`, in errors, titles, parameters, attributes and everywhere else in the run.
+  
+  Runs that were refused before are not on the server. Report them again to have them.
+- Updated dependencies [2ce9b07]
+- Updated dependencies [a092c95]
+- Updated dependencies [6136295]
+- Updated dependencies [98a45e3]
+- Updated dependencies [6cbe4c3]
+- Updated dependencies [98a45e3]
+- Updated dependencies [ca5aa7c]
+- Updated dependencies [3dc2d2b]
+- Updated dependencies [b720e38]
+- Updated dependencies [ae0bff2]
+- Updated dependencies [5207e32]
+- Updated dependencies [b720e38]
+  - @flakemetry/contracts@1.3.0
+  - @flakemetry/sdk@1.3.1
+  - @flakemetry/queries@0.0.15
+  - @flakemetry/db@0.0.4
+  - @flakemetry/plugin-host@0.0.11
+  - @flakemetry/storage@0.0.14
+
 ## 0.3.4
 
 ### Patch Changes
