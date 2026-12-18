@@ -42,6 +42,8 @@ const buildChannels = (env: Record<string, string | undefined>): Channel[] => {
 
 export type ProjectChannelLoader = (projectId: string) => Promise<Channel[]>
 
+export type ProjectNameLoader = (projectId: string) => Promise<string | null>
+
 const testName = (test: { suite: string; title: string }): string =>
   asCode(test.suite ? `${test.suite} › ${test.title}` : test.title)
 
@@ -49,6 +51,7 @@ export const startNotifications = (
   events: EventBus,
   env: Record<string, string | undefined> = process.env,
   loadProjectChannels?: ProjectChannelLoader,
+  loadProjectName?: ProjectNameLoader,
 ): boolean => {
   const channels = buildChannels(env)
   const smtp = parseSmtpConfig(env)
@@ -67,6 +70,7 @@ export const startNotifications = (
   const dispatcher = createDispatcher({
     channels,
     channelsFor: loadProjectChannels ? (event) => loadProjectChannels(event.projectId) : undefined,
+    projectNameOf: loadProjectName,
     sendEmail,
     onError: (error) => process.stderr.write(`notify: ${String(error)}\n`),
   })

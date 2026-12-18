@@ -1,4 +1,4 @@
-import type { NotificationEvent, NotificationType } from './message'
+import { fieldsOf, type NotificationEvent, type NotificationType } from './message'
 import { clipPieces, oneLine } from './names'
 
 export interface DiscordPayload {
@@ -34,7 +34,7 @@ const COLOR: Record<NotificationType, number> = {
 }
 
 export const formatDiscord = (event: NotificationEvent): DiscordPayload => {
-  const fields = (event.fields ?? [])
+  const fields = fieldsOf(event)
     .filter((field) => field.label.trim().length > 0 && field.value.trim().length > 0)
     .slice(0, MAX_FIELDS)
   const heading = clip(event.heading, MAX_TITLE)

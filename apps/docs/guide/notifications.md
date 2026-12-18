@@ -84,4 +84,6 @@ They appear read-only on the Notifications page. Do not commit a webhook URL to 
 | `suite_slowed` | A suite's average duration rose above its baseline |
 | `ai_budget_spent` | The daily AI token budget is used up |
 
+Every message names its project, so one channel can take the events of several projects.
+
 The same event is sent at most once per channel in a six-hour window, and `ai_budget_spent` once a day. Delivery is best-effort: a failed send is written to the worker log and not retried.

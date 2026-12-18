@@ -1,7 +1,7 @@
 import { createPrismaClient } from '@flakemetry/db'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 
-import { createProjectChannelLoader, mapChannelRows } from '../channels'
+import { createProjectChannelLoader, createProjectNameLoader, mapChannelRows } from '../channels'
 
 describe('mapChannelRows', () => {
   it('maps enabled slack/discord rows to notify channels and defaults empty events to all', () => {
@@ -75,5 +75,19 @@ describe.skipIf(!hasDb)('createProjectChannelLoader', () => {
     const channels = await load(project.id)
     expect(channels).toHaveLength(1)
     expect(channels[0]?.kind).toBe('slack')
+  })
+
+  it('reads the name a project has now, and none for a deleted project', async () => {
+    const org = await prisma.org.create({ data: { name: 'Acme', slug: `acme-${Date.now()}` } })
+    const { id } = await prisma.project.create({
+      data: { orgId: org.id, name: 'Web', slug: 'web' },
+    })
+    const nameOf = createProjectNameLoader(prisma)
+
+    expect(await nameOf(id)).toBe('Web')
+    await prisma.project.update({ where: { id }, data: { name: 'Shop' } })
+    expect(await nameOf(id)).toBe('Shop')
+    await prisma.project.delete({ where: { id } })
+    expect(await nameOf(id)).toBeNull()
   })
 })
