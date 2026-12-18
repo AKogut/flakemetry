@@ -1,4 +1,4 @@
-import { artifactPresignResponseSchema } from '@flakemetry/contracts'
+import { artifactPresignResponseSchema, MAX_ARTIFACT_NAME_LENGTH } from '@flakemetry/contracts'
 import { createPrismaClient, generateToken, hashToken } from '@flakemetry/db'
 import { signArtifacts } from '@flakemetry/queries'
 import { createMemoryObjectStore } from '@flakemetry/storage'
@@ -138,6 +138,31 @@ describe.skipIf(!hasDb)('POST /v1/artifacts/presign', () => {
     })
 
     expect(res.statusCode).toBe(415)
+  })
+
+  it('answers 400 with the reason to a name over the limit, and takes one at the limit', async () => {
+    const { raw } = await seedToken()
+    app = buildApp({ prisma, store: createMemoryObjectStore() })
+    const ask = (name: string) =>
+      app.inject({
+        method: 'POST',
+        url: '/v1/artifacts/presign',
+        headers: { authorization: `Bearer ${raw}` },
+        payload: {
+          ...presignBody,
+          artifacts: [presignBody.artifacts[1], { ...presignBody.artifacts[0], name }],
+        },
+      })
+
+    const refused = await ask('a'.repeat(MAX_ARTIFACT_NAME_LENGTH + 1))
+    expect(refused.statusCode).toBe(400)
+    expect(refused.json()).toEqual({
+      error: 'invalid_payload',
+      issues: [{ path: 'artifacts.1.name', message: expect.stringContaining('1024') }],
+    })
+
+    const accepted = await ask('a'.repeat(MAX_ARTIFACT_NAME_LENGTH))
+    expect(accepted.statusCode).toBe(200)
   })
 
   it('returns 501 when no object store is configured', async () => {

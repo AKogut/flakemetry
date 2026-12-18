@@ -9,9 +9,11 @@ import { fileURLToPath } from 'node:url'
 import {
   ALLOWED_ARTIFACT_CONTENT_TYPES,
   type ArtifactPresignRequest,
+  artifactPresignRequestSchema,
   type ArtifactRef,
   type IngestRunBatch,
   MAX_ARTIFACT_BYTES,
+  MAX_ARTIFACT_NAME_LENGTH,
   MAX_ARTIFACTS_PER_PRESIGN,
   sanitizeObjectKeySegment,
 } from '@flakemetry/contracts'
@@ -24,6 +26,8 @@ const action = resolve(
   dirname(fileURLToPath(import.meta.url)),
   '../../../../.github/actions/flakemetry/upload.mjs',
 )
+
+const TOO_LONG = `${'long/'.repeat(MAX_ARTIFACT_NAME_LENGTH)}shot.png`
 
 let server: Server
 let endpoint: string
@@ -53,7 +57,9 @@ beforeEach(async () => {
       if (request.url === '/v1/artifacts/presign') {
         const asked = JSON.parse(body.toString()) as ArtifactPresignRequest
         presigned.push(asked)
-        response.statusCode = presignStatus
+        response.statusCode = artifactPresignRequestSchema.safeParse(asked).success
+          ? presignStatus
+          : 400
         const items = asked.artifacts.map(({ executionIndex, name }) => {
           const key = `${executionIndex}/${sanitizeObjectKeySegment(name)}`
           return { executionIndex, name, key, uploadUrl: `${endpoint}/bucket/${key}` }
@@ -250,6 +256,10 @@ describe.each([
       what: 'names that look like the ones it gives',
       names: ['shot.png', 'shot.png', 'shot-2.png', 'x'.repeat(130), `${'x'.repeat(130)}.png`],
     },
+    {
+      what: 'names over the limit of the API beside a short one',
+      names: ['shot.png', TOO_LONG, `${TOO_LONG}!`, TOO_LONG],
+    },
   ])('keeps the bytes of every attachment of a test: $what', async ({ names }) => {
     names.forEach((_, index) => put(`e2e/${index}.png`, `bytes of ${index}`))
     record([names.map((name, index) => ref(`${index}.png`, { name }))])
@@ -382,6 +392,8 @@ it('the CLI and the Action ask for the same names', async () => {
     'shot',
     'shot-2',
     'y'.repeat(400),
+    TOO_LONG,
+    TOO_LONG,
   ]
   put('e2e/shot.png', 'pixels')
   record([names.map((name) => ref('shot.png', { name }))])

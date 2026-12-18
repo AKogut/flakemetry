@@ -17,6 +17,7 @@ Flakemetry costs money in two places: model tokens for root-cause analysis, and 
 | Steps kept for one test | 500 | The rest are left out, the deepest first |
 | The duration of a run or of one test | 2,147,483,647 ms, about 24.8 days | The server answers `400` and names the field. A reporter sends 0 ms for such a test, and for such a run the time of its tests together |
 | One artifact | 50 MB | The file is not uploaded, and the reporter says how many were not |
+| The name of an artifact in an upload request | 1,024 characters | The server answers `400` with the reason. The reporters, the CLI and the GitHub Action ask with a short form of a longer name, so the file is stored and the test keeps the whole name |
 
 ## How storage is tiered
 

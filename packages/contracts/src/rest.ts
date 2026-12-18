@@ -171,7 +171,7 @@ export const REST_ENDPOINTS: readonly RestEndpoint[] = [
     auth: 'ingest-token',
     request: { name: 'ArtifactPresignRequest', schema: artifactPresignRequestSchema },
     response:
-      '`200` with `{ items }`: one `{ executionIndex, name, key, uploadUrl }` for each artifact, in the order asked and with a `key` of its own. `501` when artifact storage is disabled',
+      '`200` with `{ items }`: one `{ executionIndex, name, key, uploadUrl }` for each artifact, in the order asked and with a `key` of its own. `400` with the reason when a name is longer than 1,024 characters. `501` when artifact storage is disabled',
   },
   {
     method: 'GET',
