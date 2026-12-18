@@ -1,6 +1,6 @@
 # Notifications
 
-Flakemetry can tell you when a test turns flaky, when one is quarantined or released, when root-cause analysis finishes, when a suite regresses or slows down, and when the AI budget runs out. It posts to Discord, Slack, email, and [signed webhooks](/guide/webhooks).
+Flakemetry can tell you when a test turns flaky, when one is quarantined or released, when root-cause analysis finishes, when a suite regresses or slows down, and when the AI budget runs out. It posts to Discord, Slack, Microsoft Teams, email, and [signed webhooks](/guide/webhooks).
 
 ## Discord
 
@@ -21,6 +21,23 @@ A webhook URL is a secret: anyone who has it can post to that channel.
 The URL must be https, and its host must resolve to public addresses only. Redirects are not followed. The same [checks](/guide/webhooks#what-we-do-before-sending) apply to every kind of webhook, so a chat server that only your private network can reach gets no messages. The worker's log says why.
 
 Messages never ping anyone. A test title containing `@everyone` is shown as text.
+
+## Microsoft Teams
+
+Teams takes messages through a workflow. The older Office 365 connectors, with addresses under `webhook.office.com`, are retired, so a new channel needs a workflow.
+
+1. In Teams, open **More options (...)** next to the channel and choose **Workflows**.
+2. Choose the template **Send webhook alerts to a channel**. Check the account, the team and the channel, then save.
+3. Copy the webhook URL that Teams shows. It starts with `https://` and is several hundred characters long. Take all of it: the part after `sig=` is the key.
+4. In Flakemetry, open **Notifications** on the project, add a channel of kind **Microsoft Teams** and paste the URL.
+
+The message is a card with the event, the test or suite it is about and a button that opens it in the dashboard. The button needs `FLAKEMETRY_DASHBOARD_URL` on the worker, as above. Names and reasons are shown as they were written: a test title with `**` or `[text](url)` in it does not turn into bold text or a link.
+
+Three things to know about workflows:
+
+- **A workflow belongs to the person who made it.** When that person leaves the organization, it has no owner and can stop. Add a second owner in Power Automate.
+- **An accepted message is not yet a posted one.** The workflow answers `202` and posts the card afterwards. When the worker's log is clean but the channel stays empty, look at the run history of the workflow.
+- **The URL is the only protection.** Keep the trigger open to anyone with the URL: Flakemetry sends no Microsoft sign-in, so a workflow limited to people of your organization refuses the message.
 
 ## Without a server
 
@@ -49,6 +66,8 @@ notifications:
       target: https://discord.com/api/webhooks/...
       events: [flaky_detected, suite_regressed]
 ```
+
+`kind` is `slack`, `discord`, `teams` or `email`. `teams` needs a server, a reporter and a CLI that know it, so update them before you add it.
 
 They appear read-only on the Notifications page. Do not commit a webhook URL to a public repository.
 

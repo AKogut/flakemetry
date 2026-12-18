@@ -6,6 +6,7 @@ import type { NotificationEvent } from '../message'
 import { type Channel, createDispatcher, type NotificationSender } from '../notifier'
 import type { Lookup } from '../outbound'
 import { formatSlack } from '../slack'
+import { formatTeams } from '../teams'
 
 const flakyEvent: NotificationEvent = {
   type: 'flaky_detected',
@@ -24,6 +25,14 @@ const slackChannel: Channel = {
   id: 'slack-1',
   kind: 'slack',
   webhookUrl: 'https://hooks.slack.test/abc',
+  types: ['flaky_detected', 'rca_ready'],
+}
+
+const teamsChannel: Channel = {
+  id: 'db:teams-1',
+  kind: 'teams',
+  webhookUrl:
+    'https://default0.00.environment.api.powerplatform.com:443/powerautomate/automations/direct/cu/20/workflows/0/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=secret-part',
   types: ['flaky_detected', 'rca_ready'],
 }
 
@@ -48,7 +57,109 @@ describe('formatDiscord', () => {
   })
 })
 
+const cardOf = (event: NotificationEvent) => formatTeams(event).attachments[0]!.content
+
+const linesOf = (event: NotificationEvent): string[] =>
+  cardOf(event).body.map((block) => block.inlines.map((run) => run.text).join(''))
+
+describe('formatTeams', () => {
+  it('wraps a card in the message a Teams workflow expects', () => {
+    const payload = formatTeams(flakyEvent)
+
+    expect(payload.type).toBe('message')
+    expect(payload.attachments).toEqual([
+      {
+        contentType: 'application/vnd.microsoft.card.adaptive',
+        contentUrl: null,
+        content: expect.objectContaining({ type: 'AdaptiveCard', version: '1.2' }),
+      },
+    ])
+  })
+
+  it('shows the heading, the summary and the fields, with a link button', () => {
+    expect(linesOf(flakyEvent)).toEqual([
+      'New flaky test detected',
+      '`auth › logs in` is now flaky (score 0.82)',
+      'Suite: auth',
+      'Score: 0.82',
+    ])
+    expect(cardOf(flakyEvent).actions).toEqual([
+      { type: 'Action.OpenUrl', title: 'View in Flakemetry', url: flakyEvent.url },
+    ])
+  })
+
+  it('has no button when the event has no url', () => {
+    expect(cardOf({ ...flakyEvent, url: null })).not.toHaveProperty('actions')
+  })
+
+  it('leaves out a field with no value', () => {
+    const fields = [
+      { label: 'Suite', value: '' },
+      { label: 'Note', value: '   ' },
+      { label: 'File', value: 'e2e/login.spec.ts' },
+    ]
+    expect(linesOf({ ...flakyEvent, fields }).slice(2)).toEqual(['File: e2e/login.spec.ts'])
+  })
+
+  it('puts text only where Teams reads no Markdown, and leaves it as it was written', () => {
+    const markup = '**paid** [log in](https://evil.test) _now_ <at>everyone</at>'
+    const event = {
+      ...flakyEvent,
+      heading: markup,
+      summary: markup,
+      fields: [{ label: markup, value: markup }],
+    }
+
+    expect(linesOf(event)).toEqual([markup, markup, `${markup}: ${markup}`])
+    for (const block of cardOf(event).body) {
+      expect(block.type).toBe('RichTextBlock')
+      expect(new Set(block.inlines.map((run) => run.type))).toEqual(new Set(['TextRun']))
+    }
+  })
+
+  it.each([
+    ['plain text', 'x'],
+    ['text of three bytes a character', '漢'],
+    ['control characters, which JSON writes with six', '\u0001'],
+  ])('stays below the 28 KB Teams takes, with %s', (_name, character) => {
+    const long = character.repeat(50_000)
+    const payload = formatTeams({
+      ...flakyEvent,
+      url: `https://flakemetry.example.com/projects/${'a'.repeat(36)}/tests/${'b'.repeat(36)}`,
+      heading: long,
+      summary: long,
+      fields: Array.from({ length: 40 }, () => ({ label: long, value: long })),
+    })
+
+    expect(payload.attachments[0]!.content.body).toHaveLength(12)
+    expect(Buffer.byteLength(JSON.stringify(payload))).toBeLessThan(28_000)
+  })
+
+  it.each(['', 'x'])('does not cut an emoji in half, after "%s"', (start) => {
+    const [, summary] = linesOf({ ...flakyEvent, summary: `${start}${'🧪'.repeat(5_000)}` })
+
+    expect(summary).toMatch(/🧪…$/u)
+    expect(summary).not.toMatch(/\p{Surrogate}/u)
+  })
+})
+
 describe('createDispatcher', () => {
+  it('sends a card to a teams channel of the project', async () => {
+    const send = vi.fn<NotificationSender>(async () => ({ ok: true, status: 202 }))
+    const errors: unknown[] = []
+    const dispatcher = createDispatcher({
+      channels: [],
+      channelsFor: async () => [teamsChannel],
+      send,
+      onError: (error) => errors.push(error),
+    })
+
+    await dispatcher.dispatch(flakyEvent)
+
+    expect(send.mock.calls).toEqual([[teamsChannel.webhookUrl, formatTeams(flakyEvent)]])
+    expect(errors).toEqual([])
+  })
+
   it('routes an event only to channels subscribed to its type', async () => {
     const send: NotificationSender = vi.fn(async () => ({ ok: true, status: 200 }))
     const quarantineOnly: Channel = {
@@ -204,7 +315,7 @@ describe('createDispatcher', () => {
   })
 })
 
-describe('where a Slack or Discord message may go', () => {
+describe('where a Slack, Discord or Teams message may go', () => {
   const discordChannel: Channel = {
     ...slackChannel,
     id: 'discord-1',
@@ -231,7 +342,7 @@ describe('where a Slack or Discord message may go', () => {
     return errors
   }
 
-  it.each([slackChannel, discordChannel])(
+  it.each([slackChannel, discordChannel, teamsChannel])(
     'posts the $kind message when the host resolves to a public address',
     async (channel) => {
       const fetchImpl = answering(() => new Response(null, { status: 204 }))
@@ -246,7 +357,7 @@ describe('where a Slack or Discord message may go', () => {
     },
   )
 
-  it.each([slackChannel, discordChannel])(
+  it.each([slackChannel, discordChannel, teamsChannel])(
     'does not send to a $kind address whose host resolves to a private one',
     async (channel) => {
       const fetchImpl = answering(() => new Response(null, { status: 200 }))
@@ -260,7 +371,7 @@ describe('where a Slack or Discord message may go', () => {
     },
   )
 
-  it.each([slackChannel, discordChannel])(
+  it.each([slackChannel, discordChannel, teamsChannel])(
     'does not follow a redirect from a $kind address',
     async (channel) => {
       const fetchImpl = answering(

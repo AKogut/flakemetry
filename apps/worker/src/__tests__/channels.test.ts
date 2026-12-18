@@ -23,6 +23,12 @@ describe('mapChannelRows', () => {
     ).toHaveLength(0)
   })
 
+  it('keeps a teams channel', () => {
+    expect(
+      mapChannelRows([{ id: '4', kind: 'teams', target: 'https://teams.test', events: [] }]),
+    ).toMatchObject([{ id: 'db:4', kind: 'teams', webhookUrl: 'https://teams.test' }])
+  })
+
   it('keeps an email channel', () => {
     const channels = mapChannelRows([
       { id: '3', kind: 'email', target: 'alerts@acme.com', events: ['rca_ready'] },
