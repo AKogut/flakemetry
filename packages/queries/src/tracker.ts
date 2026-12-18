@@ -452,6 +452,7 @@ export const giveBackTrackerIssues = async (
 export interface SupersededIssue {
   id: string
   externalId: string
+  url: string
   continuedBy: { externalId: string; url: string }
 }
 
@@ -463,15 +464,15 @@ export const collectSupersededIssues = async (
   const superseded = await prisma.trackerIssue.findMany({
     where: { projectId, provider, state: 'open', supersededById: { not: null } },
     orderBy: { openedAt: 'asc' },
-    select: { id: true, externalId: true, supersededById: true },
+    select: { id: true, externalId: true, url: true, supersededById: true },
   })
   const continued = await prisma.trackerIssue.findMany({
     where: { id: { in: superseded.map((issue) => issue.supersededById!) } },
     select: { id: true, externalId: true, url: true },
   })
   const byId = new Map(continued.map((issue) => [issue.id, issue]))
-  return superseded.flatMap(({ id, externalId, supersededById }) => {
+  return superseded.flatMap(({ id, externalId, url, supersededById }) => {
     const continuedBy = byId.get(supersededById!)
-    return continuedBy ? [{ id, externalId, continuedBy }] : []
+    return continuedBy ? [{ id, externalId, url, continuedBy }] : []
   })
 }

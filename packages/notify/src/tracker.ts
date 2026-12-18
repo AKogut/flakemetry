@@ -9,6 +9,8 @@ export interface FiledIssue extends TrackerTicket {
 
 export interface TrackerProvider {
   readonly name: string
+  holds: (issueUrl: string) => boolean
+  find: (externalId: string) => Promise<FiledIssue | null>
   filedSince: (since: Date, label: string) => Promise<FiledIssue[]>
   create: (input: { title: string; body: string; labels: string[] }) => Promise<TrackerTicket>
   update: (externalId: string, body: string) => Promise<void>
@@ -25,6 +27,31 @@ export interface GithubTrackerOptions {
 }
 
 export const TRACKER_REQUEST_TIMEOUT_MS = 30_000
+
+const GONE = 410
+const NOT_FOUND = 404
+
+export class TrackerRequestError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message)
+    this.name = 'TrackerRequestError'
+  }
+}
+
+export const isIssueGone = (error: unknown): boolean =>
+  error instanceof TrackerRequestError && error.status === GONE
+
+const nullWhenMissing = (error: unknown): null => {
+  if (isIssueGone(error)) return null
+  if (error instanceof TrackerRequestError && error.status === NOT_FOUND) return null
+  throw error
+}
+
+const isUrlIn = (repository: string, url: string): boolean =>
+  url.toLowerCase().includes(`/${repository.toLowerCase()}/`)
 
 const ISSUES_PER_PAGE = 100
 const MAX_ISSUE_PAGES = 5
@@ -56,6 +83,18 @@ const isGitlabRepository = (value: string): boolean =>
 export const isValidRepository = (value: string): boolean =>
   REPOSITORY_PATTERN.test(value) || isGitlabRepository(value)
 
+interface GithubIssue {
+  number: number
+  html_url?: string
+  body?: string | null
+}
+
+const filedOnGithub = (issue: GithubIssue): FiledIssue => ({
+  externalId: String(issue.number),
+  url: issue.html_url ?? '',
+  body: issue.body ?? '',
+})
+
 class GithubTracker implements TrackerProvider {
   readonly name = 'github'
   private readonly apiBase: string
@@ -83,7 +122,10 @@ class GithubTracker implements TrackerProvider {
     )
     if (!response.ok) {
       const detail = await response.text().catch(() => '')
-      throw new Error(`github ${method} ${path} failed: ${response.status} ${detail.slice(0, 200)}`)
+      throw new TrackerRequestError(
+        `github ${method} ${path} failed: ${response.status} ${detail.slice(0, 200)}`,
+        response.status,
+      )
     }
     return response.json().catch(() => ({}))
   }
@@ -98,13 +140,16 @@ class GithubTracker implements TrackerProvider {
       per_page: String(ISSUES_PER_PAGE),
     })
     const issues = await readPages((page) => this.request(`/issues?${query}&page=${page}`, 'GET'))
-    return (issues as { number: number; html_url?: string; body?: string | null }[]).map(
-      (issue) => ({
-        externalId: String(issue.number),
-        url: issue.html_url ?? '',
-        body: issue.body ?? '',
-      }),
-    )
+    return (issues as GithubIssue[]).map(filedOnGithub)
+  }
+
+  holds(issueUrl: string): boolean {
+    return isUrlIn(this.options.repository, issueUrl)
+  }
+
+  async find(externalId: string): Promise<FiledIssue | null> {
+    const issue = await this.request(`/issues/${externalId}`, 'GET').catch(nullWhenMissing)
+    return issue ? filedOnGithub(issue as GithubIssue) : null
   }
 
   async create(input: { title: string; body: string; labels: string[] }): Promise<TrackerTicket> {
@@ -152,6 +197,18 @@ export interface GitlabTrackerOptions {
   fetchImpl?: typeof fetch
 }
 
+interface GitlabIssue {
+  iid: number
+  web_url?: string
+  description?: string | null
+}
+
+const filedOnGitlab = (issue: GitlabIssue): FiledIssue => ({
+  externalId: String(issue.iid),
+  url: issue.web_url ?? '',
+  body: issue.description ?? '',
+})
+
 class GitlabTracker implements TrackerProvider {
   readonly name = 'gitlab'
   private readonly projectUrl: string
@@ -175,7 +232,10 @@ class GitlabTracker implements TrackerProvider {
     })
     if (!response.ok) {
       const detail = await response.text().catch(() => '')
-      throw new Error(`gitlab ${method} ${path} failed: ${response.status} ${detail.slice(0, 200)}`)
+      throw new TrackerRequestError(
+        `gitlab ${method} ${path} failed: ${response.status} ${detail.slice(0, 200)}`,
+        response.status,
+      )
     }
     return response.json().catch(() => ({}))
   }
@@ -190,13 +250,16 @@ class GitlabTracker implements TrackerProvider {
       per_page: String(ISSUES_PER_PAGE),
     })
     const issues = await readPages((page) => this.request(`/issues?${query}&page=${page}`, 'GET'))
-    return (issues as { iid: number; web_url?: string; description?: string | null }[]).map(
-      (issue) => ({
-        externalId: String(issue.iid),
-        url: issue.web_url ?? '',
-        body: issue.description ?? '',
-      }),
-    )
+    return (issues as GitlabIssue[]).map(filedOnGitlab)
+  }
+
+  holds(issueUrl: string): boolean {
+    return isUrlIn(this.options.project, issueUrl)
+  }
+
+  async find(externalId: string): Promise<FiledIssue | null> {
+    const issue = await this.request(`/issues/${externalId}`, 'GET').catch(nullWhenMissing)
+    return issue ? filedOnGitlab(issue as GitlabIssue) : null
   }
 
   async create(input: { title: string; body: string; labels: string[] }): Promise<TrackerTicket> {
