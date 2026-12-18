@@ -237,7 +237,7 @@ services:
 
   prometheus:
     profiles: [observability]
-    image: prom/prometheus:v3.15.0
+    image: prom/prometheus:v3.17.0
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --web.enable-otlp-receiver
