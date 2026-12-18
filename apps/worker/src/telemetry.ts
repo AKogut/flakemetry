@@ -100,5 +100,6 @@ export const initSelfTelemetry = (options: SelfTelemetryOptions): (() => Promise
   })
   metrics.setGlobalMeterProvider(provider)
   Object.assign(workerMetrics, instruments(provider.getMeter(SCOPE)))
+  workerMetrics.jobsDeadLettered.add(0)
   return () => provider.shutdown()
 }
