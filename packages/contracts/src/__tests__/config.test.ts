@@ -53,6 +53,13 @@ describe('flakemetry config schema', () => {
     })
   })
 
+  it.each(['slack', 'discord', 'teams', 'email'])('takes a channel of kind %s', (kind) => {
+    const config = parseFlakemetryConfig({
+      notifications: { channels: [{ kind, target: 'https://hooks.example.com/x' }] },
+    })
+    expect(config.notifications.channels[0]?.kind).toBe(kind)
+  })
+
   it('rejects an unknown notification channel kind', () => {
     expect(() =>
       parseFlakemetryConfig({ notifications: { channels: [{ kind: 'sms', target: 'x' }] } }),

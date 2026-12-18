@@ -73,6 +73,25 @@ describe.skipIf(!hasDb)('PUT /v1/notifications/routing', () => {
     await app.close()
   })
 
+  it('stores a teams channel', async () => {
+    const { raw, projectId } = await seedToken()
+    const app = buildApp({ prisma })
+    const channel = { kind: 'teams', target: 'https://teams.test/hook', events: ['flaky_detected'] }
+
+    const res = await app.inject({
+      method: 'PUT',
+      url: '/v1/notifications/routing',
+      headers: { authorization: `Bearer ${raw}` },
+      payload: { channels: [channel] },
+    })
+
+    expect(res.statusCode).toBe(200)
+    expect(await prisma.notificationChannel.findMany({ where: { projectId } })).toMatchObject([
+      { ...channel, source: 'config' },
+    ])
+    await app.close()
+  })
+
   it('clears config channels when given an empty routing', async () => {
     const { raw, orgId, projectId } = await seedToken()
     await prisma.notificationChannel.create({
