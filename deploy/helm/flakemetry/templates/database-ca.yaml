@@ -6,6 +6,5 @@ metadata:
   labels:
     {{- include "flakemetry.labels" . | nindent 4 }}
 data:
-  ca.pem: |
-    {{- .Values.database.caBundle | trim | nindent 4 }}
+  {{- include "flakemetry.databaseCaData" . | nindent 2 }}
 {{- end }}

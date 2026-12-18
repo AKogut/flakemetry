@@ -18,9 +18,9 @@ spec:
       labels:
         {{- include "flakemetry.selectorLabels" . | nindent 8 }}
         app.kubernetes.io/component: api
-      {{- with .Values.podAnnotations }}
+      {{- with include "flakemetry.podAnnotations" . }}
       annotations:
-        {{- toYaml . | nindent 8 }}
+        {{- . | nindent 8 }}
       {{- end }}
     spec:
       serviceAccountName: {{ include "flakemetry.serviceAccountName" . }}
