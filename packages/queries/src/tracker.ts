@@ -160,6 +160,25 @@ const codeBlock = (text: string): string => {
   return `${fence}\n${text}\n${fence}`
 }
 
+const PROSE_WIDTH = 100
+
+const wrapped = (text: string): string =>
+  text
+    .trim()
+    .split(/\r?\n/)
+    .flatMap((line) => {
+      const rows: string[] = ['']
+      for (const word of line.split(/\s+/).filter(Boolean)) {
+        const row = rows.at(-1)!
+        if (row === '') rows[rows.length - 1] = word
+        else if (row.length + 1 + word.length <= PROSE_WIDTH)
+          rows[rows.length - 1] = `${row} ${word}`
+        else rows.push(word)
+      }
+      return rows
+    })
+    .join('\n')
+
 const WEB_PROTOCOLS = new Set(['http:', 'https:'])
 
 const knownIssueLink = (ref: string): string => {
@@ -247,7 +266,7 @@ export const renderTrackerIssue = (
     lines.push('### Suggested cause', '')
     const note = writtenForNote(evidence.cause, candidate.testIdentityId)
     if (note) lines.push(note, '')
-    lines.push(evidence.cause.summary, '', sourceOf(evidence.cause), '')
+    lines.push(codeBlock(wrapped(evidence.cause.summary)), '', sourceOf(evidence.cause), '')
   }
 
   if (evidence.dashboardUrl) {
