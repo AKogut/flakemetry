@@ -15,6 +15,7 @@ Flakemetry costs money in two places: model tokens for root-cause analysis, and 
 | Executions in one stored run | 5,000 | A longer run is stored in parts that share one CI run |
 | Spans in one OpenTelemetry trace | 100,000 | The reporters and the CLI store a larger run in parts. From any other exporter the spans past the limit are refused |
 | Steps kept for one test | 500 | The rest are left out, the deepest first |
+| The name of a test, its suite and its file | 1,000 bytes each | A longer name is stored cut, with `…` and eight characters that tell it from others with the same start. The history of the test is not affected |
 | The duration of a run or of one test | 2,147,483,647 ms, about 24.8 days | The server answers `400` and names the field. A reporter sends 0 ms for such a test, and for such a run the time of its tests together |
 | One artifact | 50 MB | The file is not uploaded, and the reporter says how many were not |
 
