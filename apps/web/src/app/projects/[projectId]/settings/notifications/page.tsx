@@ -2,6 +2,7 @@ import { getPrismaClient } from '@flakemetry/db'
 
 import { ActionForm, FormCheckbox, FormInput, FormSelect } from '@/components/action-form'
 import { createNotificationChannel, deleteNotificationChannel } from '@/lib/actions/notifications'
+import { shownTarget } from '@/lib/channel-target'
 import { NOTIFY_EVENTS } from '@/lib/notify-events'
 import { requireUser } from '@/lib/session'
 import { requireProjectAccess } from '@/lib/tenant'
@@ -41,9 +42,6 @@ export default async function NotificationsPage({
     },
   })
 
-  const maskTarget = (target: string): string =>
-    target.length <= 24 ? target : `${target.slice(0, 20)}…${target.slice(-4)}`
-
   return (
     <>
       <h1 className="page-title">Notifications</h1>
@@ -81,7 +79,7 @@ export default async function NotificationsPage({
                 <tr key={channel.id}>
                   <td className="mono">
                     {channel.kind}
-                    {channel.secret ? (
+                    {canEdit && channel.secret ? (
                       <div
                         className="mono muted"
                         style={{ fontSize: '0.72rem', wordBreak: 'break-all' }}
@@ -95,7 +93,7 @@ export default async function NotificationsPage({
                       </span>
                     ) : null}
                   </td>
-                  <td className="mono muted">{maskTarget(channel.target)}</td>
+                  <td className="mono muted">{shownTarget(channel.target, canEdit)}</td>
                   <td className="muted">
                     {channel.events.length === 0
                       ? 'all'

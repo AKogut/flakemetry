@@ -115,8 +115,9 @@ Generated server-side when the channel is created, never taken from the form: a 
 caller chooses is one the caller can forge deliveries with.
 
 It is stored in the clear, because signing needs the secret itself — unlike an ingest token it
-cannot be hashed. Anyone who can read your dashboard can read it. To rotate, delete the
-channel and add it again.
+cannot be hashed. Owners and admins see it on the Notifications page. Members and viewers see the
+kind of a channel, its events and the host it goes to. To rotate, delete the channel and add it
+again.
 
 A webhook channel with no secret is **not delivered to** at all. Sending unsigned would be
 worse than not sending: the receiver would have no way to tell the request came from here.
