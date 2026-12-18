@@ -41,6 +41,22 @@ With the rollups batched, 1000, 3000 and 5000 executions each took 28 queries. I
 on one worker against a local Postgres, that was 0.6 s, 3.3 s and 8.4 s, down from 3.7 s,
 11.6 s and 21.4 s.
 
+### Memory
+
+The number of queries says nothing about how much one of them returns. Scoring read the last 500
+executions of every test of a run in one query. With 1000 tests that took 600 MiB, and the contract
+allows 5000, while the chart gives the worker 768 MiB (#679).
+
+Scoring now reads the history in chunks of 25,000 executions. A short history still takes one
+query, and 5000 tests with 500 executions each take 100. The gate has a third case for this size.
+It fills the history with one SQL statement, starts a worker in a process of its own with the heap
+Node takes in the chart's container, and fails when that process runs out of heap or its peak
+resident memory is over the limit in `values.yaml`. Before the chunks the same run needed 3.0 GB.
+After them it takes 0.6 GB, about as much as a run of 5000 tests with no history.
+
+Unlike a duration, this does not depend on how busy the runner is: a process that holds the whole
+history cannot pass, and one that holds a chunk has room to spare.
+
 ## Alternatives considered
 
 - **A wall-clock threshold.** On a shared CI runner it is itself a flaky test, which would be a
@@ -60,5 +76,7 @@ on one worker against a local Postgres, that was 0.6 s, 3.3 s and 8.4 s, down fr
   tests in a run, which is the regression that broke ingestion before (#234, #236, #278).
 - It does not see a fixed number of queries getting slower. Read latency has its own benchmark,
   run by hand, recorded in [ADR-0005](0005-executions-stay-in-postgres.md).
+- The memory case writes 2.5 million executions and takes about half a minute. It empties its test
+  schema before and after.
 - The gate needs a database. It is skipped without `DATABASE_URL`, so like every database test
   it relies on CI setting `REQUIRE_DB=1`.

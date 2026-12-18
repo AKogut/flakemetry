@@ -39,9 +39,9 @@ export const decideQuarantine = (
   return null
 }
 
-interface PlannedWrite {
+export interface PlannedWrite {
   identityId: string
-  scored: ScoredIdentity
+  scored: Omit<ScoredIdentity, 'executions'>
   transition: QuarantineTransition
   healthEvents: HealthEventKind[]
   becameFlaky: boolean
@@ -53,17 +53,13 @@ interface PlannedWrite {
  * of statements rather than a transaction per test.
  */
 export const planScoreWrites = (
-  identityIds: readonly string[],
-  scores: Map<string, ScoredIdentity>,
+  scores: ReadonlyMap<string, ScoredIdentity>,
   ctx: ProcessContext,
 ): PlannedWrite[] => {
   const planned: PlannedWrite[] = []
 
-  for (const identityId of identityIds) {
-    const scored = scores.get(identityId)
-    if (!scored) continue
-
-    const { result, executions, identity, previousQuarantineCandidate } = scored
+  for (const [identityId, { executions, ...scored }] of scores) {
+    const { result, identity, previousQuarantineCandidate } = scored
     const becameFlaky = result.quarantineCandidate && !previousQuarantineCandidate
     const stabilized = !result.quarantineCandidate && previousQuarantineCandidate
 

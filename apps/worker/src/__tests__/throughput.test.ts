@@ -1,10 +1,17 @@
+import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 
-import type { IngestRunBatch } from '@flakemetry/contracts'
-import { createPrismaAdapter, PrismaClient } from '@flakemetry/db'
-import { afterAll, describe, expect, it } from 'vitest'
+import { type IngestRunBatch, MAX_EXECUTIONS_PER_BATCH } from '@flakemetry/contracts'
+import { createPrismaAdapter, IngestionQueue, PrismaClient } from '@flakemetry/db'
+import { SCORING_WINDOW } from '@flakemetry/queries'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { processJob } from '../processor'
+import { seedLongHistory } from './long-history'
 
 const hasDb = Boolean(process.env.DATABASE_URL)
 
@@ -88,11 +95,9 @@ const ingest = async (size: number): Promise<number> => {
  */
 const ABSOLUTE_CEILING = 200
 
-describe.skipIf(!hasDb)('ingestion throughput', { timeout: 600_000 }, () => {
-  afterAll(async () => {
-    await prisma.$disconnect()
-  })
+afterAll(() => prisma.$disconnect())
 
+describe.skipIf(!hasDb)('ingestion throughput', { timeout: 600_000 }, () => {
   it('does not issue more queries because there are more tests', async () => {
     const small = await ingest(200)
     const large = await ingest(1000)
@@ -111,6 +116,71 @@ describe.skipIf(!hasDb)('ingestion throughput', { timeout: 600_000 }, () => {
     // changes it, not only in a threshold nobody reads.
     process.stdout.write(`\ningestion: 1000 executions in ${queries} queries\n`)
     expect(queries).toBeGreaterThan(0)
+  })
+})
+
+const here = dirname(fileURLToPath(import.meta.url))
+const workerRoot = resolve(here, '../..')
+
+const memoryOfTheWorkerInTheChart = (): number => {
+  const values = readFileSync(
+    resolve(workerRoot, '../../deploy/helm/flakemetry/values.yaml'),
+    'utf8',
+  )
+  const limit = /^worker:\n(?: .*\n)*? +limits:\n +memory: (\d+)Mi$/m.exec(values)?.[1]
+  if (!limit) throw new Error('the chart sets no memory limit for the worker')
+  return Number(limit)
+}
+
+interface MeasuredWorker {
+  processed: number
+  durationMs: number
+  heapLimitMb: number
+  peakRssMb: number
+}
+
+const runWorkerOnce = async (heapMb: number): Promise<MeasuredWorker> => {
+  const { stdout } = await promisify(execFile)(
+    process.execPath,
+    ['--import', 'tsx', `--max-old-space-size=${heapMb}`, join(here, 'measured-worker.ts')],
+    { cwd: workerRoot },
+  )
+  return JSON.parse(stdout) as MeasuredWorker
+}
+
+describe.skipIf(!hasDb)('memory of a run over a long history', { timeout: 600_000 }, () => {
+  const empty = () => prisma.$executeRaw`TRUNCATE org CASCADE`
+
+  beforeAll(empty)
+  afterAll(empty)
+
+  it('fits the largest run with a full window for each test into the worker of the chart', async () => {
+    const limitMb = memoryOfTheWorkerInTheChart()
+    const { batch, ...tenant } = await seedLongHistory(prisma, {
+      tests: MAX_EXECUTIONS_PER_BATCH,
+      runs: SCORING_WINDOW,
+    })
+    const { jobId } = await new IngestionQueue(prisma).enqueue({
+      ...tenant,
+      idempotencyKey: batch.idempotencyKey,
+      payload: JSON.parse(JSON.stringify(batch)),
+    })
+
+    const measured = await runWorkerOnce(limitMb / 2)
+    process.stdout.write(
+      `\nmemory: ${MAX_EXECUTIONS_PER_BATCH} tests with ${SCORING_WINDOW} executions each in ` +
+        `${measured.peakRssMb} of ${limitMb} MB, ${measured.durationMs} ms\n`,
+    )
+
+    expect(measured.processed).toBe(1)
+    expect(measured.peakRssMb).toBeLessThan(limitMb)
+    expect(await prisma.ingestionJob.findUnique({ where: { id: jobId } })).toMatchObject({
+      status: 'done',
+      attempts: 1,
+    })
+    const scores = await prisma.flakyScore.findMany({ select: { reasonCodes: true } })
+    expect(scores).toHaveLength(MAX_EXECUTIONS_PER_BATCH)
+    expect(JSON.stringify(scores)).toContain(`across ${SCORING_WINDOW} sample(s)`)
   })
 })
 

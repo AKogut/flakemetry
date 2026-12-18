@@ -133,6 +133,8 @@ executions.
 The gate counts queries at 200 and at 1000 tests and fails if the count grows with the suite. A
 wall-clock threshold on a shared CI runner would be a flaky test of its own, and it would measure
 the runner rather than the code.
+It also scores 5000 tests with 500 executions each in a worker with the memory the chart gives it,
+because a fixed number of queries can still return too much at once.
 [ADR-0009](https://github.com/AKogut/flakemetry/blob/main/docs/adr/0009-throughput-gated-on-round-trips.md)
 records the decision.
 
