@@ -140,6 +140,12 @@ runs daily and squash-merges a Dependabot pull request when all of these hold:
 - every commit in it is Dependabot's own;
 - it changes nothing under `.github/workflows/` or `.github/actions/`.
 
+Two images wait for a person from the start. Dependabot does not propose a new major version of
+Postgres, because a new major cannot open the volume of the old one. It proposes nothing for the
+object store either: it cannot compare tags like `RELEASE.2026-12-07T07-00-00Z`. Look at the
+[releases of `pgsty/silo`](https://github.com/pgsty/silo/releases) from time to time, and change the
+tag in both compose files.
+
 Everything else waits for a person, and the run's summary says why. Convert a pull request to a
 draft to hold it back. Start the workflow by hand to see the verdicts without merging anything. A
 merge made with the workflow's token starts no `push` workflow, so the run then starts the ones
