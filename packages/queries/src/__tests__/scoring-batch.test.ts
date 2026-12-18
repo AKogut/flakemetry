@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { createPrismaClient } from '@flakemetry/db'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-import { computeIdentityScore, computeIdentityScores } from '../scoring'
+import { computeIdentityScore, computeIdentityScores, scoreInChunks } from '../scoring'
 
 const hasDb = Boolean(process.env.DATABASE_URL)
 const prisma = createPrismaClient()
@@ -142,6 +142,24 @@ describe.skipIf(!hasDb)('batched scoring', { timeout: 120_000 }, () => {
     }
   })
 
+  it('holds no more history at once than it is told, and scores the same', async () => {
+    const { orgId, projectId, identityIds } = seeded
+    const whole = await computeIdentityScores(prisma, orgId, projectId, identityIds, { now: NOW })
+
+    const chunks: number[][] = []
+    const chunked = new Map()
+    for await (const chunk of scoreInChunks(prisma, orgId, projectId, identityIds, {
+      now: NOW,
+      executionsAtOnce: 31,
+    })) {
+      chunks.push([...chunk.values()].map(({ executions }) => executions.length))
+      for (const [identityId, scored] of chunk) chunked.set(identityId, scored)
+    }
+
+    expect(chunks).toEqual([[30], [30, 1, 0]])
+    expect(chunked).toEqual(whole)
+  })
+
   it('keeps each identity history to itself', async () => {
     const scored = await computeIdentityScores(
       prisma,
@@ -224,9 +242,12 @@ describe.skipIf(!hasDb)('scoring a run where most of the suite failed', () => {
     return { ...tenant, ids: identities.map((identity) => identity.id) }
   }
 
-  const scoreFirstTest = async (failingInSecondRun: number) => {
+  const scoreFirstTest = async (failingInSecondRun: number, executionsAtOnce?: number) => {
     const { orgId, projectId, ids } = await seedSuite(failingInSecondRun)
-    const scored = await computeIdentityScores(prisma, orgId, projectId, ids, { now: NOW })
+    const scored = await computeIdentityScores(prisma, orgId, projectId, ids, {
+      now: NOW,
+      executionsAtOnce,
+    })
     return scored.get(ids[0] as string)
   }
 
@@ -238,6 +259,14 @@ describe.skipIf(!hasDb)('scoring a run where most of the suite failed', () => {
       'MASS_FAILURES_SET_ASIDE',
     ])
     expect(scored?.data.lastFlakedAt).toBeNull()
+  })
+
+  it('sees the whole run from a chunk that holds one of its tests', async () => {
+    const whole = await scoreFirstTest(7)
+    const alone = await scoreFirstTest(7, 1)
+
+    expect(alone?.result).toEqual(whole?.result)
+    expect(alone?.executions).toHaveLength(2)
   })
 
   it('keeps the evidence when only part of the suite failed', async () => {

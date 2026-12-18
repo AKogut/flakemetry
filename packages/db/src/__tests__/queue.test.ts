@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createPrismaClient } from '../index'
 import { IngestionQueue } from '../queue'
@@ -251,41 +251,70 @@ describe.skipIf(!hasDb)('IngestionQueue', () => {
     expect(processed).toEqual(keys)
   })
 
-  it('renews the lease of a job it still holds, so a job held past its first lease is not handed out again', async () => {
-    const { orgId, projectId } = await seedProject()
-    const queue = new IngestionQueue(prisma, { visibilityTimeoutMs: 60_000 })
-    await queue.enqueue({ orgId, projectId, idempotencyKey: 'held', payload: payload('held') })
+  describe('a job whose worker died every time', () => {
+    const endLeases = () => prisma.$executeRaw`
+      UPDATE ingestion_job SET visible_at = now() - interval '1 second' WHERE status = 'processing'
+    `
 
-    const [job] = await queue.dequeue(1)
-    // Moves the lease back instead of waiting, so a slow machine cannot let it run out.
-    const holdFor = (ms: number) => {
-      const held = `${ms} milliseconds`
-      return prisma.$executeRaw`
-        UPDATE ingestion_job
-        SET visible_at = visible_at - ${held}::interval
-        WHERE id = ${job!.id}::uuid
-      `
+    const enqueued = async (queue: IngestionQueue, key: string): Promise<string> => {
+      const { orgId, projectId } = await seedProject()
+      const { jobId } = await queue.enqueue({
+        orgId,
+        projectId,
+        idempotencyKey: key,
+        payload: payload(key),
+      })
+      return jobId
     }
-    expect(await holdFor(40_000)).toBe(1)
-    expect(await queue.renew(job!)).toBe(true)
-    expect(await holdFor(40_000)).toBe(1)
 
-    expect(await queue.dequeue(1)).toHaveLength(0)
-    expect(queue.visibilityTimeoutMs).toBe(60_000)
-  })
+    const dieUntilTheLimit = async (queue: IngestionQueue, jobId: string, attempts: number) => {
+      for (let attempt = 1; attempt <= attempts; attempt += 1) {
+        expect(await queue.dequeue(1)).toMatchObject([{ id: jobId, attempts: attempt }])
+        expect(await queue.dequeue(1)).toEqual([])
+        await endLeases()
+      }
+    }
 
-  it('refuses to renew a job another worker has taken since', async () => {
-    const { orgId, projectId } = await seedProject()
-    const queue = new IngestionQueue(prisma, { visibilityTimeoutMs: 100 })
-    await queue.enqueue({ orgId, projectId, idempotencyKey: 'lapsed', payload: payload('lapsed') })
+    it('goes to the dead letter queue instead of to the next worker', async () => {
+      const queue = new IngestionQueue(prisma, { maxAttempts: 3 })
+      const jobId = await enqueued(queue, 'poison')
+      await dieUntilTheLimit(queue, jobId, 3)
+      const untilNow = await prisma.ingestionJob.findUniqueOrThrow({ where: { id: jobId } })
+      expect(untilNow.status).toBe('processing')
 
-    const [mine] = await queue.dequeue(1)
-    await new Promise((resolve) => setTimeout(resolve, 150))
-    const [theirs] = await queue.dequeue(1)
+      const deadLettered = vi.fn()
+      expect(await queue.dequeue(1, deadLettered)).toEqual([])
 
-    expect(theirs?.id).toBe(mine?.id)
-    expect(await queue.renew(mine!)).toBe(false)
-    expect(await queue.renew(theirs!)).toBe(true)
+      const dead = await prisma.ingestionJob.findUniqueOrThrow({ where: { id: jobId } })
+      expect(dead.status).toBe('dead')
+      expect(dead.attempts).toBe(3)
+      expect(dead.lastError).toContain('no attempts left')
+      expect(dead.payload).toEqual(untilNow.payload)
+      expect(dead.updatedAt.getTime()).toBeGreaterThan(untilNow.updatedAt.getTime())
+      expect(deadLettered.mock.calls).toEqual([[{ id: jobId, attempts: 3, error: dead.lastError }]])
+
+      expect(await queue.depth()).toBe(0)
+      expect(await queue.dequeue(1, deadLettered)).toEqual([])
+      expect(deadLettered).toHaveBeenCalledTimes(1)
+    })
+
+    it('does not hold up the job behind it', async () => {
+      const queue = new IngestionQueue(prisma, { maxAttempts: 1 })
+      await dieUntilTheLimit(queue, await enqueued(queue, 'poison'), 1)
+      const next = await enqueued(queue, 'healthy')
+
+      expect(await queue.dequeue(1)).toMatchObject([{ id: next, attempts: 1 }])
+    })
+
+    it('is given up on once when two workers look at the same time', async () => {
+      const queue = new IngestionQueue(prisma, { maxAttempts: 1 })
+      await dieUntilTheLimit(queue, await enqueued(queue, 'poison'), 1)
+
+      const deadLettered = vi.fn()
+      await Promise.all([1, 2, 3, 4].map(() => queue.dequeue(1, deadLettered)))
+
+      expect(deadLettered).toHaveBeenCalledTimes(1)
+    })
   })
 
   it('completes a job and reflects it in depth', async () => {

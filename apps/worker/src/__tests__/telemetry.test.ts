@@ -10,7 +10,11 @@ interface OtlpExport {
   resourceMetrics: {
     resource: { attributes: { key: string; value: { stringValue?: string } }[] }
     scopeMetrics: {
-      metrics: { name: string; histogram?: { dataPoints: { explicitBounds: number[] }[] } }[]
+      metrics: {
+        name: string
+        histogram?: { dataPoints: { explicitBounds: number[] }[] }
+        sum?: { dataPoints: { asDouble?: number; asInt?: number }[] }
+      }[]
     }[]
   }[]
 }
@@ -80,6 +84,23 @@ describe('self-telemetry', () => {
     const attribute = (key: string) => attributes.find((entry) => entry.key === key)?.value
     expect(attribute('service.name')?.stringValue).toBe('flakemetry-worker')
     expect(attribute('service.instance.id')?.stringValue).toMatch(/.+/)
+  })
+})
+
+describe('the dead letter counter', () => {
+  it('starts at zero, so an alert on its increase sees the first dead letter too', async () => {
+    const sink = await collector()
+    const shutdown = initSelfTelemetry({ endpoint: sink.url, exportIntervalMs: 60_000 })
+    await shutdown()
+    metrics.disable()
+    await new Promise((resolve) => sink.server.close(resolve))
+
+    const points = sink.received
+      .flatMap(({ resourceMetrics }) => resourceMetrics.flatMap(({ scopeMetrics }) => scopeMetrics))
+      .flatMap((scope) => scope.metrics)
+      .filter(({ name }) => name === 'flakemetry.worker.jobs_dead_lettered')
+      .flatMap(({ sum }) => sum?.dataPoints ?? [])
+    expect(points.map(({ asDouble, asInt }) => asDouble ?? asInt)).toEqual([0])
   })
 })
 

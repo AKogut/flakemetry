@@ -108,6 +108,23 @@ const executionsOn = (
     AND ${startedOn(days)}
 `
 
+interface TestDays {
+  testIdentityIds: string[]
+  days: string[]
+}
+
+const changedTestDays = (...changes: (readonly ExecutionDay[])[]): TestDays => {
+  const pairs = new Map(changes.flat().map((row) => [`${row.testIdentityId} ${row.day}`, row]))
+  return {
+    testIdentityIds: [...pairs.values()].map(({ testIdentityId }) => testIdentityId),
+    days: [...pairs.values()].map(({ day }) => day),
+  }
+}
+
+const wantedDays = ({ testIdentityIds, days }: TestDays): Prisma.Sql => Prisma.sql`
+  unnest(${testIdentityIds}::uuid[], ${days}::date[]) AS wanted(test_identity_id, day)
+`
+
 const lockDailyRows = async (
   prisma: Prisma.TransactionClient,
   projectId: string,
@@ -193,6 +210,8 @@ interface StoredDuration {
   durationMs: number | null
 }
 
+type StoredDay = Omit<ExecutionDay, 'durationMs'> & StoredDuration
+
 const durationOf = ({ avgDurationMs, durationSamples, durationMs }: StoredDuration): number =>
   durationMs !== null && Math.round(durationMs / durationSamples) === avgDurationMs
     ? durationMs
@@ -217,6 +236,43 @@ const readStoredHistories = async (
       durationMs: durationOf(row),
     })),
   )
+}
+
+const readShownDays = async (
+  prisma: Prisma.TransactionClient,
+  projectId: string,
+  changed: TestDays,
+): Promise<Histories> =>
+  groupHistories(
+    await readExecutionDays(
+      prisma,
+      Prisma.sql`
+        SELECT e.test_identity_id, '' AS portion, e.matched_alias, ${COUNTED_COLUMNS}
+        FROM ${wantedDays(changed)}
+        JOIN test_execution e ON e.test_identity_id = wanted.test_identity_id
+          AND e.started_at >= wanted.day AND e.started_at < wanted.day + 1
+        WHERE e.project_id = ${projectId}::uuid
+      `,
+    ),
+  )
+
+const readStoredDays = async (
+  prisma: Prisma.TransactionClient,
+  changed: TestDays,
+): Promise<Histories> => {
+  const rows = await prisma.$queryRaw<StoredDay[]>`
+    SELECT stored.test_identity_id::text AS "testIdentityId", '' AS portion,
+           to_char(stored.day, 'YYYY-MM-DD') AS day, stored.total, stored.passed, stored.failed,
+           stored.flaky, stored.skipped, stored.avg_duration_ms AS "avgDurationMs",
+           stored.duration_samples AS "durationSamples", stored.duration_ms AS "durationMs",
+           stored.first_attempt_runs AS "firstAttemptRuns",
+           stored.first_attempt_failed_runs AS "firstAttemptFailedRuns",
+           stored.rerun_count AS "rerunCount", stored.rerun_ms AS "rerunMs"
+    FROM ${wantedDays(changed)}
+    JOIN daily_test_stats stored ON stored.test_identity_id = wanted.test_identity_id
+      AND stored.day = wanted.day
+  `
+  return groupHistories(rows.map((row) => ({ ...row, durationMs: durationOf(row) })))
 }
 
 const rowsOf = (histories: Histories): string =>
@@ -429,10 +485,9 @@ const changeTests = async (
   tenant: DailyStatsTenant,
   changed: ChangedDays,
 ): Promise<void> => {
-  const days = daysOf(changed.gained, changed.lost)
-  const ids = testsOf(changed)
-  const stored = await readStoredHistories(prisma, ids, days)
-  const shown = await readShownHistories(prisma, tenant.projectId, ids, days)
+  const days = changedTestDays(changed.gained, changed.lost)
+  const stored = await readStoredDays(prisma, days)
+  const shown = await readShownDays(prisma, tenant.projectId, days)
   await writeHistories(prisma, tenant, changeHistories(changed, testOf, stored, shown))
 }
 

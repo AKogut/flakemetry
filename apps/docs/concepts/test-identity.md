@@ -43,7 +43,7 @@ right: the new file gets its own identity and takes the runs that came through i
 keeps the rest. It is recorded as a split without a user. Two tests that a person merged stay merged.
 
 Earlier versions did not look for the old file and joined such tests. They are separate again from
-their next run on. Their old runs stay with one of them, because nothing recorded which file each run
+their next run on. When many of them have a long history, it takes a few runs until all are. Their old runs stay with one of them, because nothing recorded which file each run
 came from, and the score of that test recovers as new runs replace them.
 
 ## Parameters and variants

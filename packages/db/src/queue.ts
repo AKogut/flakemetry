@@ -26,6 +26,16 @@ export interface QueuedJob {
   createdAt: Date
 }
 
+export interface DeadLetteredJob {
+  id: string
+  attempts: number
+  error: string
+}
+
+interface TakenJob extends QueuedJob {
+  gaveUp: string | null
+}
+
 export interface IngestionQueueOptions {
   visibilityTimeoutMs?: number
   maxAttempts?: number
@@ -37,6 +47,9 @@ const DEFAULTS = {
   maxAttempts: 5,
   baseBackoffMs: 2_000,
 }
+
+const GAVE_UP =
+  'the worker stopped before it finished this run, and the run has no attempts left. It may have run out of memory'
 
 const MAX_IDEMPOTENCY_KEY_LENGTH = 128
 const SIBLING_SUFFIX_LENGTH = 12
@@ -131,16 +144,24 @@ export class IngestionQueue {
     return { jobId: redelivered.id, deduplicated: true }
   }
 
-  async dequeue(limit = 1): Promise<QueuedJob[]> {
+  private async take(limit: number): Promise<TakenJob[]> {
     const timeout = `${this.options.visibilityTimeoutMs} milliseconds`
-    return this.prisma.$queryRaw<QueuedJob[]>`
+    const { maxAttempts } = this.options
+    return this.prisma.$queryRaw<TakenJob[]>`
       WITH next_jobs AS MATERIALIZED (
-        SELECT id FROM ingestion_job
+        SELECT id, attempts >= ${maxAttempts} AS exhausted FROM ingestion_job
         WHERE status IN ('pending', 'processing')
           AND visible_at <= now() + '1 millisecond'::interval
         ORDER BY visible_at ASC
         LIMIT ${limit}
         FOR UPDATE SKIP LOCKED
+      ),
+      buried AS (
+        UPDATE ingestion_job
+        SET status = 'dead', last_error = ${GAVE_UP}, updated_at = now()
+        FROM next_jobs
+        WHERE ingestion_job.id = next_jobs.id AND next_jobs.exhausted
+        RETURNING ingestion_job.*
       ),
       claimed AS (
         UPDATE ingestion_job
@@ -149,26 +170,38 @@ export class IngestionQueue {
             visible_at = now() + ${timeout}::interval,
             updated_at = now()
         FROM next_jobs
-        WHERE ingestion_job.id = next_jobs.id
-        RETURNING ingestion_job.id, org_id AS "orgId", project_id AS "projectId",
-                  idempotency_key AS "idempotencyKey", payload, attempts,
-                  created_at AS "createdAt"
+        WHERE ingestion_job.id = next_jobs.id AND NOT next_jobs.exhausted
+        RETURNING ingestion_job.*
       )
-      SELECT * FROM claimed ORDER BY "createdAt" ASC
+      SELECT id, org_id AS "orgId", project_id AS "projectId",
+             idempotency_key AS "idempotencyKey", payload, attempts, created_at AS "createdAt",
+             NULL AS "gaveUp"
+      FROM claimed
+      UNION ALL
+      SELECT id, org_id, project_id, idempotency_key, NULL, attempts, created_at, last_error
+      FROM buried
+      ORDER BY "createdAt" ASC
     `
   }
 
-  async renew(job: Pick<QueuedJob, 'id' | 'attempts'>): Promise<boolean> {
-    const timeout = `${this.options.visibilityTimeoutMs} milliseconds`
-    const renewed = await this.prisma.$executeRaw`
-      UPDATE ingestion_job
-      SET visible_at = now() + ${timeout}::interval,
-          updated_at = now()
-      WHERE id = ${job.id}::uuid
-        AND status = 'processing'
-        AND attempts = ${job.attempts}
-    `
-    return renewed === 1
+  async dequeue(
+    limit = 1,
+    onDeadLetter: (job: DeadLetteredJob) => void = () => {},
+  ): Promise<QueuedJob[]> {
+    const jobs: QueuedJob[] = []
+    let mayHaveMore = true
+    while (mayHaveMore && jobs.length < limit) {
+      mayHaveMore = false
+      for (const { gaveUp, ...job } of await this.take(limit - jobs.length)) {
+        if (gaveUp === null) {
+          jobs.push(job)
+          continue
+        }
+        onDeadLetter({ id: job.id, attempts: job.attempts, error: gaveUp })
+        mayHaveMore = true
+      }
+    }
+    return jobs
   }
 
   async complete(jobId: string): Promise<void> {
