@@ -68,8 +68,8 @@ export const runEval = async (
   const scored: CaseScore[] = []
 
   for (const testCase of cases) {
-    const outcome = await analyzeFailure(provider, testCase.input)
-    scored.push({ id: testCase.id, ...scoreAnalysis(outcome?.analysis ?? null, testCase.expect) })
+    const { analysis } = await analyzeFailure(provider, testCase.input)
+    scored.push({ id: testCase.id, ...scoreAnalysis(analysis, testCase.expect) })
   }
 
   const answered = scored.filter((entry) => entry.answered).length

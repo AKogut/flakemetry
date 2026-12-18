@@ -1,7 +1,9 @@
 import {
   analyzeFailure,
+  isReadable,
   type LlmProvider,
   type PriorAnalysis,
+  type RcaAnswer,
   type RcaInput,
   type RcaOutcome,
   scrubText,
@@ -10,10 +12,16 @@ import {
 import { KNOWN_ISSUE_MODEL } from '@flakemetry/contracts'
 import { computeErrorSignature, type ErrorSignatureResult, errorTokens } from '@flakemetry/core'
 import type { PrismaClient } from '@flakemetry/db'
-import { TEST_HISTORY_LIMIT, TEST_HISTORY_ORDER } from '@flakemetry/queries'
+import {
+  startOfUtcDay,
+  TEST_HISTORY_LIMIT,
+  TEST_HISTORY_ORDER,
+  tokensSpentSince,
+} from '@flakemetry/queries'
 
 import { assignCluster, recordClusterOccurrence, resolveClusterThreshold } from './clustering'
 import type { EventBus } from './events'
+import { createProviderPause, type ProviderPause } from './provider-pause'
 import { workerMetrics } from './telemetry'
 
 export { resolveClusterThreshold }
@@ -68,6 +76,7 @@ export interface RcaContext {
   dailyTokenBudget?: number
   events?: EventBus
   deadline?: Date
+  providerPause?: ProviderPause
 }
 
 const LEASE_SPENT = "the job's lease has no time left for analysis"
@@ -80,9 +89,6 @@ const abortAt = (deadline: Date): AbortSignal => {
   ).unref()
   return controller.signal
 }
-
-const startOfUtcDay = (now: Date): Date =>
-  new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
 
 export interface AnalysisSubject {
   signatureId: string
@@ -102,29 +108,28 @@ interface SignatureGroup extends AnalysisSubject {
 
 /**
  * Reuses a cluster's known-issue answer instead of paying for a fresh analysis.
- * Returns false when the cluster has no known issue, or when this execution already
- * carries a report. No notification is emitted: a failure we already recognise is
+ * No notification is emitted: a failure we already recognise is
  * exactly the noise the known-issue path exists to remove.
  */
 const explainFromKnownIssue = async (
   prisma: PrismaClient,
   ctx: RcaContext,
   group: SignatureGroup,
-): Promise<boolean> => {
-  if (!group.clusterId) return false
+): Promise<void> => {
+  if (!group.clusterId) return
 
   const cluster = await prisma.errorCluster.findFirst({
     where: { id: group.clusterId, projectId: ctx.projectId },
     select: { knownIssueRef: true },
   })
   const knownIssueRef = cluster?.knownIssueRef
-  if (!knownIssueRef) return false
+  if (!knownIssueRef) return
 
   const existing = await prisma.rcaReport.findUnique({
     where: { executionId: group.representative.executionId },
     select: { id: true },
   })
-  if (existing) return true
+  if (existing) return
 
   const prior = await prisma.rcaReport.findFirst({
     where: { projectId: ctx.projectId, signature: { clusterId: group.clusterId } },
@@ -160,7 +165,6 @@ const explainFromKnownIssue = async (
   })
 
   workerMetrics.rcaSkipped.add(1)
-  return true
 }
 
 const PRIOR_FIELDS = {
@@ -310,6 +314,98 @@ export const saveAnalysis = async (
   })
 }
 
+const MINUTE_MS = 60 * 1000
+const DAY_MS = 24 * 60 * MINUTE_MS
+const CLAIM_WITHOUT_A_DEADLINE_MS = 10 * MINUTE_MS
+
+export const waitAfterUnusedAnswers = (count: number): number =>
+  Math.min(DAY_MS * 2 ** (count - 1), 7 * DAY_MS)
+
+export const waitAfterFailedRequests = (count: number): number =>
+  count < 2 ? 0 : Math.min(5 * MINUTE_MS * 2 ** (count - 2), DAY_MS)
+
+interface Attempts {
+  unusedAnswers: number
+  failedRequests: number
+}
+
+const dueForAnalysis = async (
+  prisma: PrismaClient,
+  signatureIds: string[],
+  now: Date,
+): Promise<Map<string, Attempts>> => {
+  const due = await prisma.errorSignature.findMany({
+    where: {
+      id: { in: signatureIds },
+      rcaReports: { none: {} },
+      OR: [{ analysisAfter: null }, { analysisAfter: { lte: now } }],
+    },
+    select: { id: true, unusedAnswers: true, failedRequests: true },
+  })
+  return new Map(due.map(({ id, ...attempts }) => [id, attempts]))
+}
+
+const claimAnalysis = async (
+  prisma: PrismaClient,
+  signatureId: string,
+  now: Date,
+  until: Date,
+): Promise<boolean> => {
+  const claimed = await prisma.$executeRaw`
+    UPDATE error_signature SET analysis_after = ${until}::timestamp(3)
+    WHERE id = ${signatureId}::uuid
+      AND (analysis_after IS NULL OR analysis_after <= ${now}::timestamp(3))
+      AND NOT EXISTS (SELECT 1 FROM rca_report WHERE signature_id = ${signatureId}::uuid)
+  `
+  return claimed === 1
+}
+
+const recordUnusedAnswer = async (
+  prisma: PrismaClient,
+  ctx: RcaContext,
+  signatureId: string,
+  attempts: Attempts,
+  answer: RcaAnswer,
+): Promise<void> => {
+  const unusedAnswers = attempts.unusedAnswers + 1
+  await prisma.$transaction([
+    prisma.rcaUnusedAnswer.create({
+      data: {
+        orgId: ctx.orgId,
+        projectId: ctx.projectId,
+        signatureId,
+        llmModel: answer.model,
+        promptVersion: answer.promptVersion,
+        tokenCost: answer.tokenCost,
+      },
+    }),
+    prisma.errorSignature.update({
+      where: { id: signatureId },
+      data: {
+        unusedAnswers,
+        failedRequests: 0,
+        analysisAfter: new Date(ctx.now.getTime() + waitAfterUnusedAnswers(unusedAnswers)),
+      },
+    }),
+  ])
+}
+
+const recordFailedRequest = async (
+  prisma: PrismaClient,
+  ctx: RcaContext,
+  signatureId: string,
+  attempts: Attempts,
+): Promise<void> => {
+  const failedRequests = attempts.failedRequests + 1
+  await prisma.errorSignature.update({
+    where: { id: signatureId },
+    data: {
+      failedRequests,
+      analysisAfter: new Date(ctx.now.getTime() + waitAfterFailedRequests(failedRequests)),
+    },
+  })
+}
+
 export const processFailures = async (
   prisma: PrismaClient,
   ctx: RcaContext,
@@ -402,27 +498,43 @@ export const processFailures = async (
   // keeps repeat failures labelled, so it runs before the provider is even considered:
   // known failures are explained whether or not AI is configured or in budget.
   // Deliberately not restricted to new signatures. A repeat of a signature we already
-  // know is exactly the case this exists for, and the analysis path skips those
-  // entirely — so without this they would carry no explanation at all.
-  for (const group of groups.values()) {
-    if (!group.clusterId) continue
-    const explained = await explainFromKnownIssue(prisma, ctx, group)
-    if (explained) group.isNew = false
-  }
+  // know is exactly the case this exists for, and the analysis path skips those that
+  // have a report — so without this they would carry no explanation of their own.
+  for (const group of groups.values()) await explainFromKnownIssue(prisma, ctx, group)
 
   const provider = ctx.provider
   const budget = ctx.dailyTokenBudget ?? 0
   if (!provider || !ctx.aiEnabled || budget <= 0) return
 
-  const spentAgg = await prisma.rcaReport.aggregate({
-    where: { projectId: ctx.projectId, createdAt: { gte: startOfUtcDay(ctx.now) } },
-    _sum: { tokenCost: true },
-  })
-  let spent = spentAgg._sum.tokenCost ?? 0
-  let outOfTime = 0
+  const due = await dueForAnalysis(
+    prisma,
+    [...groups.values()].map((group) => group.signatureId),
+    ctx.now,
+  )
+  const candidates = [...groups.values()]
+    .filter((group) => due.has(group.signatureId))
+    .sort((a, b) => Number(b.isNew) - Number(a.isNew))
+  const today = startOfUtcDay(ctx.now)
+  const pause = ctx.providerPause ?? createProviderPause()
+  const leave = (count: number, reason: string): void => {
+    workerMetrics.rcaSkipped.add(count)
+    process.stderr.write(
+      `worker: rca left ${count} signature(s) in project ${ctx.projectId} for later: ${reason}\n`,
+    )
+  }
 
-  for (const group of groups.values()) {
-    if (!group.isNew) continue
+  for (const [index, group] of candidates.entries()) {
+    const { signatureId } = group
+    const attempts = due.get(signatureId)!
+    if (ctx.deadline && ctx.deadline.getTime() <= Date.now()) {
+      leave(candidates.length - index, LEASE_SPENT)
+      break
+    }
+    if (pause.isOn()) {
+      leave(candidates.length - index, 'the model provider does not answer')
+      break
+    }
+    const spent = await tokensSpentSince(prisma, ctx.projectId, today)
     if (spent >= budget) {
       workerMetrics.rcaBudgetExhausted.add(1)
       // Said out loud, not only counted. A metric nobody self-hosting is scraping is the
@@ -431,54 +543,49 @@ export const processFailures = async (
       ctx.events?.emit('ai.budget.spent', { projectId: ctx.projectId, spent, budget })
       break
     }
-    if (ctx.deadline && ctx.deadline.getTime() <= Date.now()) {
-      outOfTime += 1
-      continue
-    }
 
-    const alreadyReported = await prisma.rcaReport.findFirst({
-      where: { signatureId: group.signatureId },
-      select: { id: true },
-    })
-    if (alreadyReported) continue
+    const claimedUntil = ctx.deadline ?? new Date(ctx.now.getTime() + CLAIM_WITHOUT_A_DEADLINE_MS)
+    if (!(await claimAnalysis(prisma, signatureId, ctx.now, claimedUntil))) continue
 
     const evidence = await evidenceFor(prisma, ctx.projectId, group)
-    let outcome
+    const lease = ctx.deadline ? abortAt(ctx.deadline) : null
+    let answer: RcaAnswer
     try {
-      outcome = await analyzeFailure(
+      answer = await analyzeFailure(
         provider,
         rcaInputFor(group.representative, evidence),
-        ctx.deadline ? { signal: abortAt(ctx.deadline) } : {},
+        lease ? { signal: lease } : {},
       )
     } catch (error) {
       workerMetrics.rcaSkipped.add(1)
       process.stderr.write(
-        `worker: rca failed for signature ${group.signatureId}: ${error instanceof Error ? error.message : String(error)}\n`,
+        `worker: rca failed for signature ${signatureId}: ${error instanceof Error ? error.message : String(error)}\n`,
       )
+      if (!lease?.aborted) pause.failed()
+      await recordFailedRequest(prisma, ctx, signatureId, attempts)
       continue
     }
-    if (!outcome) {
+    pause.answered()
+    if (!isReadable(answer)) {
       workerMetrics.rcaSkipped.add(1)
+      await recordUnusedAnswer(prisma, ctx, signatureId, attempts, answer)
       continue
     }
 
-    await saveAnalysis(prisma, ctx, group, evidence.similarPast, outcome)
+    try {
+      await saveAnalysis(prisma, ctx, group, evidence.similarPast, answer)
+    } catch (error) {
+      await recordUnusedAnswer(prisma, ctx, signatureId, attempts, answer)
+      throw error
+    }
 
-    spent += outcome.tokenCost
     workerMetrics.rcaGenerated.add(1)
     ctx.events?.emit('rca.created', {
       executionId: group.representative.executionId,
       projectId: ctx.projectId,
-      signatureId: group.signatureId,
-      model: outcome.model,
-      tokenCost: outcome.tokenCost,
+      signatureId,
+      model: answer.model,
+      tokenCost: answer.tokenCost,
     })
-  }
-
-  if (outOfTime > 0) {
-    workerMetrics.rcaSkipped.add(outOfTime)
-    process.stderr.write(
-      `worker: rca skipped ${outOfTime} new signature(s) in project ${ctx.projectId}: ${LEASE_SPENT}\n`,
-    )
   }
 }

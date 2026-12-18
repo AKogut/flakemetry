@@ -6,6 +6,7 @@ import { ASSEMBLY_DEFAULTS, type AssemblyOptions, settleStagedTraces } from './a
 import type { EventBus } from './events'
 import { loadScoringPolicy, type ScoringPolicy } from './policy'
 import { processJob } from './processor'
+import { createProviderPause } from './provider-pause'
 import { workerMetrics } from './telemetry'
 
 export interface WorkerOptions {
@@ -40,6 +41,7 @@ export const createWorker = (
   const batchSize = options.batchSize ?? 5
   const now = options.now ?? (() => new Date())
   const provider = options.provider !== undefined ? options.provider : resolveProvider(process.env)
+  const providerPause = createProviderPause()
   const staging = options.staging ?? new OtlpStaging(prisma)
   const assembly: AssemblyOptions = { ...ASSEMBLY_DEFAULTS, ...options.assembly }
   let running = false
@@ -78,6 +80,7 @@ export const createWorker = (
           threshold: policy.threshold,
           minSamples: policy.minSamples,
           provider,
+          providerPause,
           aiEnabled: policy.aiEnabled,
           aiDailyTokenBudget: policy.dailyTokenBudget,
           quarantineEnabled: policy.quarantineEnabled,

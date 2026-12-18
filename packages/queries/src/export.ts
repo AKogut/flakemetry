@@ -87,6 +87,13 @@ export const EXPORT_DATASETS: readonly ExportDataset[] = [
     keys: byId,
     cleared: ['token_cost'],
   },
+  {
+    name: 'rca_unused_answer',
+    table: 'rca_unused_answer',
+    filterColumn: 'project_id',
+    keys: byId,
+    cleared: ['token_cost'],
+  },
   { name: 'rca_feedback', table: 'rca_feedback', filterColumn: 'project_id', keys: byId },
   {
     name: 'daily_test_stats',

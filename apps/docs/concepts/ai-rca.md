@@ -8,9 +8,13 @@ structured **likely cause + suggested action**, without sending every failure to
 
 Sending every failure to a model would be slow and expensive. Instead, failures are
 **normalized** (secrets and PII scrubbed, volatile detail stripped) and **clustered by
-error signature**. Only a genuinely _new_ signature reaches the model; a failure with a
-signature seen before shows the analysis that signature already has. Root-cause without a
+error signature**. Only a signature without an analysis reaches the model; a failure with a
+signature analysed before shows the analysis that signature already has. Root-cause without a
 per-failure bill.
+
+A signature can be left without an analysis: the provider was down, the budget of the day was spent,
+the job ran out of time, or AI analysis was still off. It is analysed the next time the failure
+comes back, after the signatures that are new in that run.
 
 A cluster is wider than a signature: it groups signatures with similar wording. A new signature in
 a known cluster is still analysed, with the cluster's earlier analyses shown to the model, unless
@@ -26,11 +30,27 @@ run: ids, durations, counts, line numbers and quoted values. Two details stay in
 
 ## Budget-gated and provider-agnostic
 
-AI RCA is off until a provider is configured. When on, the worker sends only new
-deduplicated signatures and **stops for the day once the token budget is spent**, so the
-cost is bounded and predictable. The provider is pluggable — hosted **Claude**, a local
+AI RCA is off until a provider is configured. When on, the worker sends only deduplicated
+signatures without an analysis and **stops for the day once the token budget is spent**, so the
+cost is bounded and predictable. The day is a UTC day. The tokens of every answer count, also when
+the answer is not a readable analysis. A request that fails or is cut off returns no token count,
+so it cannot be counted.
+
+The provider is pluggable — hosted **Claude**, a local
 **Ollama** model, or any server that speaks the **OpenAI** chat completions API, such as vLLM or
 LM Studio — so you can keep failure data entirely on your own infrastructure.
+
+## When there is no answer, or an unreadable one
+
+- **An answer that cannot be read** is paid for. The same signature is asked about again after one
+  day, then after two, four and seven days.
+- **A request that fails** is tried again the next time the failure comes back. After a second
+  failure it waits 5 minutes, and then twice as long each time, up to a day.
+- **A provider that is down** is not asked for every failure. After two failed requests in a row a
+  worker makes none for a minute. The pause doubles while the provider stays down, up to an hour,
+  and ends with the first answer.
+
+Runs are processed as usual in all of these cases.
 
 ## What the model is sent
 
@@ -48,7 +68,7 @@ test in the error itself, and those lines are part of it.
 
 ## What you get
 
-For each new signature the RCA panel offers a concise, structured explanation: the likely
+For each signature the RCA panel offers a concise, structured explanation: the likely
 cause and a suggested next action, grounded in the normalized failure and its history. It
 is a starting point that collapses the first 20 minutes of triage, not a replacement for
 judgement.
@@ -86,7 +106,8 @@ A local model on CPU is slower than a hosted one: on four cores a 7B model took 
 a typical demo failure and up to 51 for the slowest. The Ollama provider allows two minutes
 an analysis by default. Analysis happens inside the job that processes the run, so it also
 stops when four fifths of the job's lease has passed. A slow model then leaves some new
-failures without an analysis, but it never makes another worker pick the same run up again.
+failures without an analysis until they come back, but it never makes another worker pick the same
+run up again.
 The [Configuration reference](/reference/configuration#ai-root-cause-analysis) has the
 settings.
 

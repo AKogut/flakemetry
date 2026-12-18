@@ -40,7 +40,7 @@ import {
   getSuiteHealth,
   getTestLeaderboards,
 } from '../trends'
-import { getProjectUsage } from '../usage'
+import { getProjectUsage, tokensSpentSince } from '../usage'
 import { getWorkspaceUsage } from '../workspace-usage'
 
 const hasDb = Boolean(process.env.DATABASE_URL)
@@ -477,6 +477,24 @@ describe.skipIf(!hasDb)('tenant isolation', { timeout: 180_000 }, () => {
 
       expect(candidate).toMatchObject({ latestFailureId: stray.id, rcaReportId: null })
       expect(mentionsOther(candidate)).toEqual([])
+    })
+
+    it('tokensSpentSince leaves out what another project spent', async () => {
+      const since = new Date(0)
+      const before = await tokensSpentSince(prisma, a.projectId, since)
+      await prisma.rcaUnusedAnswer.create({
+        data: {
+          orgId: b.orgId,
+          projectId: b.projectId,
+          signatureId: b.signatureId,
+          llmModel: 'test',
+          promptVersion: 'v4',
+          tokenCost: 999,
+        },
+      })
+
+      expect(await tokensSpentSince(prisma, a.projectId, since)).toBe(before)
+      expect(await tokensSpentSince(prisma, b.projectId, since)).toBe(before + 999)
     })
 
     it('loadRunFailures finds nothing for a run from another project', async () => {

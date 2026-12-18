@@ -43,7 +43,7 @@ const instruments = (meter: Meter) => ({
     description: 'root-cause analyses produced by the LLM',
   }),
   rcaSkipped: meter.createCounter('flakemetry.worker.rca_skipped', {
-    description: 'RCA attempts whose model output could not be parsed',
+    description: 'RCA attempts that ended without an analysis, or were left for later',
   }),
   rcaBudgetExhausted: meter.createCounter('flakemetry.worker.rca_budget_exhausted', {
     description: 'RCA runs skipped because the daily token budget was spent',
