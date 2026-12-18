@@ -73,6 +73,9 @@ jobs:
 
       - run: node --test 'scripts/**/*.test.mjs'
 
+      - name: No source file holds a NUL byte
+        run: node scripts/check-nul-bytes.mjs
+
       - run: pnpm turbo run build lint typecheck ${{ github.event_name == 'pull_request' && '--affected' || '' }}
         env:
           TURBO_SCM_BASE: origin/main
