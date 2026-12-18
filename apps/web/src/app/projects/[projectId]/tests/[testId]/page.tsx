@@ -26,6 +26,7 @@ import { mergeTestIdentity, splitTestIdentity, unmergeTestIdentity } from '@/lib
 import { setTestQuarantine } from '@/lib/actions/quarantine'
 import { updateClusterKnownIssue } from '@/lib/actions/rca'
 import { formatExecutionDuration, formatPercent, formatWhen, testLocation } from '@/lib/format'
+import { isId } from '@/lib/ids'
 import { describeRelatedFailures } from '@/lib/related-failures'
 import { requireProjectViewer } from '@/lib/viewer'
 
@@ -50,6 +51,7 @@ export default async function TestDetailPage({
   const { project: access, user, isMember } = await requireProjectViewer(projectId)
   const canSplit = isMember && (access.role === 'owner' || access.role === 'admin')
 
+  if (!isId(testId)) notFound()
   const test = await getTest(prisma, projectId, testId, TEST_HISTORY_LIMIT)
   const bisect = await getFlakeBisect(prisma, projectId, testId)
   const tracker = await prisma.trackerIssue.findUnique({
