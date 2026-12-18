@@ -1,4 +1,4 @@
-import spawn from 'cross-spawn'
+import { spawn } from 'cross-spawn'
 
 const COMMAND_NOT_FOUND = 127
 const COMMAND_NOT_EXECUTABLE = 126
