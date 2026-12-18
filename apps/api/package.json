@@ -55,7 +55,7 @@
     "@opentelemetry/exporter-metrics-otlp-http": "^0.302.0",
     "@opentelemetry/resources": "^3.1.2",
     "@opentelemetry/sdk-metrics": "^3.1.2",
-    "@trpc/server": "^11.36.13",
+    "@trpc/server": "^11.36.14",
     "fastify": "^5.12.9",
     "protobufjs": "^8.8.1",
     "zod": "^4.6.7"
