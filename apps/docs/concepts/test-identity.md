@@ -50,7 +50,13 @@ came from, and the score of that test recovers as new runs replace them.
 
 Parameters are part of the identity. Each set of them has its own history and its own score, and
 the test's page lists the sets that share a suite and a title side by side. Adding a
-parameter to a test that had none therefore starts a new identity.
+parameter to a test that had none therefore starts a new identity. Values inside lists and objects
+count too, and the order of the keys does not.
+
+Earlier versions ignored the keys inside nested objects, so cases such as `{ user: { role: 'admin' } }`
+and `{ user: { role: 'guest' } }` shared one history. They are separate from their next run on. The
+case that was reported first keeps the shared history and the quarantine, and each other case starts
+a new one. The old runs stay together, because nothing recorded which case each of them was.
 
 A [variant](/guide/reporters#variants), such as the browser or platform, is a parameter. Each
 one is scored separately, so a test that always fails on one browser reads as a failure there

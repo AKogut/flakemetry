@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 
-import type { JsonRecord } from '@flakemetry/contracts'
+import type { JsonRecord, JsonValue } from '@flakemetry/contracts'
 
 export const normalizeFilePath = (filePath: string): string => {
   const segments: string[] = []
@@ -15,9 +15,18 @@ export const normalizeFilePath = (filePath: string): string => {
   return segments.join('/').toLowerCase()
 }
 
+const canonicalJson = (value: JsonValue): string => {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value)
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`
+  const entries = Object.keys(value)
+    .sort()
+    .map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key]!)}`)
+  return `{${entries.join(',')}}`
+}
+
 export const hashParams = (params: JsonRecord | null | undefined): string | null => {
   if (!params || Object.keys(params).length === 0) return null
-  const canonical = JSON.stringify(params, Object.keys(params).sort())
+  const canonical = canonicalJson(JSON.parse(JSON.stringify(params)) as JsonValue)
   return createHash('sha256').update(canonical).digest('hex').slice(0, 16)
 }
 
