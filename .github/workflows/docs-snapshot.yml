@@ -27,12 +27,13 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  snapshot:
-    name: snapshot
+  build:
+    name: build
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      actions: write
+    timeout-minutes: 15
+    outputs:
+      label: ${{ steps.label.outputs.value }}
+      sha: ${{ steps.label.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,8 +46,6 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
-
-      - run: pnpm install --frozen-lockfile
 
       - name: Label
         id: label
@@ -61,16 +60,44 @@ jobs:
           echo "value=$label" >> "$GITHUB_OUTPUT"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
+      - run: pnpm install --frozen-lockfile
+
       - run: pnpm turbo run build --filter @flakemetry/docs
         env:
           DOCS_VERSION: ${{ steps.label.outputs.value }}
 
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docs-snapshot
+          path: apps/docs/.vitepress/dist
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  store:
+    name: store
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: docs-snapshot
+          path: ${{ runner.temp }}/site
+
       - name: Store on the docs-snapshots branch
         env:
           GH_TOKEN: ${{ github.token }}
-          LABEL: ${{ steps.label.outputs.value }}
-          SHA: ${{ steps.label.outputs.sha }}
+          LABEL: ${{ needs.build.outputs.label }}
+          SHA: ${{ needs.build.outputs.sha }}
         run: |
+          if ! [[ "$LABEL" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+            echo "::error::a snapshot label is a date, YYYY-MM-DD, not '$LABEL'"
+            exit 1
+          fi
           gh auth setup-git
           remote="https://github.com/${GITHUB_REPOSITORY}.git"
           store="$RUNNER_TEMP/store"
@@ -82,7 +109,7 @@ jobs:
           fi
           rm -rf "$store/v/$LABEL"
           mkdir -p "$store/v"
-          cp -R apps/docs/.vitepress/dist "$store/v/$LABEL"
+          cp -R "$RUNNER_TEMP/site" "$store/v/$LABEL"
           cd "$store"
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
