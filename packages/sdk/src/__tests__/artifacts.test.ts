@@ -1,7 +1,9 @@
 import {
   type ArtifactPresignRequest,
+  artifactPresignRequestSchema,
   type ArtifactRef,
   MAX_ARTIFACT_BYTES,
+  MAX_ARTIFACT_NAME_LENGTH,
   MAX_ARTIFACTS_PER_PRESIGN,
   sanitizeObjectKeySegment,
 } from '@flakemetry/contracts'
@@ -117,6 +119,38 @@ describe('uploadArtifacts', () => {
     })
 
     expect(result).toEqual({ uploaded: 1, skipped: 2 })
+  })
+
+  it('stores an artifact whose name is over the limit, beside the others', async () => {
+    const tooLong = `${'a'.repeat(MAX_ARTIFACT_NAME_LENGTH)}.png`
+    const refs: ArtifactRef[] = ['shot.png', tooLong, tooLong].map((name, index) => ({
+      name,
+      contentType: 'image/png',
+      path: `r/${index}.png`,
+    }))
+    const answer = makeFetch([])
+    const asLimited = (async (url: string, init: RequestInit) => {
+      const isPresign = url.endsWith('/v1/artifacts/presign')
+      if (
+        isPresign &&
+        !artifactPresignRequestSchema.safeParse(JSON.parse(String(init.body))).success
+      )
+        return new Response(null, { status: 400 })
+      return answer(url, init)
+    }) as typeof fetch
+
+    const result = await uploadArtifacts({
+      endpoint: 'http://api.local',
+      token: 'fmk_x',
+      idempotencyKey: 'k12345678',
+      rootDir: '/repo',
+      executions: [{ artifacts: refs }],
+      deps: { fetchImpl: asLimited, readFile },
+    })
+
+    expect(result).toEqual({ uploaded: 3, skipped: 0 })
+    expect(new Set(refs.map((ref) => ref.key)).size).toBe(3)
+    expect(refs.map((ref) => ref.name)).toEqual(['shot.png', tooLong, tooLong])
   })
 
   it('throws when presign is rejected', async () => {
