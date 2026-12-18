@@ -264,8 +264,8 @@ export default async function PolicyPage({
               </div>
               <Effective value={eff.aiRcaEnabled.value} source={eff.aiRcaEnabled.source} />
               <p className="policy-help">
-                When on, each new failure signature gets an AI root-cause analysis. Enforced by the
-                worker.
+                When on, each failure signature without an analysis gets one from the AI provider.
+                Enforced by the worker.
               </p>
               <EnvNote source={eff.aiRcaEnabled.source} />
             </div>

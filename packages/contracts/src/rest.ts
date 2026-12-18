@@ -191,7 +191,7 @@ export const REST_ENDPOINTS: readonly RestEndpoint[] = [
     summary: 'Upload the repository CODEOWNERS file so tests can be attributed to their owners.',
     auth: 'ingest-token',
     request: { name: 'CodeownersUpload', schema: codeownersUploadSchema },
-    response: '`{ ok: true }`',
+    response: '`{ ok: true }`. `400` with the reason when the file is not text in UTF-8',
   },
   {
     method: 'PUT',
