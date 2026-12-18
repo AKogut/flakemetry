@@ -7,6 +7,7 @@ import {
   computeFingerprint,
   hashParams,
   resolveIdentities,
+  storedName,
 } from '@flakemetry/core'
 import {
   countStatuses,
@@ -167,7 +168,13 @@ export const processJob = async (
         title: execution.title,
         paramsHash,
       })
-      return { execution, paramsHash, fingerprint }
+      const stored = {
+        ...execution,
+        filePath: storedName(execution.filePath),
+        suite: storedName(execution.suite),
+        title: storedName(execution.title),
+      }
+      return { execution: stored, paramsHash, fingerprint }
     })
 
     const fingerprints = [...new Set(prepared.map((item) => item.fingerprint))]
