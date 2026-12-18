@@ -63,6 +63,16 @@ describe.skipIf(!hasDb)('tenant isolation', () => {
     await expect(requireProjectAccess(alice.userId, bob.projectId)).rejects.toThrow(/NEXT_REDIRECT/)
   })
 
+  it('treats an id that is not one as a project nobody can open', async () => {
+    const alice = await seedWorkspace('alice')
+
+    for (const id of ['not-a-project', '', `${alice.projectId}x`]) {
+      await expect(requireProjectAccess(alice.userId, id)).rejects.toThrow(/NEXT_REDIRECT/)
+      expect(await resolveProjectViewer(alice.userId, id)).toBeNull()
+      expect(await resolveProjectViewer(null, id)).toBeNull()
+    }
+  })
+
   it('refuses access once the membership is removed', async () => {
     const alice = await seedWorkspace('alice')
     await prisma.membership.deleteMany({ where: { userId: alice.userId } })

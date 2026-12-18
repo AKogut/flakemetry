@@ -13,6 +13,7 @@ import {
   runStatusDot,
   testLocation,
 } from '@/lib/format'
+import { isId } from '@/lib/ids'
 import {
   type CountMeaning,
   describeCounts,
@@ -220,7 +221,7 @@ export default async function RunPage({
   const { projectId, runId } = await params
   await requireProjectViewer(projectId)
 
-  const run = await getRun(prisma, projectId, runId)
+  const run = isId(runId) ? await getRun(prisma, projectId, runId) : null
   if (!run) notFound()
 
   const tests = groupRunTests(run.executions)
