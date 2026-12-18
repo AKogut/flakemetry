@@ -1,6 +1,13 @@
+import * as cheerio from 'cheerio'
 import { describe, expect, it } from 'vitest'
 
-import { pageFileFor, relativeLink, selectedExecutionOf, testCaseIdOf } from '../lib/site.mjs'
+import {
+  pageFileFor,
+  pointsAtApp,
+  relativeLink,
+  selectedExecutionOf,
+  testCaseIdOf,
+} from '../lib/site.mjs'
 
 const BASE = '/projects/11111111-1111-4111-8111-111111111111'
 const TEST = '22222222-2222-4222-8222-222222222222'
@@ -88,5 +95,33 @@ describe('testCaseIdOf', () => {
     expect(testCaseIdOf('test_TC_AUTH_001_validLogin')).toBe('TC-AUTH-001')
     expect(testCaseIdOf('TC_AUTH_001_successfulLogin')).toBe('TC-AUTH-001')
     expect(testCaseIdOf('something else')).toBeNull()
+  })
+})
+
+describe('pointsAtApp', () => {
+  const WEB = 'http://localhost:3000'
+  const points = (html) => pointsAtApp(cheerio.load(html), WEB)
+
+  it.each([
+    '<a href="/sign-in">Sign in</a>',
+    '<a href="/sign-in?callbackUrl=%2Fprojects">Sign in</a>',
+    '<a href="http://localhost:3000/projects">Projects</a>',
+    '<a href="https://example.com/?next=http://localhost:3000/">Next</a>',
+    '<img src="http://localhost:3000/icon.svg">',
+    '<img srcset="http://localhost:3000/a.png 1x, http://localhost:3000/b.png 2x">',
+    '<button formaction="/sign-in">Sign in</button>',
+    '<meta http-equiv="refresh" content="0;url=/sign-in">',
+  ])('finds the address in %s', (html) => {
+    expect(points(html)).toBe(true)
+  })
+
+  it.each([
+    '<td>apps/web/src/lib/__tests__/sign-in-errors.test.ts</td>',
+    '<a href="../tests/abc.html">never reads text from the address on /sign-in</a>',
+    '<svg aria-label="src/app/sign-in/page.test.ts fail rate trend"></svg>',
+    '<pre>net::ERR_CONNECTION_REFUSED at http://localhost:3000/cart</pre>',
+    '<a href="https://github.com/o/r/blob/main/src/app/sign-in/page.tsx">Source</a>',
+  ])('leaves the name of a test or a file alone in %s', (html) => {
+    expect(points(html)).toBe(false)
   })
 })

@@ -31,7 +31,7 @@ Every night [`demo.yml`](../../.github/workflows/demo.yml) does this on a clean 
 1. `collect.mjs` adds any new artifacts to the `demo-history` branch, one gzipped batch per run. Artifacts expire and history must not, so that branch is the record.
 2. `load.mjs` starts from an empty database and replays all of it through a real API and worker.
 3. [`demo-rca.ts`](../../apps/worker/src/demo-rca.ts) puts back the analyses of earlier nights and asks a model about at most ten failures that have none. See [Root-cause analysis](#root-cause-analysis).
-4. `snapshot.mjs` crawls the public read-only pages and writes a static site, then fails if a page has a broken link, a script, a form or anything shaped like a token.
+4. `snapshot.mjs` crawls the public read-only pages and writes a static site, then fails if a page has a broken link, an address of the app it was read from, a script, a form or anything shaped like a token.
 5. The docs site publishes the result under `/demo/`.
 
 Rebuilding from nothing every night means a scoring change reaches all of the history at once.
