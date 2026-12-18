@@ -5,6 +5,7 @@ import { generateWebhookSecret, isEmailAddress, isSafeWebhookUrl } from '@flakem
 import { canManage, recordAudit } from '@flakemetry/queries'
 import { revalidatePath } from 'next/cache'
 
+import { type FormState, refuse } from '../form-state'
 import { NOTIFY_EVENTS } from '../notify-events'
 import { requireUser } from '../session'
 import { requireProjectAccess } from '../tenant'
@@ -13,10 +14,20 @@ const prisma = getPrismaClient()
 
 const CHANNEL_KINDS = ['slack', 'discord', 'email', 'webhook']
 
-const isValidTarget = (kind: string, target: string): boolean =>
-  kind === 'email' ? isEmailAddress(target) : isSafeWebhookUrl(target)
+const refuseTarget = (kind: string, target: string): string | null => {
+  if (!CHANNEL_KINDS.includes(kind)) return 'Choose what kind of channel this is.'
+  if (kind === 'email') {
+    return isEmailAddress(target) ? null : 'An email channel needs an address such as qa@acme.com.'
+  }
+  return isSafeWebhookUrl(target)
+    ? null
+    : 'The webhook address has to start with https:// and be reachable from the internet. Addresses inside a private network are not allowed.'
+}
 
-export const createNotificationChannel = async (formData: FormData): Promise<void> => {
+export const createNotificationChannel = async (
+  _previous: FormState,
+  formData: FormData,
+): Promise<FormState> => {
   const user = await requireUser()
   const projectId = String(formData.get('projectId') ?? '')
   const project = await requireProjectAccess(user.id, projectId)
@@ -25,9 +36,8 @@ export const createNotificationChannel = async (formData: FormData): Promise<voi
   const kind = String(formData.get('kind') ?? '')
   const target = String(formData.get('target') ?? '').trim()
   const events = NOTIFY_EVENTS.filter((event) => formData.get(`event:${event}`) === 'on')
-  if (!CHANNEL_KINDS.includes(kind) || !isValidTarget(kind, target)) {
-    throw new Error('a channel needs a kind and a public https webhook URL or email address')
-  }
+  const refusal = refuseTarget(kind, target)
+  if (refusal) return refuse(formData, refusal)
 
   await prisma.notificationChannel.create({
     data: {
@@ -51,6 +61,7 @@ export const createNotificationChannel = async (formData: FormData): Promise<voi
   })
 
   revalidatePath(`/projects/${projectId}/settings/notifications`)
+  return null
 }
 
 export const deleteNotificationChannel = async (formData: FormData): Promise<void> => {

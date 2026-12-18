@@ -1,3 +1,4 @@
+import { ActionForm, FormInput } from '@/components/action-form'
 import { createProject } from '@/lib/actions/projects'
 import { requireUser } from '@/lib/session'
 import { listAccessibleProjects } from '@/lib/tenant'
@@ -66,13 +67,13 @@ export default async function ProjectsPage() {
           </ul>
 
           {canManage(workspace.role) ? (
-            <form
+            <ActionForm
               action={createProject}
               className="row-between"
               style={{ gap: '0.5rem', marginTop: '0.8rem' }}
             >
               <input type="hidden" name="orgId" value={orgId} />
-              <input
+              <FormInput
                 className="input"
                 name="projectName"
                 placeholder="New project name"
@@ -82,7 +83,7 @@ export default async function ProjectsPage() {
               <button className="btn" type="submit">
                 Add project
               </button>
-            </form>
+            </ActionForm>
           ) : null}
         </div>
       ))}

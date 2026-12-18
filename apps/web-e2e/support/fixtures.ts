@@ -1,4 +1,8 @@
+import { randomUUID } from 'node:crypto'
+
+import { createPrismaClient } from '@flakemetry/db'
 import {
+  type Browser,
   type BrowserContext,
   expect,
   type Page,
@@ -6,7 +10,7 @@ import {
   test as base,
 } from '@playwright/test'
 
-import { MEMBER, readSeeded, type Seeded } from './seeded'
+import { type Account, MEMBER, readSeeded, type Seeded, VIEWER } from './seeded'
 
 const CANCELLED = /abort|cancel/i
 
@@ -35,7 +39,25 @@ const expectNoFailedRequests = (failed: string[]): void => {
   expect(failed, 'requests to the dashboard that never got an answer').toEqual([])
 }
 
-export const test = base.extend<{ memberPage: Page }, { seeded: Seeded }>({
+const withPageOf = async (
+  account: Account,
+  { browser, baseURL }: { browser: Browser; baseURL: string | undefined },
+  use: (page: Page) => Promise<void>,
+): Promise<void> => {
+  const context = await browser.newContext({ storageState: account.storageState })
+  const failed = recordFailedRequests(context, { dashboard: baseURL ?? '', scriptsOff: false })
+  await use(await context.newPage())
+  await context.close()
+  expectNoFailedRequests(failed)
+}
+
+interface Pages {
+  memberPage: Page
+  viewerPage: Page
+  colleague: string
+}
+
+export const test = base.extend<Pages, { seeded: Seeded }>({
   seeded: [
     async ({}, use) => {
       await use(readSeeded())
@@ -50,13 +72,25 @@ export const test = base.extend<{ memberPage: Page }, { seeded: Seeded }>({
     await use(context)
     expectNoFailedRequests(failed)
   },
-  memberPage: async ({ browser, baseURL }, use) => {
-    const context = await browser.newContext({ storageState: MEMBER.storageState })
-    const failed = recordFailedRequests(context, { dashboard: baseURL ?? '', scriptsOff: false })
-    await use(await context.newPage())
-    await context.close()
-    expectNoFailedRequests(failed)
+  memberPage: ({ browser, baseURL }, use) => withPageOf(MEMBER, { browser, baseURL }, use),
+  colleague: async ({ seeded }, use) => {
+    const name = `Colleague ${randomUUID().slice(0, 8)}`
+    const prisma = createPrismaClient()
+    try {
+      const { orgId } = await prisma.project.findUniqueOrThrow({
+        where: { id: seeded.project.split('/').at(-1) },
+        select: { orgId: true },
+      })
+      const user = await prisma.user.create({
+        data: { name, memberships: { create: { orgId, role: 'member' } } },
+      })
+      await use(name)
+      await prisma.user.delete({ where: { id: user.id } })
+    } finally {
+      await prisma.$disconnect()
+    }
   },
+  viewerPage: ({ browser, baseURL }, use) => withPageOf(VIEWER, { browser, baseURL }, use),
 })
 
 export { expect }

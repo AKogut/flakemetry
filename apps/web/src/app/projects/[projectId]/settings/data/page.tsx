@@ -7,6 +7,7 @@ import {
 } from '@flakemetry/queries'
 import { projectArtifactPrefix, resolveObjectStore } from '@flakemetry/storage'
 
+import { ActionForm, FormInput } from '@/components/action-form'
 import { requestProjectErasure, requestWorkspaceErasure } from '@/lib/actions/erasure'
 import { requireUser } from '@/lib/session'
 import { requireProjectAccess } from '@/lib/tenant'
@@ -249,29 +250,29 @@ export default async function DataPage({
               and the export above is the only copy you will have.
             </p>
 
-            <form
-              action={requestProjectErasure}
-              style={{ display: 'flex', gap: '0.75rem', marginBottom: '1.5rem' }}
-            >
+            <ActionForm action={requestProjectErasure} style={{ display: 'flex', gap: '0.75rem' }}>
               <input type="hidden" name="projectId" value={projectId} />
-              <input name="confirm" placeholder={`Type ${project.slug} to confirm`} />
+              <FormInput name="confirm" placeholder={`Type ${project.slug} to confirm`} />
               <button className="btn btn-danger" type="submit" style={{ whiteSpace: 'nowrap' }}>
                 Delete this project
               </button>
-            </form>
+            </ActionForm>
 
-            <p className="muted">
+            <p className="muted" style={{ marginTop: '1.5rem' }}>
               Deleting the workspace <strong>{project.orgName}</strong> removes every project in it,
               along with its members&apos; access.
             </p>
 
-            <form action={requestWorkspaceErasure} style={{ display: 'flex', gap: '0.75rem' }}>
+            <ActionForm
+              action={requestWorkspaceErasure}
+              style={{ display: 'flex', gap: '0.75rem' }}
+            >
               <input type="hidden" name="projectId" value={projectId} />
-              <input name="confirm" placeholder={`Type ${project.orgSlug} to confirm`} />
+              <FormInput name="confirm" placeholder={`Type ${project.orgSlug} to confirm`} />
               <button className="btn btn-danger" type="submit" style={{ whiteSpace: 'nowrap' }}>
                 Delete the whole workspace
               </button>
-            </form>
+            </ActionForm>
           </>
         ) : (
           <p className="muted" style={{ marginBottom: 0 }}>

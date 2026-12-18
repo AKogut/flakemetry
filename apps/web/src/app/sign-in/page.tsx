@@ -2,22 +2,24 @@ import { redirect } from 'next/navigation'
 
 import { auth, signIn } from '@/lib/auth'
 import { safeNextPath } from '@/lib/next-path'
+import { signInError } from '@/lib/sign-in-errors'
 import { resolveSsoProvider } from '@/lib/sso'
 
 export default async function SignInPage({
   searchParams,
 }: {
-  searchParams: Promise<{ next?: string }>
+  searchParams: Promise<{ next?: string; error?: string | string[] }>
 }) {
-  const { next } = await searchParams
+  const { next, error } = await searchParams
   const destination = safeNextPath(next)
 
   const session = await auth()
   const sso = resolveSsoProvider(process.env)
   if (session?.user) redirect(destination)
+  const refusal = signInError(error)
 
   return (
-    <div className="center">
+    <main className="center">
       <div className="card">
         <div className="brand" style={{ marginBottom: '0.5rem' }}>
           flake<span>metry</span>
@@ -25,6 +27,11 @@ export default async function SignInPage({
         <p className="page-subtitle">
           Test intelligence for teams that treat tests as telemetry, not reports.
         </p>
+        {refusal ? (
+          <div className="error-box" role="alert">
+            {refusal}
+          </div>
+        ) : null}
         <form
           action={async () => {
             'use server'
@@ -53,6 +60,6 @@ export default async function SignInPage({
           </form>
         ) : null}
       </div>
-    </div>
+    </main>
   )
 }

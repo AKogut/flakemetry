@@ -1,4 +1,5 @@
 import { getPrismaClient } from '@flakemetry/db'
+import { canManage } from '@flakemetry/queries'
 
 import { NewTokenForm } from '@/components/new-token-form'
 import { revokeIngestToken } from '@/lib/actions/tokens'
@@ -17,7 +18,8 @@ const formatDate = (date: Date | null): string =>
 export default async function TokensPage({ params }: { params: Promise<{ projectId: string }> }) {
   const { projectId } = await params
   const user = await requireUser()
-  await requireProjectAccess(user.id, projectId)
+  const project = await requireProjectAccess(user.id, projectId)
+  const canEdit = canManage(project.role)
 
   const tokens = await prisma.ingestToken.findMany({
     where: { projectId },
@@ -33,7 +35,13 @@ export default async function TokensPage({ params }: { params: Promise<{ project
         <span className="mono">FLAKEMETRY_TOKEN</span> in your CI secrets.
       </p>
 
-      <NewTokenForm projectId={projectId} />
+      {canEdit ? (
+        <NewTokenForm projectId={projectId} />
+      ) : (
+        <div className="notice-box" style={{ borderLeftColor: 'var(--muted)' }}>
+          You have read-only access. Only owners and admins can create and revoke tokens.
+        </div>
+      )}
 
       <div className="card">
         {tokens.length === 0 ? (
@@ -46,7 +54,7 @@ export default async function TokensPage({ params }: { params: Promise<{ project
                 <th>Created</th>
                 <th>Last used</th>
                 <th>Status</th>
-                <th />
+                {canEdit ? <th /> : null}
               </tr>
             </thead>
             <tbody>
@@ -65,17 +73,19 @@ export default async function TokensPage({ params }: { params: Promise<{ project
                       </span>
                     )}
                   </td>
-                  <td style={{ textAlign: 'right' }}>
-                    {token.revokedAt ? null : (
-                      <form action={revokeIngestToken}>
-                        <input type="hidden" name="projectId" value={projectId} />
-                        <input type="hidden" name="tokenId" value={token.id} />
-                        <button className="btn btn-danger" type="submit">
-                          Revoke
-                        </button>
-                      </form>
-                    )}
-                  </td>
+                  {canEdit ? (
+                    <td style={{ textAlign: 'right' }}>
+                      {token.revokedAt ? null : (
+                        <form action={revokeIngestToken}>
+                          <input type="hidden" name="projectId" value={projectId} />
+                          <input type="hidden" name="tokenId" value={token.id} />
+                          <button className="btn btn-danger" type="submit">
+                            Revoke
+                          </button>
+                        </form>
+                      )}
+                    </td>
+                  ) : null}
                 </tr>
               ))}
             </tbody>

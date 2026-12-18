@@ -4,6 +4,8 @@ import { useActionState } from 'react'
 
 import { inviteMember } from '@/lib/actions/members'
 
+import { FormInput, FormSelect, RefusableForm } from './action-form'
+
 export const InviteMemberForm = ({
   projectId,
   roles,
@@ -13,7 +15,7 @@ export const InviteMemberForm = ({
   roles: readonly string[]
   isOwner: boolean
 }) => {
-  const [link, invite] = useActionState(inviteMember, null)
+  const [{ link, refusal }, invite] = useActionState(inviteMember, { link: null, refusal: null })
 
   return (
     <>
@@ -29,20 +31,24 @@ export const InviteMemberForm = ({
       ) : null}
 
       <div className="card" style={{ marginBottom: '1.25rem' }}>
-        <form action={invite} style={{ display: 'flex', gap: '0.75rem' }}>
+        <RefusableForm
+          action={invite}
+          refusal={refusal}
+          style={{ display: 'flex', gap: '0.75rem' }}
+        >
           <input type="hidden" name="projectId" value={projectId} />
-          <input name="email" type="email" placeholder="teammate@acme.com" required />
-          <select name="role" defaultValue="member" aria-label="Role to invite as">
+          <FormInput name="email" type="email" placeholder="teammate@acme.com" required />
+          <FormSelect name="role" defaultValue="member" aria-label="Role to invite as">
             {roles.map((role) => (
               <option key={role} value={role}>
                 {role}
               </option>
             ))}
-          </select>
+          </FormSelect>
           <button className="btn" type="submit" style={{ whiteSpace: 'nowrap' }}>
             Invite
           </button>
-        </form>
+        </RefusableForm>
         {isOwner ? null : (
           <p className="muted" style={{ fontSize: '0.85rem', marginBottom: 0 }}>
             Only the owner can invite another admin or owner.
