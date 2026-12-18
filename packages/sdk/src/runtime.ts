@@ -278,7 +278,9 @@ const deliverArtifacts = async (
   return []
 }
 
-const REFUSED = new Error('the server did not accept it')
+const refuse = (reason: string): never => {
+  throw new Error(`the server did not accept it: ${reason}`)
+}
 
 const syncOne = async (what: string, sync: () => Promise<string | null>): Promise<Skipped[]> => {
   try {
@@ -299,13 +301,13 @@ const syncReporterConfig = async (
   const codeowners = await syncOne('CODEOWNERS', async () => {
     const content = findCodeowners(rootDir, env)
     if (!content) return null
-    if (!(await uploadCodeowners({ ...target, content }))) throw REFUSED
+    await uploadCodeowners({ ...target, content, onRefused: refuse })
     return 'CODEOWNERS'
   })
   const notifications = await syncOne('notification routing', async () => {
     const routing = findNotificationRouting(rootDir)
     if (!routing) return null
-    if (!(await uploadNotificationRouting({ ...target, routing }))) throw REFUSED
+    await uploadNotificationRouting({ ...target, routing, onRefused: refuse })
     return `${routing.channels.length} notification channel(s) from config`
   })
   return [...codeowners, ...notifications]

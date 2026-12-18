@@ -1,7 +1,13 @@
 import { XMLParser } from 'fast-xml-parser'
 
 import type { JsonRecord, TestStatus } from './common'
-import type { IngestResource, IngestRunBatch } from './ingestion'
+import {
+  type IngestResource,
+  type IngestRunBatch,
+  isStorableDate,
+  MAX_DURATION_MS,
+  totalDurationMs,
+} from './ingestion'
 import { CONVENTIONS_VERSION } from './otel'
 
 export interface JunitExecution {
@@ -19,6 +25,7 @@ export interface JunitExecution {
 
 export interface JunitRun {
   startedAt: string | null
+  durationMs?: number | null
   executions: JunitExecution[]
 }
 
@@ -33,7 +40,6 @@ interface Suite {
 
 const UNTITLED = '(no title)'
 const UNKNOWN_FILE = 'unknown'
-const MAX_DURATION_MS = 2 ** 31 - 1
 const NUL = '\u0000'
 
 const parser = new XMLParser({
@@ -79,11 +85,33 @@ const collectSuites = (doc: XmlNode): Suite[] => {
 }
 
 const isReadableTime = (timestamp: string | undefined): timestamp is string =>
-  timestamp !== undefined && !Number.isNaN(Date.parse(timestamp))
+  timestamp !== undefined && isStorableDate(new Date(timestamp))
 
 const durationOf = (node: XmlNode): number => {
   const durationMs = Math.round(Number(attr(node, 'time') ?? '0') * 1000)
   return durationMs > 0 && durationMs <= MAX_DURATION_MS ? durationMs : 0
+}
+
+const timeSpentIn = (node: XmlNode): number =>
+  durationOf(node) ||
+  [...asArray(node.testsuite), ...asArray(node.testcase)]
+    .map(objectOf)
+    .reduce((total, child) => total + timeSpentIn(child), 0)
+
+const runDurationOf = (doc: XmlNode, startedAt: string | null): number => {
+  const suites = asArray(doc.testsuite).map(objectOf)
+  const roots = asArray(doc.testsuites).map(objectOf)
+  const total = [...roots, ...suites].reduce((sum, node) => sum + timeSpentIn(node), 0)
+  if (startedAt === null || roots.some((root) => durationOf(root) > 0)) return total
+
+  const outermost = [...suites, ...roots.flatMap((root) => asArray(root.testsuite).map(objectOf))]
+  const lastEnd = outermost.reduce((latest, suite) => {
+    const timestamp = attr(suite, 'timestamp')
+    const end = isReadableTime(timestamp) ? Date.parse(timestamp) + timeSpentIn(suite) : Number.NaN
+    return Math.max(latest, end)
+  }, -Infinity)
+  const elapsed = lastEnd - Date.parse(startedAt)
+  return elapsed >= 0 ? elapsed : total
 }
 
 const firstFilled = (...texts: (string | undefined)[]): string | undefined =>
@@ -196,7 +224,12 @@ export const parseJunitXml = (xml: string): JunitRun => {
     }
   }
 
-  return { startedAt, executions }
+  return { startedAt, durationMs: runDurationOf(doc, startedAt), executions }
+}
+
+export const runEndOf = ({ durationMs, executions }: JunitRun, startedAt: Date): Date => {
+  const isKnown = durationMs != null && durationMs <= MAX_DURATION_MS
+  return new Date(startedAt.getTime() + (isKnown ? durationMs : totalDurationMs(executions)))
 }
 
 export const runHasFailure = (executions: readonly JunitExecution[]): boolean => {
@@ -226,7 +259,7 @@ export const junitToIngestBatch = (run: JunitRun, params: JunitBatchParams): Ing
     run: {
       status: failed ? 'failed' : 'passed',
       startedAt,
-      finishedAt: params.finishedAt ?? startedAt,
+      finishedAt: params.finishedAt ?? runEndOf(run, startedAt),
     },
     executions: run.executions.map((execution) => ({
       filePath: execution.filePath,

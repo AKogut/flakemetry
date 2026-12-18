@@ -1,4 +1,9 @@
+import { stripVTControlCharacters } from 'node:util'
+
 const MAX_REASON_LENGTH = 300
+const HIDDEN = '***'
+const INGEST_TOKEN = /fmk_\w+/g
+const BLANKS = /[\p{Cc}\s]+/gu
 
 interface ContractIssue {
   path: PropertyKey[]
@@ -22,8 +27,14 @@ const describe = (error: unknown): string => {
   return [error.message || error.name, ...(detail ? [detail] : [])].join(': ')
 }
 
+export const withoutSecret = (text: string, secret: string): string => {
+  const whole = secret.trim()
+  const hidden = whole ? text.replaceAll(whole, HIDDEN) : text
+  return hidden.replace(INGEST_TOKEN, HIDDEN)
+}
+
 export const reasonOf = (error: unknown): string =>
-  describe(error).replace(/\s+/g, ' ').trim().slice(0, MAX_REASON_LENGTH)
+  stripVTControlCharacters(describe(error)).replace(BLANKS, ' ').trim().slice(0, MAX_REASON_LENGTH)
 
 export const notice = (message: string): void => {
   process.stderr.write(`flakemetry: ${message}\n`)

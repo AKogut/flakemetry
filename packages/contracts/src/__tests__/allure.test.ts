@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { type AllureResult, parseAllureResults } from '../allure'
-import { junitToIngestBatch, runHasFailure } from '../junit'
+import { junitToIngestBatch, runEndOf, runHasFailure } from '../junit'
 
 const result = (overrides: Partial<AllureResult> = {}): AllureResult => ({
   name: 'TC-TASK-021 — Edit task title and save',
@@ -172,6 +172,20 @@ describe('parseAllureResults', () => {
   it('derives a path from the package label when there is no full name', () => {
     const [execution] = parseAllureResults([result({ fullName: undefined })]).executions
     expect(execution?.filePath).toBe('src/tests/tasks/task-edit/spec/ts')
+  })
+
+  it('ends the run at the last stop of its tests, and adds up results from different months', () => {
+    const startedAt = new Date('2026-03-01T10:00:00Z')
+    const at = (seconds: number) => startedAt.getTime() + seconds * 1000
+    const lasted = (...periods: [number, number][]) => {
+      const results = periods.map(([from, to], index) =>
+        result({ historyId: `test-${index}`, start: at(from), stop: at(to) }),
+      )
+      return runEndOf(parseAllureResults(results), startedAt).getTime() - startedAt.getTime()
+    }
+
+    expect(lasted([0, 60], [10, 30])).toBe(60_000)
+    expect(lasted([0, 60], [5_000_000, 5_000_030])).toBe(90_000)
   })
 
   it('ignores a result with no name rather than inventing a test', () => {

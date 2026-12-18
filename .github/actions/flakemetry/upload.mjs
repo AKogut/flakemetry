@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path'
+import { stripVTControlCharacters } from 'node:util'
 
 const endpoint = (process.env.FLAKEMETRY_ENDPOINT || '').replace(/\/+$/, '')
 const token = process.env.FLAKEMETRY_TOKEN || ''
@@ -20,11 +21,67 @@ const ARTIFACT_CONTENT_TYPES = [
   'text/html',
 ]
 
+const MAX_LINE_LENGTH = 300
+const MAX_REFUSAL_BYTES = 1024 * 1024
+const MAX_REFUSAL_MS = 2_000
+
+const withoutToken = (text) =>
+  (token.trim() ? text.replaceAll(token.trim(), '***') : text).replace(/fmk_\w+/g, '***')
+
+const oneLine = (text) =>
+  stripVTControlCharacters(withoutToken(text))
+    .replace(/[\p{Cc}\s]+/gu, ' ')
+    .trim()
+    .slice(0, MAX_LINE_LENGTH)
+
 const say = (message) => process.stdout.write(`flakemetry: ${message}\n`)
 
 const finish = (ok, message) => {
   say(message)
   process.exit(!ok && failOnError ? 1 : 0)
+}
+
+const readShortBody = async (response) => {
+  const reader = response.body?.getReader()
+  if (!reader) return ''
+  let timer
+  const late = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(null), MAX_REFUSAL_MS)
+  })
+  const chunks = []
+  let size = 0
+  try {
+    for (;;) {
+      const next = await Promise.race([reader.read(), late])
+      if (!next) return ''
+      if (next.done) return Buffer.concat(chunks).toString('utf8')
+      chunks.push(next.value)
+      size += next.value.byteLength
+      if (size > MAX_REFUSAL_BYTES) return ''
+    }
+  } catch {
+    return ''
+  } finally {
+    clearTimeout(timer)
+    reader.cancel().catch(() => undefined)
+  }
+}
+
+const joined = (...texts) =>
+  texts
+    .map((text) => (typeof text === 'string' ? text.trim() : ''))
+    .filter(Boolean)
+    .join(': ')
+
+const describeRefusal = async (response) => {
+  let answer
+  try {
+    answer = JSON.parse(await readShortBody(response))
+  } catch {}
+  const issues = Array.isArray(answer?.issues) ? answer.issues : []
+  const issue = joined(issues[0]?.path, issues[0]?.message)
+  const others = issue && issues.length > 1 ? `, and ${issues.length - 1} more` : ''
+  return oneLine(joined(String(response.status), answer?.error, answer?.message, issue + others))
 }
 
 if (!endpoint || !token) finish(false, 'skipped — endpoint and token are required')
@@ -109,7 +166,7 @@ const sendChunk = async (artifacts) => {
       })),
     }),
   })
-  if (!presign.ok) throw new Error(`presign failed with status ${presign.status}`)
+  if (!presign.ok) throw new Error(`presign failed with status ${await describeRefusal(presign)}`)
 
   let sent = 0
   for (const item of (await presign.json()).items) {
@@ -163,7 +220,7 @@ const sendArtifacts = async () => {
 try {
   await sendArtifacts()
 } catch (error) {
-  say(`artifact upload skipped (${error.message})`)
+  say(`artifact upload skipped (${oneLine(error.message)})`)
 }
 
 try {
@@ -176,12 +233,12 @@ try {
     },
     body: JSON.stringify(batch),
   })
-  if (!response.ok) finish(false, `failed — ingestion returned ${response.status}`)
+  if (!response.ok) finish(false, `failed — ingestion returned ${await describeRefusal(response)}`)
   const ack = await response.json().catch(() => ({}))
   if (ack.deduplicated)
     finish(true, `already received, nothing new stored (receipt ${ack.receiptId ?? 'n/a'})`)
   const accepted = ack.acceptedExecutions ?? batch.executions?.length ?? 0
   finish(true, `uploaded ${accepted} execution(s) (receipt ${ack.receiptId ?? 'n/a'})`)
 } catch (error) {
-  finish(false, `failed — ${error.message}`)
+  finish(false, `failed — ${oneLine(error.message)}`)
 }

@@ -151,7 +151,7 @@ describe('a delivery that fails', () => {
 
     await deliver(recorderOf([test()]), json)
 
-    expectOneLine(/CODEOWNERS sync skipped \(the server did not accept it\)/)
+    expectOneLine(/CODEOWNERS sync skipped \(the server did not accept it: status 403\)/)
     expect(batches).toHaveLength(1)
   })
 
@@ -268,6 +268,40 @@ describe('a field that does not fit the contract', () => {
       durationMs: 0,
       artifacts: [{ name: 'attachment', path: 'shot.png' }],
     })
+  })
+
+  it.each([
+    { what: 'a test and a step longer than can be stored', durationMs: 2 ** 31 },
+    { what: 'a test and a step with an endless duration', durationMs: Infinity },
+  ])('keeps $what with no duration', ({ durationMs }) => {
+    const step = { name: 'click', kind: 'step' as const, startedAt: NOW, durationMs }
+
+    expect(only([test({ durationMs, steps: [step] })])).toMatchObject({
+      durationMs: 0,
+      spans: [{ durationMs: 0 }],
+    })
+  })
+
+  it('counts the tests of a run whose clock was set while it ran', () => {
+    const recorder = new TestRunRecorder(resolveRunContext({}))
+    recorder.startRun(new Date('1970-01-01T00:00:07.000Z'))
+    recorder.record(test({ durationMs: 1200 }))
+    recorder.record(test({ durationMs: 800 }))
+    recorder.finishRun('passed', NOW)
+
+    expect(recorder.toIngestBatch(KEY).run).toMatchObject({
+      startedAt: new Date('1970-01-01T00:00:07.000Z'),
+      finishedAt: new Date('1970-01-01T00:00:09.000Z'),
+    })
+  })
+
+  it('takes a run up to the longest duration as it is', () => {
+    const finishedAt = new Date(NOW.getTime() + 2 ** 31 - 1)
+    const recorder = new TestRunRecorder(resolveRunContext({}))
+    recorder.startRun(NOW)
+    recorder.finishRun('passed', finishedAt)
+
+    expect(recorder.toIngestBatch(KEY).run.finishedAt).toEqual(finishedAt)
   })
 
   it('shortens a long variant for the run and keeps it whole on the tests', () => {

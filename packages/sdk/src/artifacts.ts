@@ -12,6 +12,7 @@ import {
 } from '@flakemetry/contracts'
 
 import { trimTrailingSlashes } from './endpoint'
+import { describeRefusal } from './refusal'
 import { OutOfTime, Requests } from './requests'
 
 export interface UploadArtifactsDeps {
@@ -64,7 +65,9 @@ const uploadChunk = async (
       }),
     },
     async (response) => {
-      if (!response.ok) throw new Error(`presign failed with status ${response.status}`)
+      if (!response.ok) {
+        throw new Error(`presign failed with ${await describeRefusal(response, params.token)}`)
+      }
       return artifactPresignResponseSchema.parse(await response.json())
     },
   )

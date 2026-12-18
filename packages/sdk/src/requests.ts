@@ -1,3 +1,6 @@
+import { withoutSecret } from './guard'
+import { readShortBody } from './refusal'
+
 export const DEFAULT_TIMEOUT_MS = 30_000
 export const DEFAULT_BUDGET_MS = 300_000
 
@@ -15,6 +18,13 @@ const megabytesOf = (body: RequestInit['body']): number => {
         ? body.byteLength
         : 0
   return Math.floor(bytes / MEGABYTE)
+}
+
+const withoutCredentials = (error: unknown, { headers }: RequestInit): unknown => {
+  if (!(error instanceof Error)) return error
+  const { authorization = '' } = (headers ?? {}) as Record<string, string>
+  const message = withoutSecret(error.message, authorization.replace(/^Bearer /, ''))
+  return message === error.message ? error : new TypeError(message)
 }
 
 export class OutOfTime extends Error {
@@ -74,10 +84,12 @@ export class Requests {
       try {
         return await read(response)
       } finally {
-        if (response.body && !response.bodyUsed) await response.arrayBuffer()
+        if (response.body && !response.bodyUsed) {
+          await (response.ok ? response.arrayBuffer() : readShortBody(response))
+        }
       }
     } catch (error) {
-      if (!signal.aborted) throw error
+      if (!signal.aborted) throw withoutCredentials(error, init)
       if (leftMs <= allowedMs) throw new OutOfTime(this.spent)
       const { origin } = new URL(url)
       const unanswered = new OutOfTime(`no answer from ${origin} in ${inSeconds(allowedMs)}`)
