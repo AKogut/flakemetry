@@ -68,7 +68,7 @@ flowchart TD
   R["Reporter · OTLP · GitHub Action"] -- "OTLP over HTTP or gRPC, idempotency key" --> API["Ingestion API (Fastify)<br/>validate + enqueue"]
   API -. "202, never blocks CI" .-> R
   API -- "durable queue (Postgres SKIP LOCKED)" --> W["Workers<br/>normalize → test identity → flaky scoring<br/>→ signature clustering → AI RCA"]
-  W --> PG[("PostgreSQL<br/>relational + JSONB")] & OS[("Object store<br/>S3 / MinIO")]
+  W --> PG[("PostgreSQL<br/>relational + JSONB")] & OS[("Object store<br/>S3 compatible")]
   PG & OS --> UI["Next.js dashboard<br/>runs · test history · flaky board · RCA"] & Q["REST API<br/>CLI · badges · export"]
 ```
 

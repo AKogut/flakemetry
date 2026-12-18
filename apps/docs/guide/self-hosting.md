@@ -1,7 +1,7 @@
 # Self-hosting
 
 Flakemetry self-hosts with a single `docker compose up`. The compose stack runs the
-ingestion API, worker, dashboard, PostgreSQL, and a MinIO object store for artifacts.
+ingestion API, worker, dashboard, PostgreSQL, and an S3-compatible object store for artifacts.
 
 ## Prerequisites
 
