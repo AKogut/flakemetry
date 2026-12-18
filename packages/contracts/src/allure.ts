@@ -92,8 +92,10 @@ export const parseAllureResults = (results: readonly AllureResult[]): JunitRun =
   }
 
   const firstStart = ordered.find((result) => result.start != null)?.start
+  const lastStop = ordered.reduce((latest, { stop }) => Math.max(latest, stop ?? 0), 0)
   return {
     startedAt: firstStart == null ? null : new Date(firstStart).toISOString(),
+    durationMs: firstStart == null ? null : Math.max(0, lastStop - firstStart),
     executions,
   }
 }

@@ -15,15 +15,46 @@ export const MAX_REQUEST_BYTES = 8 * 1024 * 1024
 
 export const MAX_VARIANT_LENGTH = 100
 
+export const MAX_STORED_INTEGER = 2 ** 31 - 1
+
+export const MAX_DURATION_MS = MAX_STORED_INTEGER
+
+const DURATION_LIMIT = `a duration can be at most ${MAX_DURATION_MS} ms, about 24.8 days`
+
+const storedInteger = z
+  .number()
+  .int()
+  .max(MAX_STORED_INTEGER, `a number can be at most ${MAX_STORED_INTEGER}`)
+
+const FIRST_STORED_DATE = Date.parse('0001-01-01T00:00:00.000Z')
+const LAST_STORED_DATE = Date.parse('9999-12-31T23:59:59.999Z')
+
+export const isStorableDate = (date: Date): boolean =>
+  date.getTime() >= FIRST_STORED_DATE && date.getTime() <= LAST_STORED_DATE
+
+const storedDate = timestampSchema.refine(
+  isStorableDate,
+  'a date has to be between the years 1 and 9999',
+)
+
+export const isStorablePeriod = (startedAt: Date, finishedAt: Date): boolean =>
+  finishedAt.getTime() - startedAt.getTime() <= MAX_DURATION_MS
+
+export const totalDurationMs = (tests: readonly { durationMs: number }[]): number =>
+  Math.min(
+    tests.reduce((total, { durationMs }) => total + durationMs, 0),
+    MAX_DURATION_MS,
+  )
+
 export const ingestResourceSchema = z.object({
   ciProvider: ciProviderSchema,
   ciRunId: z.string().nullish(),
   commitSha: commitShaSchema,
   branch: z.string().min(1),
-  prNumber: z.number().int().positive().nullish(),
+  prNumber: storedInteger.positive().nullish(),
   trigger: runTriggerSchema,
-  shardIndex: z.number().int().min(1).nullish(),
-  shardTotal: z.number().int().min(1).nullish(),
+  shardIndex: storedInteger.min(1).nullish(),
+  shardTotal: storedInteger.min(1).nullish(),
   variant: z.string().min(1).max(MAX_VARIANT_LENGTH).nullish(),
 })
 
@@ -135,10 +166,10 @@ export const ingestExecutionSchema = z.object({
   title: z.string().min(1),
   params: jsonRecordSchema.nullish(),
   status: testStatusSchema,
-  attempt: z.number().int().min(1).default(1),
+  attempt: storedInteger.min(1).default(1),
   retryOfIndex: z.number().int().nonnegative().nullish(),
-  startedAt: timestampSchema,
-  durationMs: z.number().int().nonnegative(),
+  startedAt: storedDate,
+  durationMs: z.number().int().nonnegative().max(MAX_DURATION_MS, DURATION_LIMIT),
   error: ingestErrorSchema.nullish(),
   artifacts: z.array(artifactRefSchema).nullish(),
   attributes: jsonRecordSchema.nullish(),
@@ -147,12 +178,17 @@ export const ingestExecutionSchema = z.object({
   spans: z.array(ingestSpanSchema).max(MAX_SPANS_PER_EXECUTION).nullish(),
 })
 
-export const ingestRunSchema = z.object({
-  status: runStatusSchema,
-  startedAt: timestampSchema,
-  finishedAt: timestampSchema.nullish(),
-  traceId: z.string().min(1).nullish(),
-})
+export const ingestRunSchema = z
+  .object({
+    status: runStatusSchema,
+    startedAt: storedDate,
+    finishedAt: storedDate.nullish(),
+    traceId: z.string().min(1).nullish(),
+  })
+  .refine(({ startedAt, finishedAt }) => !finishedAt || isStorablePeriod(startedAt, finishedAt), {
+    path: ['finishedAt'],
+    message: `the run ended too long after its start: ${DURATION_LIMIT}`,
+  })
 
 export const MIN_IDEMPOTENCY_KEY_LENGTH = 8
 export const MAX_IDEMPOTENCY_KEY_LENGTH = 128

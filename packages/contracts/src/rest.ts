@@ -6,6 +6,8 @@ import {
   codeownersUploadSchema,
   ingestRunBatchSchema,
   junitIngestSchema,
+  MAX_DURATION_MS,
+  MAX_STORED_INTEGER,
   quarantineSetSchema,
 } from './ingestion'
 import { OTLP_CONTENT_TYPES, otlpTraceRequestSchema } from './otel'
@@ -96,6 +98,7 @@ export const restParameters = (
 const INVALID_QUERY = '`invalid_query` when a query parameter does not match its type'
 const UNKNOWN_RUN = 'No run of this project has this id, or it is not a UUID'
 const UNKNOWN_TEST = 'No test of this project has this id, or it is not a UUID'
+const INVALID_RUN = `\`invalid_payload\` with the list of \`issues\`, each with the \`path\` of the field and a \`message\`, when the run cannot be stored. A run or a test can last at most ${MAX_DURATION_MS} ms, about 24.8 days, \`attempt\`, \`prNumber\`, \`shardIndex\` and \`shardTotal\` can be at most ${MAX_STORED_INTEGER}, and a date has to be between the years 1 and 9999`
 
 export const REST_ENDPOINTS: readonly RestEndpoint[] = [
   {
@@ -113,6 +116,7 @@ export const REST_ENDPOINTS: readonly RestEndpoint[] = [
     auth: 'ingest-token',
     request: { name: 'IngestRunBatch', schema: ingestRunBatchSchema },
     response: '`202` with `{ receiptId, acceptedExecutions }`',
+    errors: { 400: INVALID_RUN },
   },
   {
     method: 'POST',
@@ -155,6 +159,9 @@ export const REST_ENDPOINTS: readonly RestEndpoint[] = [
     },
     response:
       '`200` with an `ExportTraceServiceResponse` in the encoding of the request, whose `partialSuccess` counts the spans it could not keep and says why. A protobuf request that fails gets a `google.rpc.Status` with the reason',
+    errors: {
+      400: 'when the trace cannot be read or stored. `partialSuccess.errorMessage` names the span and the field',
+    },
   },
   {
     method: 'POST',

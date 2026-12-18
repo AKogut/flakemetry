@@ -18,7 +18,8 @@ flakemetry: the results file was not written (EACCES: permission denied, open 'o
 ```
 
 A value the server would refuse costs only that value where it can. An error with no message is
-stored as `test failed`, and a `FLAKEMETRY_COMMIT_SHA` that is not a SHA counts as missing.
+stored as `test failed`, a duration over 24.8 days as 0 ms, and a `FLAKEMETRY_COMMIT_SHA` that is not
+a SHA counts as missing.
 
 You can also point a reporter at a file with `FLAKEMETRY_OUTPUT_FILE` and upload later —
 handy for splitting the test step from the upload step in CI (see the
