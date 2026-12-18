@@ -18,6 +18,7 @@ import {
   type IngestRunBatch,
   ingestRunBatchSchema,
   type IngestSpan,
+  MAX_EXECUTIONS_PER_BATCH,
   MAX_SPANS_PER_EXECUTION,
   type SpanKind,
   type SpanStatus,
@@ -55,6 +56,7 @@ export const SPAN_ATTR = {
   paramsHash: 'test.params_hash',
   status: 'test.status',
   attempt: 'test.attempt',
+  index: 'test.index',
   retryOf: 'test.retry_of',
   filePath: 'test.file_path',
   durationMs: 'test.duration_ms',
@@ -326,10 +328,18 @@ const runFields = (resourceAttrs: AttrMap, runSpan: OtlpSpan): RunFields => {
 }
 
 interface CaseFields {
+  span: OtlpSpan
   fingerprint: string
   attempt: number
-  explicitRetryOf: string | number | boolean | undefined
+  failed: boolean
+  index: number | undefined
+  retryOf: number | undefined
   build: (retryOfIndex: number | undefined, spans: IngestSpan[]) => IngestExecution
+}
+
+const position = (value: string | number | boolean | undefined): number | undefined => {
+  const parsed = value === undefined ? Number.NaN : Number(value)
+  return Number.isInteger(parsed) && parsed >= 0 ? parsed : undefined
 }
 
 const caseFields = (span: OtlpSpan): CaseFields => {
@@ -359,9 +369,12 @@ const caseFields = (span: OtlpSpan): CaseFields => {
     : undefined
 
   return {
+    span,
     fingerprint,
     attempt,
-    explicitRetryOf: attrs.get(SPAN_ATTR.retryOf),
+    failed: status === 'fail',
+    index: position(attrs.get(SPAN_ATTR.index)),
+    retryOf: position(attrs.get(SPAN_ATTR.retryOf)),
     build: (retryOfIndex, spans) => ({
       filePath,
       suite: asString(attrs.get(SPAN_ATTR.suite)) ?? '',
@@ -379,6 +392,66 @@ const caseFields = (span: OtlpSpan): CaseFields => {
       spans: spans.length > 0 ? spans : undefined,
     }),
   }
+}
+
+const groupBy = <K, T>(items: readonly T[], keyOf: (item: T) => K): Map<K, T[]> => {
+  const groups = new Map<K, T[]>()
+  for (const item of items) {
+    const key = keyOf(item)
+    const group = groups.get(key)
+    if (group) group.push(item)
+    else groups.set(key, [item])
+  }
+  return groups
+}
+
+const couldBeRepeatedBy = (retry: CaseFields, earlier: CaseFields): boolean =>
+  retry.attempt === 1 || earlier.attempt < retry.attempt
+
+const firstFailedOrFirst = (cases: readonly CaseFields[]): CaseFields | undefined =>
+  cases.find(({ failed }) => failed) ?? cases[0]
+
+const linkAttemptsOfOneTest = (
+  startedInOrder: readonly CaseFields[],
+  repeated: Map<CaseFields, CaseFields>,
+): void => {
+  const positionOf = new Map(startedInOrder.map((attempt, position) => [attempt, position]))
+  const indexed = startedInOrder.filter(({ retryOf }) => retryOf !== undefined)
+  const retriesByIndex = [...groupBy(indexed, ({ retryOf }) => retryOf!)].sort(([a], [b]) => a - b)
+  const notRepeatedYet = new Set(
+    indexed.length > 0
+      ? [...startedInOrder].sort((a, b) => traceSpanOrder(a.span, b.span))
+      : undefined,
+  )
+
+  for (const [index, retries] of retriesByIndex) {
+    const firstRetry = retries[0]!
+    const target = firstFailedOrFirst(
+      firstRetry.index === undefined
+        ? [...notRepeatedYet].filter(
+            (earlier) =>
+              positionOf.get(earlier)! < positionOf.get(firstRetry)! &&
+              couldBeRepeatedBy(firstRetry, earlier),
+          )
+        : startedInOrder.filter((attempt) => attempt.index === index),
+    )
+    if (!target) continue
+    notRepeatedYet.delete(target)
+    for (const retry of retries) if (retry !== target) repeated.set(retry, target)
+  }
+
+  startedInOrder.forEach((retry, position) => {
+    const previous = startedInOrder[position - 1]
+    if (retry.retryOf === undefined && retry.attempt > 1 && previous) repeated.set(retry, previous)
+  })
+}
+
+const repeatedAttempts = (startedInOrder: readonly CaseFields[]): Map<CaseFields, CaseFields> => {
+  const repeated = new Map<CaseFields, CaseFields>()
+  for (const attempts of groupBy(startedInOrder, ({ fingerprint }) => fingerprint).values()) {
+    linkAttemptsOfOneTest(attempts, repeated)
+  }
+  return repeated
 }
 
 const runStatusOf = (runSpan: OtlpSpan, executions: readonly IngestExecution[]): RunStatus => {
@@ -403,9 +476,14 @@ export const otlpToIngestBatch = (request: OtlpTraceRequest): IngestRunBatch => 
   if (!runSpan) throw new OtlpMappingError('no test.run span in payload')
   const run = runFields(resourceAttrs, runSpan)
 
-  const caseSpans = spans
+  const cases = spans
     .filter((span) => span.name === SPAN_NAMES.case)
-    .sort((a, b) => Number(a.startTimeUnixNano) - Number(b.startTimeUnixNano))
+    .map(caseFields)
+    .sort(
+      (a, b) =>
+        Number(a.span.startTimeUnixNano) - Number(b.span.startTimeUnixNano) ||
+        a.attempt - b.attempt,
+    )
 
   const childrenByParent = new Map<string, OtlpSpan[]>()
   for (const span of spans) {
@@ -415,22 +493,18 @@ export const otlpToIngestBatch = (request: OtlpTraceRequest): IngestRunBatch => 
     else childrenByParent.set(span.parentSpanId, [span])
   }
 
-  const executions: IngestExecution[] = []
-  const lastIndexByFingerprint = new Map<string, number>()
-
-  for (const span of caseSpans) {
-    const { fingerprint, attempt, explicitRetryOf, build } = caseFields(span)
-    const previousIndex = lastIndexByFingerprint.get(fingerprint)
-    const retryOfIndex =
-      explicitRetryOf !== undefined
-        ? Number(explicitRetryOf)
-        : attempt > 1 && previousIndex !== undefined
-          ? previousIndex
-          : undefined
-
-    executions.push(build(retryOfIndex, collectDescendantSpans(span, childrenByParent)))
-    lastIndexByFingerprint.set(fingerprint, executions.length - 1)
-  }
+  const repeated =
+    cases.length <= MAX_EXECUTIONS_PER_BATCH
+      ? repeatedAttempts(cases)
+      : new Map<CaseFields, CaseFields>()
+  const ordinalOf = new Map(cases.map((testCase, ordinal) => [testCase, ordinal]))
+  const executions = cases.map((testCase) => {
+    const target = repeated.get(testCase)
+    return testCase.build(
+      target && ordinalOf.get(target),
+      collectDescendantSpans(testCase.span, childrenByParent),
+    )
+  })
 
   return {
     contractVersion: run.contractVersion,

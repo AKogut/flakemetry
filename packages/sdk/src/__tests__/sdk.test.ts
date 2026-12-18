@@ -116,6 +116,8 @@ describe('otel spans', () => {
       caseSpans.every((s) => s.parentSpanContext?.spanId === runSpan?.spanContext().spanId),
     ).toBe(true)
     expect(caseSpans[0]?.events[0]?.name).toBe('exception')
+    expect(caseSpans.map(({ attributes }) => attributes[SPAN_ATTR.index])).toEqual([0, 1])
+    expect(caseSpans[1]?.attributes[SPAN_ATTR.retryOf]).toBe(0)
   })
 })
 
