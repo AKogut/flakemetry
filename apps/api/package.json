@@ -42,7 +42,7 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
-    "@fastify/proxy-addr": "^5.1.2",
+    "@fastify/proxy-addr": "^6.0.0",
     "@fastify/rate-limit": "^11.3.0",
     "@flakemetry/contracts": "workspace:*",
     "@flakemetry/db": "workspace:*",

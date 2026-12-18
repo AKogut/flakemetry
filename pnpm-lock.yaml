@@ -61,8 +61,8 @@ importers:
   apps/api:
     dependencies:
       '@fastify/proxy-addr':
-        specifier: ^5.1.2
-        version: 5.1.2
+        specifier: ^6.0.0
+        version: 6.0.0
       '@fastify/rate-limit':
         specifier: ^11.3.0
         version: 11.3.0
@@ -1750,11 +1750,17 @@ packages:
   '@fastify/forwarded@3.1.2':
     resolution: {integrity: sha512-89WiRG+hW3VQSfCwg4Hb8b43PeyEX15K5+lEfsZ4EUth/FyOjS/lv8HsVuswUNXWiSnxMGNouE/fq/0w3VumHQ==}
 
+  '@fastify/forwarded@4.0.0':
+    resolution: {integrity: sha512-N3cKh/NmaLx1xslzxkOda2/lR6bw/pVx9xRnJ31S7RE4lZN2YNOpTx8bZcoR6C51KZMIh7xfiXdrJC7jAkIhrw==}
+
   '@fastify/merge-json-schemas@0.2.2':
     resolution: {integrity: sha512-d/gx9sRbUCVgGRGzma46wLcwiY8noTqO2Nmjg/vbTARxHRE5bdh5PIL8s97Lt1X7ScRWRW52eVYxwIoPwIdVUA==}
 
-  '@fastify/proxy-addr@5.1.2':
-    resolution: {integrity: sha512-uqB4QsgVoro0XDC+DIftIMGXHdBPn+lK6Ek3xXAIxPMCJfqxnbtyEoMCm2KPUVOuIosd7Cyw9HawEqMFM/UA+g==}
+  '@fastify/proxy-addr@5.1.3':
+    resolution: {integrity: sha512-ptgIgB+abBNTs5lsKNvFaKMCauPaTOE6ZIjxJr3FxCLehmYQQKYGg4srwwNICR9QQlFrYw59jWAo+i9GalVCaw==}
+
+  '@fastify/proxy-addr@6.0.0':
+    resolution: {integrity: sha512-b1gp5+zxIBkXl0AWrEFe+O/AQRi2y0LgpTTdjG5Z3tWnZybRl3rBzWG04Q+KRZ+X11/1FQ1L0uKxeqQ4DMEUpg==}
 
   '@fastify/rate-limit@11.3.0':
     resolution: {integrity: sha512-n+gmOdTRReRA+UGI/cPAvG4bW4FCDLofInXNkTX42/rkMPy/8ii8LsLWHUU1KC+jJRdBtOD9Zs+Js8168eS/4A==}
@@ -7841,13 +7847,20 @@ snapshots:
 
   '@fastify/forwarded@3.1.2': {}
 
+  '@fastify/forwarded@4.0.0': {}
+
   '@fastify/merge-json-schemas@0.2.2':
     dependencies:
       dequal: 2.0.3
 
-  '@fastify/proxy-addr@5.1.2':
+  '@fastify/proxy-addr@5.1.3':
     dependencies:
       '@fastify/forwarded': 3.1.2
+      ipaddr.js: 2.5.0
+
+  '@fastify/proxy-addr@6.0.0':
+    dependencies:
+      '@fastify/forwarded': 4.0.0
       ipaddr.js: 2.5.0
 
   '@fastify/rate-limit@11.3.0':
@@ -10841,7 +10854,7 @@ snapshots:
       '@fastify/ajv-compiler': 4.0.9
       '@fastify/error': 4.3.0
       '@fastify/fast-json-stringify-compiler': 5.2.0
-      '@fastify/proxy-addr': 5.1.2
+      '@fastify/proxy-addr': 5.1.3
       abstract-logging: 2.0.1
       avvio: 9.3.1
       fast-json-stringify: 7.4.1
