@@ -136,4 +136,25 @@ describe.skipIf(!hasDb)('a run that stops the worker', () => {
     ])
     expect(seen).toHaveLength(3)
   })
+
+  it('is not counted as failed when another worker finished it first', async () => {
+    const worker = createWorker(prisma, queue, { provider: null })
+    const job = await enqueue({ broken: true })
+    const fail = queue.fail.bind(queue)
+
+    const seen = await counted(() => {
+      vi.spyOn(queue, 'fail').mockImplementation(async (id, error) => {
+        await queue.complete(id)
+        return fail(id, error)
+      })
+      return worker.tick()
+    })
+
+    expect(seen).toEqual({ failed: [], deadLettered: [], log: [undefined] })
+    expect(await prisma.ingestionJob.findUniqueOrThrow({ where: { id: job } })).toMatchObject({
+      status: 'done',
+      payload: null,
+      lastError: null,
+    })
+  })
 })

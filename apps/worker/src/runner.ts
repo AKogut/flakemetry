@@ -98,7 +98,13 @@ export const createWorker = (
           job.id,
           error instanceof Error ? error.message : String(error),
         )
-        countFailure(job.id, outcome, error)
+        if (outcome === 'done') {
+          process.stderr.write(
+            `worker: job ${job.id} failed here after another worker had finished it: ${String(error)}\n`,
+          )
+        } else {
+          countFailure(job.id, outcome, error)
+        }
       } finally {
         workerMetrics.processingDuration.record(Date.now() - pickedUpAt)
       }

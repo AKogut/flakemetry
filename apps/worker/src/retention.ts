@@ -4,6 +4,8 @@ import {
   resolveProjectPolicy,
 } from '@flakemetry/contracts'
 import {
+  clearDeadPayloads,
+  clearFinishedPayloads,
   deleteExecutions,
   executionsWithIds,
   type PrismaClient,
@@ -91,13 +93,33 @@ export const capRawExecutions = async (
   }
 }
 
+export const DEAD_PAYLOAD_DAYS = 30
+const DAY_MS = 24 * 60 * 60 * 1000
+
+export interface RetentionOutcome {
+  executionsPruned: number
+  artifactsPruned: number
+  payloadsCleared: number
+}
+
+const attempt = async (what: string, work: () => Promise<void>): Promise<boolean> => {
+  try {
+    await work()
+    return true
+  } catch (error) {
+    process.stderr.write(`worker: retention of ${what} failed: ${String(error)}\n`)
+    return false
+  }
+}
+
 export const runRetentionSweep = async (
   prisma: PrismaClient,
   store: ObjectStore | null,
   env: Record<string, string | undefined>,
   now: Date = new Date(),
-): Promise<{ executionsPruned: number; artifactsPruned: number }> => {
+): Promise<RetentionOutcome> => {
   const globals = parseRetentionGlobals(env)
+  const envOverrides = projectPolicyEnvOverrides(env)
   const projects = await prisma.project.findMany({
     select: {
       id: true,
@@ -105,16 +127,8 @@ export const runRetentionSweep = async (
       policy: true,
     },
   })
-
-  const envOverrides = projectPolicyEnvOverrides(env)
-  let executionsPruned = 0
-  let artifactsPruned = 0
-  for (const project of projects) {
-    const effective = resolveProjectPolicy({
-      ui: normalizePolicyOverrides(project.policy),
-      env: envOverrides,
-    })
-    const plan = resolveRetentionPlan(
+  const planned = projects.map((project) => ({
+    plan: resolveRetentionPlan(
       {
         projectId: project.id,
         orgId: project.orgId,
@@ -122,41 +136,68 @@ export const runRetentionSweep = async (
         artifactRetentionDays: project.policy?.artifactRetentionDays ?? null,
       },
       globals,
-    )
+    ),
+    policy: resolveProjectPolicy({
+      ui: normalizePolicyOverrides(project.policy),
+      env: envOverrides,
+    }),
+  }))
 
-    if (plan.executionDays !== null) {
-      executionsPruned += await pruneRawExecutions(prisma, {
-        olderThanDays: plan.executionDays,
-        projectId: plan.projectId,
-        now,
-      })
-    }
+  const outcome: RetentionOutcome = { executionsPruned: 0, artifactsPruned: 0, payloadsCleared: 0 }
 
-    if (store && plan.artifactDays !== null) {
-      const result = await pruneArtifacts(store, {
-        prefix: projectArtifactPrefix(plan.orgId, plan.projectId),
-        olderThanDays: plan.artifactDays,
-        now,
-      })
-      artifactsPruned += result.deleted.length
-    }
+  await attempt('finished jobs', async () => {
+    outcome.payloadsCleared += await clearFinishedPayloads(prisma)
+  })
 
-    executionsPruned += await capRawExecutions(
-      prisma,
-      project.id,
-      effective.storageMaxExecutions.value,
-    )
+  const keptAnOldExecution = new Set<string>()
+  for (const { plan, policy } of planned) {
+    const { projectId, executionDays } = plan
+    const pruned = await attempt(`executions of project ${projectId}`, async () => {
+      if (executionDays !== null) {
+        outcome.executionsPruned += await pruneRawExecutions(prisma, {
+          olderThanDays: executionDays,
+          projectId,
+          now,
+        })
+      }
+      outcome.executionsPruned += await capRawExecutions(
+        prisma,
+        projectId,
+        policy.storageMaxExecutions.value,
+      )
+    })
+    if (!pruned) keptAnOldExecution.add(projectId)
 
-    if (store && effective.storageMaxArtifactMb.value > 0) {
-      const result = await pruneArtifactsToSize(store, {
-        prefix: projectArtifactPrefix(project.orgId, project.id),
-        maxBytes: effective.storageMaxArtifactMb.value * MEGABYTE,
-      })
-      artifactsPruned += result.deleted.length
-    }
+    await attempt(`dead jobs of project ${projectId}`, async () => {
+      const days = Math.min(DEAD_PAYLOAD_DAYS, executionDays ?? DEAD_PAYLOAD_DAYS)
+      outcome.payloadsCleared += await clearDeadPayloads(
+        prisma,
+        projectId,
+        new Date(now.getTime() - days * DAY_MS),
+      )
+    })
   }
 
-  return { executionsPruned, artifactsPruned }
+  if (!store) return outcome
+  for (const { plan, policy } of planned) {
+    const { projectId, orgId, artifactDays } = plan
+    await attempt(`artifacts of project ${projectId}`, async () => {
+      const prefix = projectArtifactPrefix(orgId, projectId)
+      if (artifactDays !== null && !keptAnOldExecution.has(projectId)) {
+        const result = await pruneArtifacts(store, { prefix, olderThanDays: artifactDays, now })
+        outcome.artifactsPruned += result.deleted.length
+      }
+      if (policy.storageMaxArtifactMb.value > 0) {
+        const result = await pruneArtifactsToSize(store, {
+          prefix,
+          maxBytes: policy.storageMaxArtifactMb.value * MEGABYTE,
+        })
+        outcome.artifactsPruned += result.deleted.length
+      }
+    })
+  }
+
+  return outcome
 }
 
 const RETENTION_INTERVAL_MS = 6 * 60 * 60 * 1000
@@ -168,11 +209,13 @@ export const startRetention = (
 ): void => {
   const sweep = (): void => {
     void runRetentionSweep(prisma, store, env)
-      .then(({ executionsPruned, artifactsPruned }) => {
+      .then(({ executionsPruned, artifactsPruned, payloadsCleared }) => {
         if (executionsPruned > 0)
           process.stdout.write(`worker: pruned ${executionsPruned} raw execution(s)\n`)
         if (artifactsPruned > 0)
           process.stdout.write(`worker: pruned ${artifactsPruned} expired artifact(s)\n`)
+        if (payloadsCleared > 0)
+          process.stdout.write(`worker: cleared the payload of ${payloadsCleared} settled job(s)\n`)
       })
       .catch((error: unknown) => {
         process.stderr.write(`worker: retention sweep failed ${String(error)}\n`)

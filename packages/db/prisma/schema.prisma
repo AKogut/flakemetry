@@ -295,7 +295,7 @@ model IngestionJob {
   orgId          String             @map("org_id") @db.Uuid
   projectId      String             @map("project_id") @db.Uuid
   idempotencyKey String             @map("idempotency_key")
-  payload        Json
+  payload        Json?
   contentDigest  String?            @map("content_digest")
   status         IngestionJobStatus @default(pending)
   attempts       Int                @default(0)
