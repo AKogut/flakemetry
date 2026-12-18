@@ -7,7 +7,7 @@ import {
   type NotificationType,
 } from '@flakemetry/notify'
 
-import type { ProjectChannelLoader } from './notify'
+import type { ProjectChannelLoader, ProjectNameLoader } from './notify'
 
 const CHANNEL_KINDS: readonly string[] = [
   'slack',
@@ -47,6 +47,16 @@ export const mapChannelRows = (rows: readonly ChannelRow[]): Channel[] =>
         ...(row.secret ? { secret: row.secret } : {}),
       }
     })
+
+export const createProjectNameLoader =
+  (prisma: PrismaClient): ProjectNameLoader =>
+  async (projectId) => {
+    const project = await prisma.project.findUnique({
+      where: { id: projectId },
+      select: { name: true },
+    })
+    return project?.name ?? null
+  }
 
 const CACHE_TTL_MS = 60_000
 

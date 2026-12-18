@@ -1,4 +1,4 @@
-import type { NotificationEvent } from './message'
+import { fieldsOf, type NotificationEvent } from './message'
 
 export interface TeamsTextRun {
   type: 'TextRun'
@@ -44,7 +44,7 @@ const textOf = (...inlines: Omit<TeamsTextRun, 'type'>[]): TeamsText => ({
 })
 
 export const formatTeams = (event: NotificationEvent): TeamsPayload => {
-  const fields = (event.fields ?? [])
+  const fields = fieldsOf(event)
     .filter((field) => field.label.trim().length > 0 && field.value.trim().length > 0)
     .slice(0, MAX_FIELDS)
 

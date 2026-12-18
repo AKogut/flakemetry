@@ -45,6 +45,34 @@ describe('startNotifications', () => {
     expect(json).toContain('https://flakemetry.example.com/projects/p1/tests/t1')
   })
 
+  it('names the project in a message about a suite, and not only in the link', async () => {
+    const bodies: string[] = []
+    global.fetch = vi.fn(async (_url: unknown, init: unknown) => {
+      bodies.push((init as { body: string }).body)
+      return { ok: true, status: 200 } as Response
+    }) as unknown as typeof fetch
+
+    const events = createEventBus()
+    startNotifications(
+      events,
+      { FLAKEMETRY_SLACK_WEBHOOK: SLACK },
+      undefined,
+      async (projectId) => `Shop ${projectId}`,
+    )
+
+    events.emit('suite.regressed', {
+      projectId: 'p1',
+      suite: 'auth',
+      day: '2026-12-18',
+      failRate: 0.4,
+      baselineFailRate: 0.05,
+      total: 20,
+    })
+    await vi.waitFor(() => expect(bodies).toHaveLength(1))
+
+    expect(bodies[0]).toContain('Shop p1')
+  })
+
   it('routes to Slack and Discord and respects the event filter', async () => {
     const urls: string[] = []
     global.fetch = vi.fn(async (url: unknown) => {

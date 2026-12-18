@@ -23,6 +23,7 @@ export interface NotificationField {
 export interface NotificationEvent {
   type: NotificationType
   projectId: string
+  projectName?: string
   heading: string
   summary: string
   url?: string | null
@@ -30,6 +31,11 @@ export interface NotificationEvent {
   dedupeKey: string
   dedupeWindowMs?: number
 }
+
+export const fieldsOf = (event: NotificationEvent): NotificationField[] => [
+  ...(event.projectName ? [{ label: 'Project', value: event.projectName }] : []),
+  ...(event.fields ?? []),
+]
 
 export const isNotificationType = (value: string): value is NotificationType =>
   (NOTIFICATION_TYPES as readonly string[]).includes(value)

@@ -1,6 +1,6 @@
 import { createTransport, type Transporter } from 'nodemailer'
 
-import type { NotificationEvent } from './message'
+import { fieldsOf, type NotificationEvent } from './message'
 import type { SendResult } from './notifier'
 
 export interface EmailMessage {
@@ -12,8 +12,9 @@ export type EmailSender = (to: string, message: EmailMessage) => Promise<SendRes
 
 export const formatEmail = (event: NotificationEvent): EmailMessage => {
   const lines = [event.summary]
-  if (event.fields && event.fields.length > 0) {
-    lines.push('', ...event.fields.map((field) => `${field.label}: ${field.value}`))
+  const fields = fieldsOf(event)
+  if (fields.length > 0) {
+    lines.push('', ...fields.map((field) => `${field.label}: ${field.value}`))
   }
   if (event.url) lines.push('', event.url)
   return { subject: `[Flakemetry] ${event.heading}`, text: lines.join('\n') }

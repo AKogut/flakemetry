@@ -1,4 +1,4 @@
-import type { NotificationEvent } from './message'
+import { fieldsOf, type NotificationEvent } from './message'
 import { asCode, clipPieces, oneLine } from './names'
 
 export interface SlackPayload {
@@ -42,10 +42,11 @@ export const formatSlack = (event: NotificationEvent): SlackPayload => {
     { type: 'section', text: mrkdwn(event.summary, MAX_TEXT) },
   ]
 
-  if (event.fields && event.fields.length > 0) {
+  const fields = fieldsOf(event)
+  if (fields.length > 0) {
     blocks.push({
       type: 'section',
-      fields: event.fields
+      fields: fields
         .slice(0, MAX_FIELDS)
         .map((field) => mrkdwn(`*${field.label}*\n${asWritten(field.value)}`, MAX_FIELD)),
     })
