@@ -14,6 +14,15 @@ const opaque = (length: number): string => ALPHABET.repeat(2).slice(0, length)
 const jwt = (): string => madeUp('ey', 'J', opaque(20), '.ey', 'J', opaque(30), '.', opaque(43))
 const basic = (login: string): string => `Basic ${Buffer.from(login).toString('base64')}`
 
+const pem = (kind: string, lines = 4, newline = '\n', headers = ''): string =>
+  [
+    madeUp('-----BEG', `IN ${kind}-----`),
+    ...(headers ? [headers, ''] : []),
+    ...Array.from({ length: lines }, () => `${opaque(60)}+/==`),
+    madeUp('-----E', `ND ${kind}-----`),
+  ].join(newline)
+const cutOff = (block: string): string => block.slice(0, block.lastIndexOf('-----E') - 20)
+
 const CREDENTIALS: [kind: string, text: string, scrubbed: string][] = [
   ['an AWS secret key', `AWS_SECRET_ACCESS_KEY=${opaque(40)}`, 'AWS_SECRET_ACCESS_KEY=[REDACTED]'],
   ['an OpenAI key', madeUp('sk', '-', opaque(48)), '[REDACTED_TOKEN]'],
@@ -91,6 +100,49 @@ const CREDENTIALS: [kind: string, text: string, scrubbed: string][] = [
   ['a comparison', `assert token == '${PASSWORD}'`, "assert token == '[REDACTED]'"],
   ['a Python byte string', `{b'password': b'${PASSWORD}'}`, "{b'password': b'[REDACTED]'}"],
   ['a name after another key', `key: password=${PASSWORD}`, 'key: password=[REDACTED]'],
+  [
+    'a private key',
+    `cannot read\n${pem('PRIVATE KEY')}\n    at load (/app/a.js:1:2)`,
+    'cannot read\n[REDACTED_PRIVATE_KEY]\n    at load (/app/a.js:1:2)',
+  ],
+  ['an RSA private key', pem('RSA PRIVATE KEY', 25), '[REDACTED_PRIVATE_KEY]'],
+  ['an OpenSSH private key', pem('OPENSSH PRIVATE KEY', 5, '\r\n'), '[REDACTED_PRIVATE_KEY]'],
+  ['a PGP private key', pem('PGP PRIVATE KEY BLOCK'), '[REDACTED_PRIVATE_KEY]'],
+  [
+    'an encrypted private key',
+    pem('RSA PRIVATE KEY', 4, '\n', 'Proc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,0123ABCD'),
+    '[REDACTED_PRIVATE_KEY]',
+  ],
+  [
+    'a private key in JSON',
+    JSON.stringify({ pem: pem('EC PRIVATE KEY'), id: 7 }),
+    '{"pem":"[REDACTED_PRIVATE_KEY]","id":7}',
+  ],
+  [
+    'a private key in JSON in a JSON string',
+    JSON.stringify(JSON.stringify({ pem: pem('EC PRIVATE KEY') })),
+    String.raw`"{\"pem\":\"[REDACTED_PRIVATE_KEY]\"}"`,
+  ],
+  [
+    'a private key in a diff',
+    pem('PRIVATE KEY').replaceAll('\n', '\n+ '),
+    '[REDACTED_PRIVATE_KEY]',
+  ],
+  [
+    'two private keys',
+    `${pem('PRIVATE KEY')} and ${pem('RSA PRIVATE KEY')}`,
+    '[REDACTED_PRIVATE_KEY] and [REDACTED_PRIVATE_KEY]',
+  ],
+  [
+    'a private key that was cut off',
+    `${cutOff(pem('PRIVATE KEY'))}\n    at load (/app/a.js:1:2)`,
+    '[REDACTED_PRIVATE_KEY]\n    at load (/app/a.js:1:2)',
+  ],
+  [
+    'a private key cut off in JSON',
+    cutOff(JSON.stringify({ pem: pem('PRIVATE KEY') })),
+    '{"pem":"[REDACTED_PRIVATE_KEY]',
+  ],
 ]
 
 const NAMES = [
@@ -166,6 +218,17 @@ const ORDINARY: [kind: string, text: string][] = [
   ['a development server', 'GET http://localhost:3000/@vite/client'],
   ['a package path', 'node_modules/.pnpm/vitest@5.1.2/node_modules/vitest'],
   ['an address after a URL', '["http://localhost:3000","a@b.com"]'],
+  ['a public key', pem('PUBLIC KEY')],
+  ['a certificate', pem('CERTIFICATE')],
+  [
+    'a message about the markers',
+    madeUp(
+      'must start with -----BEG',
+      'IN PRIVATE KEY----- and end with -----E',
+      'ND PRIVATE KEY-----',
+    ),
+  ],
+  ['a marker alone', madeUp('expected -----BEG', 'IN PRIVATE KEY-----, got an empty file')],
   ['class names', 'sk-fading-circle sk-loading-spinner-container glass-morphism-container-wide'],
 ]
 
@@ -244,6 +307,11 @@ describe('hostile text', () => {
     ['a sentence in a value', fill('no ', 'token="')],
     ['spaces after a name', fill(' ', 'token')],
     ['names of errors', fill('NoSuchKey: ')],
+    ['private keys without an end', fill(madeUp('-----BEG', 'IN PRIVATE KEY-----'))],
+    ['a private key without an end', fill('a', madeUp('-----BEG', 'IN PRIVATE KEY-----'))],
+    ['hyphens in a private key', fill('-a', madeUp('-----BEG', 'IN PRIVATE KEY-----'))],
+    ['line breaks in a private key', fill('\n', madeUp('-----BEG', 'IN PRIVATE KEY-----'))],
+    ['backslashes in a private key', fill('\\', madeUp('-----BEG', 'IN PRIVATE KEY-----'))],
   ])('takes time in proportion to its length: %s', (_kind, text) => {
     const started = performance.now()
     scrubText(text)
