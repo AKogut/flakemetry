@@ -78,7 +78,7 @@ def test_an_internal_error_is_a_failure_outside_the_tests(pytester, run, batch, 
         """
     )
     pytester.makepyfile("def test_first(): pass\ndef test_second(): pass")
-    run("-n", workers)
+    run("-n", workers, "--dist", "loadfile")
 
     assert batch()["run"]["status"] == "failed"
     test, error = batch()["executions"]
