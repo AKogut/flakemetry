@@ -22,6 +22,12 @@ describe('pathInside', () => {
   ])('in %s reads %s as %s', (folder, path, inside) => {
     expect(pathInside(folder, path)).toBe(inside)
   })
+
+  it('takes a folder with very many slashes', () => {
+    const folder = `${'/'.repeat(200_000)}app`
+
+    expect(pathInside(folder, `${folder}/a.php`)).toBe('a.php')
+  })
 })
 
 describe('isAbsolutePath', () => {
