@@ -16,7 +16,7 @@ describe('insideCell', () => {
     const code = `${'\\'.repeat(200_000)}x`
 
     expect(insideCell(code)).toBe(code)
-  })
+  }, 5_000)
 })
 
 describe('codeCell', () => {

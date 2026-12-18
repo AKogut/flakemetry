@@ -17,5 +17,5 @@ describe('trimTrailingSlashes', () => {
     const started = performance.now()
     expect(trimTrailingSlashes(`${'/'.repeat(200_000)}x`)).toHaveLength(200_001)
     expect(performance.now() - started).toBeLessThan(1_000)
-  })
+  }, 5_000)
 })

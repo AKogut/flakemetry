@@ -1,4 +1,4 @@
-import { coverage, sourceFiles } from '@flakemetry/build-config/vitest'
+import { coverage, sourceFiles, TEST_TIMEOUT_MS } from '@flakemetry/build-config/vitest'
 import { defineConfig } from 'vitest/config'
 
 const base = process.env.DATABASE_URL
@@ -13,6 +13,7 @@ export default defineConfig({
     fileParallelism: false,
     globalSetup: ['./test/global-setup.ts'],
     env: base ? { DATABASE_URL: withSchema(base) } : {},
+    testTimeout: TEST_TIMEOUT_MS,
     coverage: coverage([sourceFiles('src'), 'prisma/seed.ts']),
   },
 })

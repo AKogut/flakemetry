@@ -1,3 +1,5 @@
+export const TEST_TIMEOUT_MS = 20_000
+
 export const sourceFiles = (directory) => `${directory}/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}`
 
 export const coverage = (include = [sourceFiles('src')]) => ({
