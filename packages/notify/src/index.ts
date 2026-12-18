@@ -1,6 +1,7 @@
 export * from './discord'
 export * from './email'
 export * from './message'
+export { asCode } from './names'
 export * from './notifier'
 export * from './outbound'
 export * from './slack'

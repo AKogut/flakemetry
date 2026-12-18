@@ -31,9 +31,9 @@ The body is JSON:
 | --- | --- |
 | `event`, `type` | The event's name, twice: both hold the same value |
 | `projectId` | The project it happened in |
-| `heading`, `summary` | The text a chat channel would show. `summary` is Markdown |
+| `heading`, `summary` | The text a chat channel would show. `summary` is Markdown, and the names in it are set as code |
 | `url` | The page to open, or `null` when `FLAKEMETRY_DASHBOARD_URL` is not set. `ai_budget_spent` has none |
-| `fields` | Details as label and value pairs. Some events have none |
+| `fields` | Details as label and value pairs, in plain text. Some events have none |
 | `dedupeKey` | What the event is about. The same event about the same test or signature has the same key. For a suite the key holds the project, the suite and the day, for the budget the project and the day |
 | `dedupeWindowMs` | Only in `ai_budget_spent`: how long the same key is not sent again, in milliseconds |
 
