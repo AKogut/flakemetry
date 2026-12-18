@@ -202,12 +202,28 @@ describe.skipIf(!hasDb)('what the actions refuse', () => {
   it.each([
     [{ kind: 'slack', target: 'http://hooks.example.com/x' }, /https/],
     [{ kind: 'discord', target: 'https://10.0.0.4/hook' }, /private network/],
+    [{ kind: 'teams', target: 'http://hooks.example.com/x' }, /https/],
     [{ kind: 'webhook', target: 'hooks.example.com/x' }, /https/],
     [{ kind: 'email', target: 'https://hooks.example.com/x' }, /email channel needs an address/],
     [{ kind: 'pager', target: 'https://hooks.example.com/x' }, /what kind of channel/],
   ] as [Record<string, string>, RegExp][])('hands the channel %j back', async (fields, error) => {
     await expectRefusal(createNotificationChannel, fields, error)
     expect(await prisma.notificationChannel.count({ where: { projectId } })).toBe(0)
+  })
+
+  it('adds a teams channel with its address as it was pasted', async () => {
+    const target =
+      'https://default0.00.environment.api.powerplatform.com:443/powerautomate/automations/direct/cu/20/workflows/0/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=a-b_c'
+
+    expect(
+      await createNotificationChannel(null, form({ kind: 'teams', target: ` ${target} ` })),
+    ).toBeNull()
+    expect(
+      await prisma.notificationChannel.findMany({
+        where: { projectId },
+        select: { kind: true, target: true, secret: true },
+      }),
+    ).toEqual([{ kind: 'teams', target, secret: null }])
   })
 
   it('hands a policy back instead of clearing what cannot be read', async () => {

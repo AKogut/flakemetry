@@ -30,7 +30,7 @@ notifications:
 | Key | Type | Default | Description |
 |---|---|---|---|
 | `endpoint` | url | — | Ingestion endpoint |
-| `notifications.channels` | array | `[]` | Notification channels declared in code. Each is `{ kind: slack \| discord \| email, target, events? }` — `target` is a webhook URL (Slack/Discord) or address (email); `events` filters by type (default: all). Synced to the project on each run and shown read-only in **Settings → Notifications** alongside dashboard-added channels. |
+| `notifications.channels` | array | `[]` | Notification channels declared in code. Each is `{ kind: slack \| discord \| teams \| email, target, events? }` — `target` is a webhook URL (Slack/Discord/Teams) or address (email); `events` filters by type (default: all). Synced to the project on each run and shown read-only in **Settings → Notifications** alongside dashboard-added channels. |
 
 ### Keys with no effect
 
@@ -210,7 +210,7 @@ send it once more.
 
 ### Notifications
 
-The worker pushes intelligence to Slack, Discord, email and [signed webhooks](https://akogut.github.io/flakemetry/guide/webhooks) of your own. Delivery is best-effort and de-duplicated per channel so a flapping test can't spam a channel. Channels come from two places, applied together: **global env channels** (below) and **per-project channels** configured in **Settings → Notifications** (add a Slack or Discord webhook, a signed webhook or an email address with an event filter). Events: `flaky_detected`, `quarantine_changed`, `rca_ready`, `suite_regressed` (a suite's fail-rate crossing its trailing baseline), `suite_slowed` (a suite's average duration rising well above its trailing baseline), and `ai_budget_spent` (the project's daily AI budget is used up and root-cause analysis has paused). Every event can also be listed under `events` in `flakemetry.yml`.
+The worker pushes intelligence to Slack, Discord, Microsoft Teams, email and [signed webhooks](https://akogut.github.io/flakemetry/guide/webhooks) of your own. Delivery is best-effort and de-duplicated per channel so a flapping test can't spam a channel. Channels come from two places, applied together: **global env channels** (below) and **per-project channels** configured in **Settings → Notifications** (add a Slack, Discord or [Microsoft Teams](https://akogut.github.io/flakemetry/guide/notifications#microsoft-teams) webhook, a signed webhook or an email address with an event filter). Teams has per-project channels only, no global variable. Events: `flaky_detected`, `quarantine_changed`, `rca_ready`, `suite_regressed` (a suite's fail-rate crossing its trailing baseline), `suite_slowed` (a suite's average duration rising well above its trailing baseline), and `ai_budget_spent` (the project's daily AI budget is used up and root-cause analysis has paused). Every event can also be listed under `events` in `flakemetry.yml`.
 
 | Variable | Effect |
 |---|---|

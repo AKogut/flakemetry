@@ -57,7 +57,7 @@ else ships inside the Docker images.
 | `packages/db` | Prisma schema, migrations, seed, client | no |
 | `packages/queries` | Tenant-scoped reads and writes shared by the API and the dashboard | no |
 | `packages/ai` | LLM providers, root-cause prompts | no |
-| `packages/notify` | Slack, Discord, email and signed webhook delivery, tracker issues | no |
+| `packages/notify` | Slack, Discord, Teams, email and signed webhook delivery, tracker issues | no |
 | `packages/plugin-host` | Loads plugins from `FLAKEMETRY_PLUGINS` and runs their hooks under a deadline | no |
 | `packages/storage` | Object store for artifacts (S3, MinIO, in-memory) | no |
 | `packages/eslint-config` | Shared lint rules | no |

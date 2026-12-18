@@ -50,6 +50,27 @@ test('a webhook address without https comes back to the form, and the corrected 
   await expect(row).toHaveCount(0)
 })
 
+test('a Microsoft Teams channel is added, and only the ends of its address are shown', async ({
+  page,
+  seeded,
+}) => {
+  const ending = unique().slice(0, 4)
+  const target = `https://default0.00.environment.api.powerplatform.com/powerautomate/workflows/0/triggers/manual/paths/invoke?api-version=1&sig=signature-${ending}`
+  await page.goto(`${seeded.project}/settings/notifications`)
+  await page.getByLabel('Kind').selectOption('Microsoft Teams')
+  await page.getByLabel('Webhook URL or email address').fill(target)
+  await page.getByRole('button', { name: 'Add channel' }).click()
+
+  const row = page.getByRole('row').filter({ hasText: ending })
+  await expect(row).toContainText('teams')
+  await expect(row).toContainText('https://default0.00.…')
+  expect(await page.content()).not.toContain('signature-')
+  await expectNoBlockingViolations(page, 'teams channel')
+
+  await row.getByRole('button', { name: 'Remove' }).click()
+  await expect(row).toHaveCount(0)
+})
+
 test('a policy value out of range names its field and keeps the other changes', async ({
   page,
   seeded,
