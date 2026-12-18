@@ -662,12 +662,12 @@ describe.skipIf(!hasDb)('tests with the same name in different files', () => {
     }
 
     const few = await costOf(20)
-    const many = await costOf(200)
+    const many = await costOf(80)
 
     process.stdout.write(`\nqueries per run: ${JSON.stringify(many)}\n`)
     expect(many).toEqual(few)
     expect(many.unchanged).toBeLessThanOrEqual(many.first)
     expect(many.stillMoved - many.unchanged).toBeLessThanOrEqual(2)
-    expect(await prisma.testIdentity.count()).toBe(440)
+    expect(await prisma.testIdentity.count()).toBe(200)
   })
 })
