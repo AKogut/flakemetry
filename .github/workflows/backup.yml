@@ -119,3 +119,23 @@ jobs:
       - name: Logs on failure
         if: failure()
         run: docker compose logs --tail 200
+
+  upgrade:
+    name: restore a dump of an older release into this version
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Restore the previous release, and one from before otlp_trace referred to project
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BEFORE_OTLP_TRACE: f6cc53f0cc5b5a8ebaf1ac62d507c9db27cd8e83
+        run: |
+          previous=$(gh release list --limit 100 --json tagName \
+            --jq 'map(.tagName | select(startswith("v")))[0] // empty')
+          test -n "$previous" || { echo '::error::there is no product release to restore from'; exit 1; }
+          commit=$(gh api "repos/$GH_REPO/commits/$previous" --jq .sha)
+          echo "the previous release is $previous, $commit"
+          bash scripts/drill-upgrade-restore.sh "$BEFORE_OTLP_TRACE" "$commit"

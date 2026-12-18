@@ -146,10 +146,20 @@ storage holds only artifacts, which degrade the UI when lost but never the intel
 | | | |
 | --- | --- | --- |
 | **RPO** | one backup interval | Hourly `backup.sh` loses at most an hour of runs; a managed provider's point-in-time recovery brings this to seconds and is the better answer where it is available |
-| **RTO** | minutes | `pg_restore` of a single-digit-gigabyte dump, plus the time to start three stateless services |
+| **RTO** | minutes | `pg_restore` of a single-digit-gigabyte dump, the migrations since it was taken, and the time to start three stateless services |
 
 Both assume the dump is somewhere other than the machine that died. Nothing here copies it
 off the box for you.
+
+### Which stack the scripts work on
+
+`backup.sh`, `restore.sh` and `verify.sh` run `docker compose`, which in the root of the
+repository means the quickstart stack. On a host that runs [`deploy/compose`](compose), name
+that stack first. The commands below then work as written:
+
+```bash
+export FLAKEMETRY_COMPOSE="docker compose -f deploy/compose/docker-compose.yml --env-file deploy/compose/.env"
+```
 
 ### Taking one
 
@@ -158,15 +168,35 @@ sh deploy/backup/backup.sh /var/backups/flakemetry
 ```
 
 Custom format, not plain SQL: it restores selectively and refuses to load into a schema it
-does not match, where a plain dump half-applies and looks like it worked. The script
-refuses to keep a dump under a kilobyte, because that is what `pg_dump` writes when it
-reaches nothing, and rotates to the last 14 (`FLAKEMETRY_BACKUP_KEEP`).
+does not match, where a plain dump half-applies and looks like it worked.
 
-Put it on a timer and ship the result off the host:
+The dump is written as `flakemetry-<time>.dump.partial`. It gets its real name only after
+`pg_dump` has finished and `pg_restore` has read the file to its end. A dump that fails is
+deleted, the script exits with an error, and the dumps from before stay. It also refuses a dump
+under a kilobyte, because that is what `pg_dump` writes when it reaches nothing.
+
+After a good dump the script removes the oldest ones and keeps 14. `FLAKEMETRY_BACKUP_KEEP`
+sets another number, 1 or more. The dump it has just taken always stays, and so does a file
+with a name of your own, such as `flakemetry-before-upgrade.dump`.
+
+Versions of the script that wrote no `.partial` files kept the file of a failed dump under a real name.
+Such a file still counts as a dump. This prints the ones that cannot be read:
+
+```bash
+for dump in /var/backups/flakemetry/flakemetry-*.dump; do
+  ${FLAKEMETRY_COMPOSE:-docker compose} exec -T postgres \
+    pg_restore --file=/dev/null < "$dump" 2>/dev/null || echo "$dump"
+done
+```
+
+Put the backup on a timer and ship the result off the host. Cron does not read your shell's
+variables, so the line for a `deploy/compose` host names the stack itself:
 
 ```
-0 * * * * cd /opt/flakemetry && sh deploy/backup/backup.sh /var/backups/flakemetry
+0 * * * * cd /opt/flakemetry && FLAKEMETRY_COMPOSE="docker compose -f deploy/compose/docker-compose.yml --env-file deploy/compose/.env" sh deploy/backup/backup.sh /var/backups/flakemetry
 ```
+
+For the quickstart stack, leave `FLAKEMETRY_COMPOSE` out.
 
 To copy artifacts as well, point `FLAKEMETRY_BACKUP_MIRROR` at a host directory. The script
 mirrors the bucket into it through the `createbuckets` service, which already holds the
@@ -188,10 +218,27 @@ sh deploy/backup/restore.sh /var/backups/flakemetry/flakemetry-20260818T101500Z.
 sh deploy/backup/verify.sh
 ```
 
-This **replaces** the database. `restore.sh` stops the services that write first, loads in a
-single transaction so a failure leaves the old state rather than half the new one, and
-starts them again. Restoring over a freshly migrated database is fine — the drop is part of
-the same transaction.
+This **replaces** the database, and the dump may be older than the version you run now:
+
+1. It reads the dump to its end. A damaged file stops here, before anything is touched.
+2. It stops the api, the worker and the dashboard.
+3. It loads the dump into a new database next to the current one, and runs the migrations of
+   the installed version on it.
+4. It puts the new database in place of the current one with two renames in one transaction, and
+   deletes the old one.
+5. It starts the services, with the images that `FLAKEMETRY_IMAGE_TAG` names.
+
+If a step fails, or you interrupt it, the script deletes the new database, starts the services
+again and exits with an error. Nothing touches the current database before step 4, so it is as it
+was.
+
+The disk of Postgres needs room for both databases at once. The script holds back 64 MB of it
+while it works, because Postgres cannot start on a full disk. If the disk fills up, it gives
+that space back, and Postgres comes up with the old database.
+
+Only a script that is killed with `kill -9`, or together with the machine, cannot clean up. The
+database is as it was then too, but the services stay stopped: bring the stack up again with
+`up -d`. The next restore removes what the killed one left.
 
 `verify.sh` prints row counts per table. Run it before the backup and after the restore and
 compare: a dump that loaded without error and a dump that carried the data are different
@@ -207,6 +254,16 @@ It asserts the marker is *gone* after the volume is destroyed before claiming it
 recovered. Without that step a drill where the volume quietly survived would pass, and so
 would one where the restore did nothing — the seeded database looks much like the backed-up
 one, which is exactly how this check was found to be necessary.
+
+A second job starts the published images of an older release, fills the database, backs it up, and
+restores that dump into the version under test. It does so for the latest release and for one from
+before `20261201120000_otlp_trace_staging`, a migration whose tables refer to `project`. Then it
+checks that a dump cut in half and a dump whose migrations fail both leave the rows and the
+services as they were. To run it yourself, in a compose project of its own:
+
+```bash
+bash scripts/drill-upgrade-restore.sh v2026.12.16
+```
 
 ### Artifact grants are bounded
 
