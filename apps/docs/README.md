@@ -51,7 +51,7 @@ it was when the release went out, under `/v/<YYYY-MM-DD>/`.
   the stored snapshots next to it.
 - A copy is built once, by the toolchain of its day, and never rebuilt. A second release on
   the same day replaces that day's copy. To take one by hand, run **docs snapshot** from the
-  Actions tab with a ref and, optionally, a date.
+  Actions tab with a commit or tag that is on `main` and, optionally, a date.
 
 | Variable | Effect |
 | --- | --- |
