@@ -70,6 +70,45 @@ describe.skipIf(!hasDb)('getWorkspaceUsage', () => {
     expect(rows.find((row) => row.projectId === web)?.usage.rows.executions).toBe(3)
   })
 
+  it('counts the tokens of answers nobody could read, as the budget does', async () => {
+    const org = await prisma.org.create({ data: { name: 'Acme', slug: `acme-${Date.now()}` } })
+    const projectId = await seedProject(org.id, 'Web', 1)
+    const tenant = { orgId: org.id, projectId }
+    const { id: signatureId } = await prisma.errorSignature.create({
+      data: { ...tenant, normalizedHash: 'h', sampleMessage: 'm', stackTemplate: '' },
+    })
+    const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000)
+    await prisma.rcaUnusedAnswer.createMany({
+      data: [
+        { tokenCost: 700, createdAt: new Date() },
+        { tokenCost: 5_000, createdAt: yesterday },
+      ].map((answer) => ({
+        ...tenant,
+        signatureId,
+        llmModel: 'm',
+        promptVersion: 'v4',
+        ...answer,
+      })),
+    })
+    await prisma.rcaReport.create({
+      data: {
+        ...tenant,
+        signatureId,
+        summary: 's',
+        likelyCause: 'c',
+        suggestedAction: 'a',
+        confidence: 0.5,
+        similarPast: [],
+        llmModel: 'm',
+        tokenCost: 300,
+      },
+    })
+
+    const [row] = await getWorkspaceUsage(prisma, [org.id], { env: {} })
+
+    expect(row?.usage.ai).toMatchObject({ spentToday: 1_000, reportsToday: 1 })
+  })
+
   it('flags a project over its execution cap, from the policy or the environment', async () => {
     const org = await prisma.org.create({ data: { name: 'Acme', slug: `acme-${Date.now()}` } })
     const capped = await seedProject(org.id, 'Capped', 3)

@@ -157,7 +157,7 @@ export const startNotifications = (
       type: 'rca_ready',
       projectId: payload.projectId,
       heading: 'Root-cause analysis ready',
-      summary: `AI root-cause analysis generated for a new failure signature (${payload.model})`,
+      summary: `AI root-cause analysis generated for a failure signature that had none (${payload.model})`,
       url: dashboardUrl ? `${dashboardUrl}/projects/${payload.projectId}/flaky` : null,
       dedupeKey: `rca_ready:${payload.signatureId}`,
     })

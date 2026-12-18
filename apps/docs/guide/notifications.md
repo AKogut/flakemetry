@@ -58,7 +58,7 @@ They appear read-only on the Notifications page. Do not commit a webhook URL to 
 | --- | --- |
 | `flaky_detected` | A test becomes a quarantine candidate |
 | `quarantine_changed` | A test is quarantined or released |
-| `rca_ready` | Root-cause analysis finished for a new failure signature |
+| `rca_ready` | Root-cause analysis finished for a failure signature that had none |
 | `suite_regressed` | A suite's fail rate rose above its baseline |
 | `suite_slowed` | A suite's average duration rose above its baseline |
 | `ai_budget_spent` | The daily AI token budget is used up |

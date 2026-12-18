@@ -19,7 +19,7 @@ export interface OpenAiCompatibleProviderOptions {
 }
 
 const chatCompletionSchema = z.object({
-  choices: z.array(z.object({ message: z.object({ content: z.string().nullish() }) })).min(1),
+  choices: z.array(z.object({ message: z.object({ content: z.string().nullish() }) })),
   usage: z
     .object({
       prompt_tokens: z.number().int().nonnegative().optional(),

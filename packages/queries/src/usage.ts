@@ -43,10 +43,23 @@ export interface ProjectUsage {
   oldestExecution: Date | null
 }
 
-const startOfUtcDay = (now: Date): Date => {
+export const startOfUtcDay = (now: Date): Date => {
   const day = new Date(now)
   day.setUTCHours(0, 0, 0, 0)
   return day
+}
+
+export const tokensSpentSince = async (
+  prisma: PrismaClient,
+  projectId: string,
+  since: Date,
+): Promise<number> => {
+  const where = { projectId, createdAt: { gte: since } }
+  const [reports, unusedAnswers] = await Promise.all([
+    prisma.rcaReport.aggregate({ where, _sum: { tokenCost: true } }),
+    prisma.rcaUnusedAnswer.aggregate({ where, _sum: { tokenCost: true } }),
+  ])
+  return (reports._sum.tokenCost ?? 0) + (unusedAnswers._sum.tokenCost ?? 0)
 }
 
 /**
@@ -71,7 +84,7 @@ export const getProjectUsage = async (
   const since = startOfUtcDay(now)
 
   const [
-    spend,
+    spentToday,
     reportsToday,
     executions,
     runs,
@@ -82,10 +95,7 @@ export const getProjectUsage = async (
     suiteRollups,
     trendRollups,
   ] = await Promise.all([
-    prisma.rcaReport.aggregate({
-      where: { projectId, createdAt: { gte: since } },
-      _sum: { tokenCost: true },
-    }),
+    tokensSpentSince(prisma, projectId, since),
     prisma.rcaReport.count({ where: { projectId, createdAt: { gte: since } } }),
     storedExecutionCount(prisma, projectId),
     prisma.run.count({ where: { projectId } }),
@@ -100,8 +110,6 @@ export const getProjectUsage = async (
     prisma.suiteDaily.count({ where: { projectId } }),
     prisma.flakyTrends.count({ where: { projectId } }),
   ])
-
-  const spentToday = spend._sum.tokenCost ?? 0
 
   // Listing a bucket is the only way to know what it holds, and it is the slowest thing
   // here, so a store that is unreachable degrades the page rather than breaking it.
