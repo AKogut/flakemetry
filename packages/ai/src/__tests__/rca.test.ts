@@ -6,6 +6,7 @@ import {
   analyzeFailure,
   buildRcaPrompt,
   buildRcaRequest,
+  isReadable,
   MAX_PRIOR_ANALYSES,
   parseRcaAnalysis,
   RCA_PROMPT_VERSIONS,
@@ -100,11 +101,14 @@ describe('analyzeFailure', () => {
     )
     const outcome = await analyzeFailure(provider, input)
     expect(outcome).toMatchObject({ model: 'fake-model', tokenCost: 140 })
-    expect(outcome?.analysis.likelyCause).toBe('slow upstream')
+    expect(outcome.analysis?.likelyCause).toBe('slow upstream')
+    expect(isReadable(outcome)).toBe(true)
   })
 
-  it('returns null when the model output cannot be parsed', async () => {
-    expect(await analyzeFailure(fakeProvider('sorry, no idea'), input)).toBeNull()
+  it('says what an answer cost though it cannot be read', async () => {
+    const outcome = await analyzeFailure(fakeProvider('sorry, no idea'), input)
+    expect(outcome).toMatchObject({ analysis: null, model: 'fake-model', tokenCost: 140 })
+    expect(isReadable(outcome)).toBe(false)
   })
 })
 

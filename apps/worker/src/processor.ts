@@ -21,6 +21,7 @@ import { countRun, readRunDays, scoreInChunks } from '@flakemetry/queries'
 import type { EventBus } from './events'
 import { refreshParamsHashes } from './params-hash'
 import { runAnalyzers } from './plugins'
+import type { ProviderPause } from './provider-pause'
 import { type FailureRecord, processFailures } from './rca'
 import { detectSuiteDurationRegressions, detectSuiteRegressions } from './regressions'
 import { updateFlakyTrend } from './rollups'
@@ -34,6 +35,7 @@ export interface ProcessContext {
   threshold?: number
   minSamples?: number
   provider?: LlmProvider | null
+  providerPause?: ProviderPause
   aiEnabled?: boolean
   aiDailyTokenBudget?: number
   quarantineEnabled?: boolean
@@ -445,6 +447,7 @@ export const processJob = async (
       projectId: ctx.projectId,
       now: ctx.now,
       provider: ctx.provider,
+      providerPause: ctx.providerPause,
       aiEnabled: ctx.aiEnabled,
       dailyTokenBudget: ctx.aiDailyTokenBudget,
       events: ctx.events,

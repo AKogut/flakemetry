@@ -337,6 +337,20 @@ describe('createOpenAiCompatibleProvider', () => {
     await expect(failure).rejects.not.toThrow('sk-abcdefghijklmnopqrstuvwxyz123456')
   })
 
+  it('counts the tokens of a completion without a choice', async () => {
+    const fetchImpl = answering(200, {
+      choices: [],
+      usage: { prompt_tokens: 900, completion_tokens: 100 },
+    })
+
+    expect(
+      await createOpenAiCompatibleProvider({ model: 'm', fetchImpl }).complete({
+        system: 's',
+        prompt: 'p',
+      }),
+    ).toEqual({ text: '', inputTokens: 900, outputTokens: 100 })
+  })
+
   it('refuses a body that is not a chat completion', async () => {
     const fetchImpl = answering(200, { message: { content: '{"ok":true}' } })
 

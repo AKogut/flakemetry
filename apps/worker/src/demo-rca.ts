@@ -1,7 +1,13 @@
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { analyzeFailure, type LlmProvider, type RcaAnalysis, resolveProvider } from '@flakemetry/ai'
+import {
+  analyzeFailure,
+  isReadable,
+  type LlmProvider,
+  type RcaAnalysis,
+  resolveProvider,
+} from '@flakemetry/ai'
 import { createPrismaClient, type PrismaClient } from '@flakemetry/db'
 import { shownFailures } from '@flakemetry/queries'
 
@@ -337,7 +343,7 @@ export const analyseDemo = async (
       continue
     }
     failedInARow = 0
-    if (!outcome) {
+    if (!isReadable(outcome)) {
       result.unreadable += 1
       continue
     }

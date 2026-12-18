@@ -176,6 +176,7 @@ model Project {
   errorSignatures ErrorSignature[]
   errorClusters   ErrorCluster[]
   rcaFeedback     RcaFeedback[]
+  rcaUnusedAnswers RcaUnusedAnswer[]
   rcaReports      RcaReport[]
   ingestTokens    IngestToken[]
   ingestionJobs   IngestionJob[]
@@ -543,11 +544,15 @@ model ErrorSignature {
   knownIssueRef   String?  @map("known_issue_ref")
   firstSeenAt     DateTime @default(now()) @map("first_seen_at")
   lastSeenAt      DateTime @default(now()) @map("last_seen_at")
+  analysisAfter   DateTime? @map("analysis_after")
+  unusedAnswers   Int      @default(0) @map("unused_answers")
+  failedRequests  Int      @default(0) @map("failed_requests")
 
-  project    Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  cluster    ErrorCluster?   @relation(fields: [clusterId], references: [id], onDelete: SetNull)
-  executions TestExecution[]
-  rcaReports RcaReport[]
+  project          Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  cluster          ErrorCluster?     @relation(fields: [clusterId], references: [id], onDelete: SetNull)
+  executions       TestExecution[]
+  rcaReports       RcaReport[]
+  rcaUnusedAnswers RcaUnusedAnswer[]
 
   @@unique([projectId, normalizedHash])
   @@index([orgId])
@@ -583,6 +588,25 @@ model RcaReport {
   @@index([projectId, createdAt(sort: Desc)])
   @@index([signatureId])
   @@map("rca_report")
+}
+
+model RcaUnusedAnswer {
+  id            String   @id @default(uuid()) @db.Uuid
+  orgId         String   @map("org_id") @db.Uuid
+  projectId     String   @map("project_id") @db.Uuid
+  signatureId   String   @map("signature_id") @db.Uuid
+  llmModel      String   @map("llm_model")
+  promptVersion String   @map("prompt_version")
+  tokenCost     Int      @map("token_cost")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  project   Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  signature ErrorSignature @relation(fields: [signatureId], references: [id], onDelete: Cascade)
+
+  @@index([orgId])
+  @@index([projectId, createdAt(sort: Desc)])
+  @@index([signatureId])
+  @@map("rca_unused_answer")
 }
 
 enum RcaVerdict {

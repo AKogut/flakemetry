@@ -39,13 +39,19 @@ export interface RcaInput {
   promptVersion?: string
 }
 
-export interface RcaOutcome {
-  analysis: RcaAnalysis
+export interface RcaAnswer {
+  analysis: RcaAnalysis | null
   model: string
   tokenCost: number
   groundedIn: number
   promptVersion: string
 }
+
+export interface RcaOutcome extends RcaAnswer {
+  analysis: RcaAnalysis
+}
+
+export const isReadable = (answer: RcaAnswer): answer is RcaOutcome => answer.analysis !== null
 
 export const MAX_PRIOR_ANALYSES = 4
 
@@ -238,7 +244,7 @@ export const analyzeFailure = async (
   provider: LlmProvider,
   input: RcaInput,
   options: AnalyzeOptions = {},
-): Promise<RcaOutcome | null> => {
+): Promise<RcaAnswer> => {
   const { system, prompt, promptVersion } = buildRcaRequest(input)
   const result = await provider.complete({
     system,
@@ -246,10 +252,8 @@ export const analyzeFailure = async (
     maxTokens: 1024,
     ...(options.signal ? { signal: options.signal } : {}),
   })
-  const analysis = parseRcaAnalysis(result.text)
-  if (!analysis) return null
   return {
-    analysis,
+    analysis: parseRcaAnalysis(result.text),
     model: provider.model,
     tokenCost: result.inputTokens + result.outputTokens,
     groundedIn: priorsOf(input).length,
