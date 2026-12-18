@@ -295,7 +295,8 @@ export const REST_ENDPOINTS: readonly RestEndpoint[] = [
     summary:
       'Every row this project holds, streamed as a gzipped NDJSON archive: a manifest line, one line per row, an artifact inventory and a closing summary. Ingest token hashes and webhook signing secrets are left out. When the export fails on the way, the connection is closed and the archive has no summary line.',
     auth: 'read-token',
-    response: '`application/gzip`, saved as `flakemetry-<project>-<date>.ndjson.gz`',
+    response:
+      '`application/gzip`, saved as `flakemetry-<project>-<date>.ndjson.gz`. The addresses of notification channels and the audit log are left out too',
   },
 ]
 

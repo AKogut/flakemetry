@@ -19,6 +19,7 @@ const hasDb = Boolean(process.env.DATABASE_URL)
 const prisma = createPrismaClient()
 
 const WEBHOOK_SECRET = 'whsec_do_not_export_me'
+const WEBHOOK_PATH = 'services/T000/B000/do-not-export-me'
 
 const seed = async (scopes: string[]) => {
   const slug = `export-${randomUUID().slice(0, 8)}`
@@ -35,7 +36,7 @@ const seed = async (scopes: string[]) => {
       orgId: org.id,
       projectId: project.id,
       kind: 'webhook',
-      target: 'https://hooks.test/x',
+      target: `https://hooks.test/${WEBHOOK_PATH}`,
       secret: WEBHOOK_SECRET,
     },
   })
@@ -191,8 +192,23 @@ describe.skipIf(!hasDb)('project export', () => {
     // signing secret would turn "download my data" into "take the project's keys".
     expect(body).not.toContain(tokenHash)
     expect(body).not.toContain(WEBHOOK_SECRET)
+    expect(body).not.toContain(WEBHOOK_PATH)
     // The rows themselves are still there — the omission is a column, not a table.
-    expect(body).toContain('hooks.test')
+    expect(body).toContain('"dataset":"notification_channel"')
+    expect(body).toContain('"kind":"webhook"')
+  })
+
+  it('leaves the audit log out, because a token has no role', async () => {
+    const { raw, orgId, projectId } = await seed(['read'])
+    await prisma.auditEvent.create({
+      data: { orgId, projectId, action: 'policy.updated', target: 'only-for-managers' },
+    })
+
+    const response = await app.inject({ method: 'GET', url: '/v1/export', headers: bearer(raw) })
+    const lines = archive(response.rawPayload)
+
+    expect(lines.at(-1)?.counts).not.toHaveProperty('audit_event')
+    expect(gunzipSync(response.rawPayload).toString('utf8')).not.toContain('only-for-managers')
   })
 
   it('refuses an ingest token', async () => {

@@ -1,5 +1,6 @@
 import { getPrismaClient } from '@flakemetry/db'
 import {
+  canManage,
   completeRequest,
   exportFilename,
   recordExportFailure,
@@ -38,6 +39,7 @@ export const GET = async (
   const body = gzippedExportBody(
     streamProjectExport(prisma, {
       projectId: project.id,
+      forManagers: canManage(project.orgRole),
       exportedAt,
       artifacts: store ? { prefix: artifactPrefix, store } : null,
       // Swallowed rather than propagated: the archive on the wire is already correct, and
