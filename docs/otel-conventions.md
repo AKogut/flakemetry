@@ -27,7 +27,7 @@ Required: `flakemetry.project`, `ci.provider`, `vcs.commit_sha`, `vcs.branch` an
 | `test.shard.index` | `2` | shard number (1-based), when the run is sharded across parallel jobs |
 | `test.shard.total` | `4` | total shard count, when sharded |
 | `test.variant` | `ios` | the browser, platform or target the whole run covers, when it has one |
-| `vcs.commit_sha` | `a1b2c3d` | commit under test — enables the same-sha flake signal |
+| `vcs.commit_sha` | `a1b2c3d` | commit under test — enables the same-sha flake signal. Send `0000000` when it is not known: such runs are never compared as one commit |
 | `vcs.branch` | `main` | branch |
 | `vcs.pr_number` | `42` | pull request, when applicable |
 | `flakemetry.trigger` | `push` | run trigger (`push`/`pull_request`/`schedule`/`manual`/`other`) |
@@ -54,7 +54,8 @@ Required: `test.identity.fingerprint`, `test.title`, `test.file_path` and `test.
 | `test.params_hash` | `9f2c…` | parameterized bucket, omitted when absent |
 | `test.status` | `pass \| fail \| skip \| flaky` | verdict |
 | `test.attempt` | `2` | retry index (1-based) |
-| `test.retry_of` | `0` | index of the attempt this one retries, when applicable |
+| `test.index` | `3` | place of this execution in the run, counted from 0 in the order the reporter recorded it. Optional. `test.retry_of` refers to it |
+| `test.retry_of` | `0` | `test.index` of the attempt this one repeats, when applicable. The reporters name the first attempt on every retry ([Retries](#retries)) |
 | `test.duration_ms` | `1834` | wall-clock duration |
 | `test.artifacts` | `[{"name":"trace",…}]` | JSON array of artifact refs (screenshot/video/trace), workspace-relative paths |
 
@@ -78,7 +79,7 @@ The `test.run` span carries the verdict of the runner: `OK` when it passed and `
 
 `sha256(normalized_file_path + ' ' + suite + ' ' + title + ' ' + params_hash)` where the path is workspace-relative, POSIX-separated and lowercased. This is the exact-match layer (L1). The server-side identity engine stitches history on top of it: **L2** re-links a test whose file moved (same suite + title + params, and the known test is gone from its old place), and **L3** re-links a renamed test when — within the same file, suite and params bucket — a prior test's title has a token-Jaccard similarity of at least 0.5 and no other candidate comes within 0.2 of it (`RENAME_CONFIDENCE_THRESHOLD` and `RENAME_AMBIGUITY_MARGIN` in `packages/core/src/identity.ts`); anything less certain is left as a new identity rather than collapsing two tests into one. Parameterized cases stay distinct by `params_hash`.
 
-A known test is not gone, and L2 does not apply, when one of its fingerprints is in the same batch or was reported by another run of the same code. Runs are of the same code when they share `vcs.commit_sha` and neither has the `ci.provider` `local`. Without a known commit (`0000000`), and for local runs, they also have to share `ci.run_id`, `ci.provider` and the branch, as the parts of one large run do. When several known tests or several new paths are left, they are paired by file name, and those without exactly one counterpart become new identities. A move that a later run of the same code proves wrong is taken back: the path gets its own identity with the executions that were matched through it.
+A known test is not gone, and L2 does not apply, when one of its fingerprints is in the same batch or was reported by another run of the same code. Runs are of the same code when they share `vcs.commit_sha` and neither has the `ci.provider` `local`. Without a known commit (`0000000`, or any other SHA of only zeros), and for local runs, they also have to share `ci.run_id`, `ci.provider` and the branch, as the parts of one large run do. When several known tests or several new paths are left, they are paired by file name, and those without exactly one counterpart become new identities. A move that a later run of the same code proves wrong is taken back: the path gets its own identity with the executions that were matched through it.
 
 ## OTLP → contracts mapping
 
@@ -88,10 +89,20 @@ Reporters export real OTLP spans via `@opentelemetry/exporter-trace-otlp-http` t
 |---|---|
 | `resource.*` | run/resource attributes above (read from the OTLP Resource, falling back to `test.run` span attributes) |
 | `executions[].{filePath,suite,title,status,attempt,durationMs}` | case span attributes |
-| `executions[].retryOfIndex` | `test.retry_of` when present, otherwise reconstructed from attempt ordering per fingerprint |
+| `executions[].retryOfIndex` | `test.retry_of` when present, otherwise the attempt before it with the same fingerprint ([Retries](#retries)) |
 | `executions[].error` | the case span `exception` event (`exception.type` / `exception.message` / `exception.stacktrace`) |
 | `run.status` | `test.run` span status: `ERROR` → `failed`, `OK` → `passed`, whatever the cases say, so a run that a retry rescued stays passed. With `UNSET` or no status, `failed` when any attempt failed |
 | `idempotencyKey` | `flakemetry.idempotency_key`, else the run span trace id |
+
+## Retries
+
+Parallel workers record tests in another order than they start, and a run can arrive in several exports. So a place in a list is not enough to say which attempt a retry repeats, and the server reads the link like this:
+
+- **With `test.index`.** A retry is linked to the case that has the same `test.identity.fingerprint` and the `test.index` its `test.retry_of` names. When that case did not arrive, the retry has no link.
+- **With `test.retry_of` alone.** Reporters built on `@flakemetry/sdk` 1.3.0 or older send no `test.index`. The server then takes an earlier attempt with the same fingerprint, failed ones first. When one test ran several times side by side and was retried, the lowest `test.retry_of` goes to the attempt that ended first.
+- **With `test.attempt` alone.** A case with an attempt above 1 repeats the one that started before it with the same fingerprint.
+
+A retry is never linked to a case with another fingerprint.
 
 ## Runs in several exports
 

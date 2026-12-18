@@ -20,6 +20,10 @@ code did not change but the outcome did. A deterministic failure repeats on the 
 commit; a flaky one does not. The model weighs this signal heavily because it isolates
 non-determinism from genuine regressions.
 
+A run whose commit is not known is stored with `0000000`. Nothing says that two such runs had the same
+code, so they are not compared with one another. Only the retries inside one of them count as results
+on one commit.
+
 ## Reason codes
 
 Every score is explainable. It ships with **reason codes** — the human-readable evidence

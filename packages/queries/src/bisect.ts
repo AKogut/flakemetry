@@ -1,3 +1,4 @@
+import { isKnownCommit } from '@flakemetry/contracts'
 import type { PrismaClient } from '@flakemetry/db'
 
 import { failureSetAside, loadRunFailures } from './run-failures'
@@ -180,6 +181,20 @@ export const explainBisect = (
   }
 }
 
+const explainUnnamedCommits = (
+  reported: readonly BisectPoint[],
+  named: readonly BisectPoint[],
+): FlakeBisect | null => {
+  const hasFailure = (points: readonly BisectPoint[]) => points.some(({ status }) => isBad(status))
+  const reason =
+    reported.length > 0 && named.length === 0
+      ? 'no run of this test names its commit, so there are no commits to compare'
+      : hasFailure(reported) && !hasFailure(named)
+        ? 'this test failed only in runs that name no commit'
+        : null
+  return reason ? { verdict: 'inconclusive', reason, window: null, suspects: [] } : null
+}
+
 const HISTORY_LIMIT = 200
 const SUSPECT_RUN_LIMIT = 500
 
@@ -205,13 +220,14 @@ export const getFlakeBisect = async (
     },
   })
 
-  const history: BisectPoint[] = executions.map((execution) => ({
+  const reported: BisectPoint[] = executions.map((execution) => ({
     runId: execution.run.id,
     commitSha: execution.run.commitSha,
     branch: execution.run.branch,
     startedAt: execution.startedAt,
     status: execution.status,
   }))
+  const history = reported.filter(({ commitSha }) => isKnownCommit(commitSha))
 
   const runFailures = await loadRunFailures(prisma, projectId, [
     ...new Set(history.filter((entry) => entry.status === 'fail').map((entry) => entry.runId)),
@@ -225,7 +241,10 @@ export const getFlakeBisect = async (
   const hadFailure = counted.some((entry) => isBad(entry.status))
   const setAside = history.length - counted.length
 
-  if (!window) return explainBisect(null, [], hadFailure, history.length > 0, setAside)
+  if (!window) {
+    const unnamed = explainUnnamedCommits(reported, history)
+    return unnamed ?? explainBisect(null, [], hadFailure, history.length > 0, setAside)
+  }
 
   const runs = await prisma.run.findMany({
     where: {
@@ -243,13 +262,15 @@ export const getFlakeBisect = async (
 
   const suspects = rankSuspects(
     window,
-    runs.map((run) => ({
-      runId: run.id,
-      commitSha: run.commitSha,
-      branch: run.branch,
-      startedAt: run.startedAt,
-      status: 'pass',
-    })),
+    runs
+      .filter((run) => isKnownCommit(run.commitSha))
+      .map((run) => ({
+        runId: run.id,
+        commitSha: run.commitSha,
+        branch: run.branch,
+        startedAt: run.startedAt,
+        status: 'pass',
+      })),
   )
 
   return explainBisect(window, suspects, hadFailure, true)

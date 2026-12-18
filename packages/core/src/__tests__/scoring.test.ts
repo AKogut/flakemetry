@@ -1,3 +1,4 @@
+import { UNKNOWN_COMMIT } from '@flakemetry/contracts'
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -301,6 +302,60 @@ describe('computeFlakyScore', () => {
     expect(result.reasonCodes.map((r) => r.code)).toContain('SAME_SHA_VARIANCE')
     expect(result.reasonCodes.map((r) => r.code)).toContain('PASS_ON_RERUN')
     expect(result.score).toBeGreaterThan(0.3)
+  })
+
+  describe('runs with no known commit', () => {
+    const greenThenRed = (commitOf: (run: number) => string): ExecutionPoint[] =>
+      Array.from({ length: 12 }, (_, run) => ({
+        ...(run < 6 ? green : red)(commitOf(run), 12 - run),
+        runId: `run-${run}`,
+      }))
+
+    it('are not compared with one another as one commit', () => {
+      const known = computeFlakyScore(
+        greenThenRed((run) => `c0ffee${run}`),
+        config,
+      )
+      const unknown = computeFlakyScore(
+        greenThenRed(() => UNKNOWN_COMMIT),
+        config,
+      )
+
+      expect(known.score).toBeLessThan(0.25)
+      expect(unknown).toEqual(known)
+      expect(unknown.reasonCodes.map(({ code }) => code)).not.toContain('SAME_SHA_VARIANCE')
+    })
+
+    it('are told apart by the null id of git too', () => {
+      const nullId = computeFlakyScore(
+        greenThenRed(() => '0'.repeat(40)),
+        config,
+      )
+
+      expect(nullId.sameShaVariance).toBe(0)
+    })
+
+    it('still count a retry inside one of them', () => {
+      const retried = [
+        { ...red(UNKNOWN_COMMIT, 2, 1), runId: 'a' },
+        { ...green(UNKNOWN_COMMIT, 2, 2), runId: 'a' },
+        { ...green(UNKNOWN_COMMIT, 1), runId: 'b' },
+      ]
+
+      const result = computeFlakyScore(retried, config)
+
+      expect(result.sameShaVariance).toBe(1)
+      expect(result.passOnRerunRate).toBe(1)
+    })
+
+    it('do not turn runs that were not named either into retries', () => {
+      const unnamed = [red(UNKNOWN_COMMIT, 2, 1), green(UNKNOWN_COMMIT, 1, 2)]
+
+      const result = computeFlakyScore(unnamed, config)
+
+      expect(result.sameShaVariance).toBe(0)
+      expect(result.passOnRerunRate).toBe(0)
+    })
   })
 
   it('is deterministic for identical input', () => {

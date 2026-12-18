@@ -1,3 +1,4 @@
+import { isKnownCommit } from '@flakemetry/contracts'
 import {
   findSharedFailures,
   isMassFailureRun,
@@ -69,8 +70,9 @@ const loadFailingTests = (
 export const loadPassedElsewhere = async (
   prisma: PrismaClient,
   projectId: string,
-  shared: readonly SharedFailure[],
+  failures: readonly SharedFailure[],
 ): Promise<Set<string>> => {
+  const shared = failures.filter(({ commitSha }) => isKnownCommit(commitSha))
   if (shared.length === 0) return new Set()
 
   const commitShas = [...new Set(shared.map((failure) => failure.commitSha))]
