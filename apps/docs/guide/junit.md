@@ -31,6 +31,9 @@ rspec --format RspecJunitFormatter --out junit.xml && npx @flakemetry/cli junit 
 
 # PHPUnit
 phpunit --log-junit junit.xml && npx @flakemetry/cli junit junit.xml
+
+# Node's own runner
+node --test --test-reporter=junit --test-reporter-destination=junit.xml; npx @flakemetry/cli junit junit.xml
 ```
 
 ## How cases are mapped
@@ -40,11 +43,13 @@ Each `<testcase>` becomes a test execution, at any depth of nested `<testsuite>`
 - **suite** comes from `classname`. A case without one takes the name of its `<testsuite>`, and
   inside nested suites the names from the outermost in: `Cart > When empty`.
 - **file path** comes from the `file` attribute, or is derived from a dotted `classname`
-  when `file` is absent.
+  when `file` is absent. It is stored [relative to the folder of the tests](#paths-in-a-report).
 - **status** is `fail` for `<failure>` or `<error>`, `skip` for `<skipped>`, otherwise
   `pass`.
 - **duration** is `time` (seconds) converted to milliseconds.
-- **error** carries the failure message, type, and text as the stack.
+- **error** carries the failure message, type, and text as the stack. PHPUnit writes no message and
+  starts the text with the name of the test. That line is left out, and the message is the assertion
+  under it.
 - **start of the run** is the first `timestamp` that can be read.
 - **end of the run** is its start and the time the report says the tests took, not the moment of the
   upload. That is the `time` of `<testsuites>`. Without one it is the end of the last `<testsuite>`
@@ -64,6 +69,42 @@ An empty or unreadable field does not stop the upload:
 | suites that start more than 24 days apart | a run as long as its tests took together |
 
 Named, decimal and hexadecimal character references are decoded, so `it&#39;s` is stored as `it's`.
+
+### Paths in a report
+
+A test is known by its file path, suite and name. PHPUnit and `node --test` write the whole path,
+such as `/home/runner/work/app/app/tests/CartTest.php`, which is another path on another machine. So
+the CLI takes the folder it runs in off every path, and stores `tests/CartTest.php`.
+
+Run it in the folder the tests ran in. When you cannot, name that folder with `--root-dir`. It does not
+have to exist on this machine, so it also works for tests that ran in a container, for reports from
+another machine and for Windows paths:
+
+```bash
+npx @flakemetry/cli junit junit.xml --root-dir /app
+npx @flakemetry/cli import ./ci-artifacts --root-dir /home/runner/work/app/app
+```
+
+A path outside that folder is stored as it is.
+
+### Suites of `node --test`
+
+Newer versions of Node, such as 24.24, write the names of the suites into every case, joined with dots:
+`Cart.when empty`. Older versions, such as 22.22, write `classname="test"` and no file. Then the names
+come from the `<testsuite>` elements and are joined the same way, so a test has the same suite with
+both. Without a file in the report, two files with the same suite and test name share one test.
+
+### Tests stored by an older version
+
+Version 1.2 of the CLI and older stored the whole path, and `test` as the suite of every test of an
+older Node.
+
+- A test stored with the whole path **keeps its history**. Its next run is recognised as the same test
+  in a new place. There are two exceptions, where the old test cannot be told for sure: a test that was
+  stored from several folders, and one with the same suite and name as a test in another file of the
+  same file name. They start a new history. You can merge it with the old one on the page of the test.
+- A test of an older Node that is inside a suite **starts a new history**, because the old one may be of
+  several tests. A test outside any suite keeps its own.
 
 ### Retries
 
@@ -130,9 +171,14 @@ curl -X POST "$FLAKEMETRY_ENDPOINT/v1/ingest/junit" \
   -d "$(jq -n --arg xml "$(cat junit.xml)" '{
         idempotencyKey: "build-\($ENV.CI_RUN_ID)",
         resource: { ciProvider: "other", commitSha: $ENV.COMMIT_SHA, branch: $ENV.BRANCH, trigger: "push" },
-        xml: $xml
+        xml: ($xml | split($ENV.PWD + "/") | join(""))
       }')"
 ```
+
+The API cannot know which folder the tests ran in, so it stores the paths as you send them. The last
+line of the request takes the current folder off them. Put the folder of the tests in place of
+`$ENV.PWD` when they ran somewhere else, such as `"/app/"` in a container. Without it, a test of
+PHPUnit or `node --test` is another test on every machine with another folder.
 
 The `idempotencyKey` makes the upload safe to retry: replaying the same report under the same
 key is deduplicated rather than counted twice. A different report under a repeated key is stored

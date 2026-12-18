@@ -3,6 +3,8 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -101,6 +103,61 @@ describe('flakemetry junit', () => {
 
     expect(lines(stderr)).toHaveLength(1)
     expect(process.exitCode).toBe(1)
+  })
+})
+
+const FROM_CI = '/home/runner/work/app/app'
+
+const filesIn = (batch: unknown): string[] => [
+  ...new Set((batch as IngestRunBatch).executions.map(({ filePath }) => filePath)),
+]
+
+const reportFrom = (folder: string): string => {
+  mkdirSync(join(dir, 'reports'), { recursive: true })
+  const xml = readFileSync(join(FIXTURES, 'phpunit-11.xml'), 'utf8')
+  return write('reports/phpunit.xml', xml.replaceAll(FROM_CI, folder))
+}
+
+describe.each(['junit', 'import'])('the paths in a report sent with flakemetry %s', (command) => {
+  const relative = ['tests/Unit/CartTest.php', 'tests/Feature/CheckoutTest.php']
+  const send = (folder: string, ...args: string[]) => {
+    const report = reportFrom(folder)
+    return run(command, command === 'junit' ? report : join(dir, 'reports'), ...args)
+  }
+
+  it('are relative to the current folder', async () => {
+    await send(dir)
+
+    expect(filesIn(sent[0])).toEqual(relative)
+  })
+
+  it('are relative to the current folder when the report has its real path', async () => {
+    const real = realpathSync(dir)
+    const link = join(real, 'link')
+    mkdirSync(join(real, 'app'))
+    symlinkSync(join(real, 'app'), link)
+    const report = reportFrom(join(real, 'app'))
+    const target = command === 'junit' ? report : join(dir, 'reports')
+
+    await buildProgram(link, ENV).parseAsync(['node', 'flakemetry', command, target])
+
+    expect(filesIn(sent[0])).toEqual(relative)
+  })
+
+  it.each([
+    { what: 'a folder that is not on this machine', from: FROM_CI, given: () => FROM_CI },
+    { what: 'a Windows folder', from: 'D:\\a\\app', given: () => 'D:\\a\\app' },
+    { what: 'a folder next to this one', from: undefined, given: () => '../api' },
+  ])('are relative to $what that was given', async ({ from, given }) => {
+    await send(from ?? join(dir, '../api'), '--root-dir', given())
+
+    expect(filesIn(sent[0])).toEqual(relative)
+  })
+
+  it('stay as they are outside of it', async () => {
+    await send('/app')
+
+    expect(filesIn(sent[0])).toEqual(relative.map((path) => `/app/${path}`))
   })
 })
 

@@ -122,7 +122,7 @@ export const REST_ENDPOINTS: readonly RestEndpoint[] = [
     method: 'POST',
     path: '/v1/ingest/junit',
     summary:
-      'Ingest a JUnit XML report directly, for CI that cannot run the CLI. It is read by the same parser as `flakemetry junit` and checked before it is queued. A report of more than 5000 executions is stored in parts of one CI run, as the CLI sends it.',
+      'Ingest a JUnit XML report directly, for CI that cannot run the CLI. It is read by the same parser as `flakemetry junit` and checked before it is queued. A report of more than 5000 executions is stored in parts of one CI run, as the CLI sends it. Paths are stored as they are in the report, and they are part of what a test is known by. So take the folder of the checkout off the absolute paths that PHPUnit and `node --test` write, or the same test is another test in another folder.',
     auth: 'ingest-token',
     request: { name: 'JunitIngestRequest', schema: junitIngestSchema },
     response:
