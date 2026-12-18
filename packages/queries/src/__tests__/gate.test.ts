@@ -131,6 +131,14 @@ const baseGate = (overrides: Partial<PrGate> = {}): PrGate => ({
   knownFlakes: 1,
   strictness: 'new',
   verdict: 'block',
+  progress: {
+    complete: true,
+    waiting: false,
+    queuedBatches: 0,
+    failedBatches: 0,
+    missingShards: [],
+    reason: null,
+  },
   tests: [
     {
       testIdentityId: 't1',
@@ -307,5 +315,51 @@ describe.skipIf(!hasDb)('getPrGate', () => {
     const s = await seed()
     const gate = await getPrGate(prisma, s.projectId, 'ffffff', { baseBranch: 'main', now: NOW })
     expect(gate).toBeNull()
+  })
+})
+
+const waitingFor = (reason: string): PrGate['progress'] => ({
+  complete: false,
+  waiting: true,
+  queuedBatches: 1,
+  failedBatches: 0,
+  missingShards: [],
+  reason,
+})
+
+describe('renderGateComment of an incomplete commit', () => {
+  it('does not say that the gate passed', () => {
+    const comment = renderGateComment(
+      baseGate({
+        verdict: 'pass',
+        newFailures: 0,
+        knownFlakes: 0,
+        tests: [],
+        progress: waitingFor('1 batch is still in the queue'),
+      }),
+    )
+
+    expect(comment).not.toContain('Passed')
+    expect(comment).toContain('**No verdict yet** — no failing or flaky tests so far')
+    expect(comment).toContain('⏳ **Incomplete:** 1 batch is still in the queue.')
+  })
+
+  it('still says that it is blocked, and that more may come', () => {
+    const comment = renderGateComment(
+      baseGate({ progress: waitingFor('shard 2 of 2 has not arrived') }),
+    )
+
+    expect(comment).toContain('**Blocked**')
+    expect(comment).toContain('⏳ **Incomplete:** shard 2 of 2 has not arrived.')
+  })
+
+  it('keeps the name of a variant from writing markup', () => {
+    const comment = renderGateComment(
+      baseGate({
+        progress: waitingFor('shard 2 of 2 (<img src=x>\n# big *loud*) has not arrived'),
+      }),
+    )
+
+    expect(comment).toContain('(\\<img src=x\\> # big \\*loud\\*)')
   })
 })

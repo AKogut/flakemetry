@@ -43,31 +43,45 @@ const candidates = process.env.FLAKEMETRY_COMMIT_SHA
 const [commitSha, fallbackSha] = [...new Set(candidates.filter(Boolean))]
 if (!commitSha) done('skipped — no commit sha to summarize')
 
-const fetchSummary = async (sha, attempts) => {
-  for (let attempt = 1; attempt <= attempts; attempt += 1) {
-    try {
-      const response = await fetch(
-        `${endpoint}/v1/runs/summary?commitSha=${encodeURIComponent(sha)}`,
-        {
-          headers: { authorization: `Bearer ${token}` },
-        },
-      )
-      if (response.ok) {
-        const body = await response.json()
-        if (body.found) return body.markdown
-      }
-    } catch {
-      // transient — retry
-    }
-    if (attempt < attempts) await sleep(3000)
+let unprocessed = null
+
+const askSummary = async (sha) => {
+  try {
+    const response = await fetch(
+      `${endpoint}/v1/runs/summary?commitSha=${encodeURIComponent(sha)}`,
+      {
+        headers: { authorization: `Bearer ${token}` },
+      },
+    )
+    const body = response.ok ? await response.json() : null
+    if (!body?.found && body?.progress?.reason) unprocessed = body.progress.reason
+    return body?.found ? body : null
+  } catch {
+    return null
   }
-  return null
 }
 
-const markdown =
+const fetchSummary = async (sha, attemptsToFind) => {
+  let latest = null
+  for (let attempt = 1; ; attempt += 1) {
+    latest = (await askSummary(sha)) ?? latest
+    const isWorthAsking = !latest || latest.summary?.progress?.waiting === true
+    if (!isWorthAsking || attempt >= (latest ? retries : attemptsToFind)) return latest
+    await sleep(3000)
+  }
+}
+
+const result =
   (await fetchSummary(commitSha, retries)) ??
   (fallbackSha ? await fetchSummary(fallbackSha, 1) : null)
-if (!markdown) done(`skipped — no processed run found for ${commitSha.slice(0, 7)} yet`)
+if (!result) {
+  done(
+    `skipped — no processed run found for ${commitSha.slice(0, 7)} yet${unprocessed ? `, ${unprocessed}` : ''}`,
+  )
+}
+const { markdown } = result
+const progress = result.summary?.progress
+const incomplete = progress?.complete === false ? `, which is incomplete: ${progress.reason}` : ''
 
 const gh = (path, init = {}) =>
   fetch(`${apiBase}${path}`, {
@@ -89,7 +103,7 @@ try {
     ? comments.find((comment) => typeof comment.body === 'string' && comment.body.includes(MARKER))
     : undefined
 
-  const result = existing
+  const answer = existing
     ? await gh(`/repos/${repo}/issues/comments/${existing.id}`, {
         method: 'PATCH',
         body: JSON.stringify({ body: markdown }),
@@ -99,8 +113,8 @@ try {
         body: JSON.stringify({ body: markdown }),
       })
 
-  if (!result.ok) done(`skipped — GitHub API returned ${result.status}`)
-  done(existing ? 'updated the sticky PR comment' : 'posted the sticky PR comment')
+  if (!answer.ok) done(`skipped — GitHub API returned ${answer.status}`)
+  done(`${existing ? 'updated' : 'posted'} the sticky PR comment${incomplete}`)
 } catch (error) {
   done(`skipped — ${error.message}`)
 }

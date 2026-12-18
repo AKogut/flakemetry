@@ -2,6 +2,7 @@ import { appendFileSync, readFileSync } from 'node:fs'
 
 const MARKER = '<!-- flakemetry:pr-gate -->'
 const STATUS_CONTEXT = 'flakemetry/gate'
+const STATUS_DESCRIPTION_LIMIT = 140
 
 const endpoint = (process.env.FLAKEMETRY_ENDPOINT || '').replace(/\/+$/, '')
 const token = process.env.FLAKEMETRY_TOKEN || ''
@@ -55,21 +56,30 @@ if (!commitSha) skip('no commit sha to gate')
 const baseBranch = process.env.FLAKEMETRY_BASE_BRANCH || event.pull_request?.base?.ref || ''
 if (!baseBranch) skip('no base branch to compare against')
 
-const fetchGate = async (sha, attempts) => {
+let unprocessed = null
+
+const askGate = async (sha) => {
   const url = `${endpoint}/v1/runs/gate?commitSha=${encodeURIComponent(sha)}&baseBranch=${encodeURIComponent(
     baseBranch,
   )}&strictness=${encodeURIComponent(strictness)}`
-  for (let attempt = 1; attempt <= attempts; attempt += 1) {
-    try {
-      const response = await fetch(url, { headers: { authorization: `Bearer ${token}` } })
-      if (response.ok) {
-        const body = await response.json()
-        if (body.found) return body
-      }
-    } catch {}
-    if (attempt < attempts) await sleep(3000)
+  try {
+    const response = await fetch(url, { headers: { authorization: `Bearer ${token}` } })
+    const body = response.ok ? await response.json() : null
+    if (!body?.found && body?.progress?.reason) unprocessed = body.progress.reason
+    return body?.found ? body : null
+  } catch {
+    return null
   }
-  return null
+}
+
+const fetchGate = async (sha, attemptsToFind) => {
+  let latest = null
+  for (let attempt = 1; ; attempt += 1) {
+    latest = (await askGate(sha)) ?? latest
+    const isWorthAsking = !latest || latest.gate.progress?.waiting === true
+    if (!isWorthAsking || attempt >= (latest ? retries : attemptsToFind)) return latest
+    await sleep(3000)
+  }
 }
 
 const gh = (path, init = {}) =>
@@ -121,9 +131,14 @@ const postStatus = async (state, description) => {
 
 const result =
   (await fetchGate(commitSha, retries)) ?? (fallbackSha ? await fetchGate(fallbackSha, 1) : null)
-if (!result) skip(`no processed run found for ${commitSha.slice(0, 7)} yet`)
+if (!result) {
+  skip(
+    `no processed run found for ${commitSha.slice(0, 7)} yet${unprocessed ? `, ${unprocessed}` : ''}`,
+  )
+}
 
 const gate = result.gate
+const missing = gate.progress?.complete === false ? gate.progress.reason : null
 const prNumber = event.pull_request?.number ?? event.number
 
 const annotationText = (value) => String(value).replace(/\r?\n/g, ' ').replace(/::/g, ':')
@@ -152,13 +167,22 @@ const annotate = () => {
 }
 
 annotate()
-const description =
+const counts =
   gate.verdict === 'block'
     ? `${gate.newFailures} new failure(s), ${gate.knownFlakes} known flake(s)`
     : `no new failures, ${gate.knownFlakes} known flake(s)`
+const description = missing ? `${counts}, incomplete: ${missing}` : counts
 
+const stateOfGate = () => {
+  if (gate.verdict === 'block') return 'failure'
+  return gate.progress?.waiting === true ? 'pending' : 'success'
+}
+
+if (missing) {
+  emitCommand(`::warning title=Flakemetry — incomplete gate::${annotationText(missing)}`)
+}
 await postComment(result.markdown, prNumber)
-await postStatus(gate.verdict === 'block' ? 'failure' : 'success', description)
+await postStatus(stateOfGate(), description.slice(0, STATUS_DESCRIPTION_LIMIT))
 summary(result.markdown)
 
 if (gate.verdict === 'block') {
@@ -167,4 +191,4 @@ if (gate.verdict === 'block') {
   process.exit(0)
 }
 
-note(`passed — ${description}`)
+note(`${missing ? 'no verdict yet' : 'passed'} — ${description}`)

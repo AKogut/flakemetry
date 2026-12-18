@@ -31,7 +31,7 @@ inputs:
     required: false
     default: ''
   retries:
-    description: How many times to poll the API while the run is still being processed.
+    description: How many times to ask, 3 seconds apart, while results of the commit are still to come.
     required: false
     default: '10'
 runs:

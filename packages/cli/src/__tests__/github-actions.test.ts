@@ -18,27 +18,55 @@ const NAMED = 'c'.repeat(40)
 
 const verdict = { verdict: 'pass', newFailures: 0, knownFlakes: 0, tests: [] }
 
+interface Progress {
+  complete: boolean
+  waiting: boolean
+  reason: string | null
+}
+
+const MISSING: Progress = {
+  complete: false,
+  waiting: true,
+  reason: 'shard 2 of 2 has not arrived',
+}
+const COMPLETE: Progress = { complete: true, waiting: false, reason: null }
+
 let server: Server
 let origin: string
 let stored: string
 let asked: string[]
 let written: string[]
+let bodies: string[]
+let stages: Progress[]
 
 beforeEach(async () => {
   asked = []
   written = []
+  bodies = []
+  stages = []
   server = createServer((request, response) => {
     const url = new URL(request.url ?? '/', 'http://localhost')
     const sha = url.searchParams.get('commitSha')
     response.setHeader('content-type', 'application/json')
     if (sha !== null) {
       asked.push(sha)
+      const progress = stages.length > 1 ? stages.shift() : stages[0]
       const body =
-        sha === stored ? { found: true, gate: verdict, markdown: '### run' } : { found: false }
+        sha === stored
+          ? {
+              found: true,
+              gate: { ...verdict, progress },
+              summary: { progress },
+              markdown: '### run',
+            }
+          : { found: false, progress }
       response.end(JSON.stringify(body))
       return
     }
-    if (request.method !== 'GET') written.push(`${request.method} ${url.pathname}`)
+    if (request.method !== 'GET') {
+      written.push(`${request.method} ${url.pathname}`)
+      request.on('data', (chunk: Buffer) => bodies.push(chunk.toString()))
+    }
     response.end('[]')
   })
   await new Promise<void>((ready) => {
@@ -115,6 +143,39 @@ describe.each([
     expect(await run(script, { GITHUB_EVENT_NAME: 'pull_request_target' })).toContain('skipped')
     expect(asked).toEqual([HEAD])
   })
+
+  it(
+    'waits for the rest of the commit and stops when it has come',
+    { timeout: 20_000 },
+    async () => {
+      stored = MERGE
+      stages = [MISSING, COMPLETE]
+
+      const output = await run(script, { FLAKEMETRY_RETRIES: '5' })
+
+      expect(asked).toEqual([MERGE, MERGE])
+      expect(output).toContain(success)
+      expect(output).not.toContain('incomplete')
+    },
+  )
+
+  it('says what is missing when it stops waiting', async () => {
+    stored = MERGE
+    stages = [MISSING]
+
+    const output = await run(script)
+
+    expect(asked).toEqual([MERGE])
+    expect(output).toContain('shard 2 of 2 has not arrived')
+    expect(written).toContain('POST /repos/acme/web/issues/7/comments')
+  })
+
+  it('says what is in the queue when there is no run yet', async () => {
+    stored = NAMED
+    stages = [{ ...MISSING, reason: '1 batch is still in the queue' }]
+
+    expect(await run(script)).toMatch(/skipped — no processed run found.*1 batch is still/)
+  })
 })
 
 describe('the gate', () => {
@@ -124,5 +185,35 @@ describe('the gate', () => {
     await run(gate)
 
     expect(written).toContain(`POST /repos/acme/web/statuses/${HEAD}`)
+  })
+
+  it.each([
+    { name: 'pending while results are still to come', progress: MISSING, state: 'pending' },
+    {
+      name: 'success when the rest can no longer come',
+      progress: { complete: false, waiting: false, reason: '1 batch could not be processed' },
+      state: 'success',
+    },
+    { name: 'success when everything has come', progress: COMPLETE, state: 'success' },
+  ])('sets the status to $name', async ({ progress, state }) => {
+    stored = MERGE
+    stages = [progress]
+
+    const output = await run(gate)
+
+    const status = bodies.map((body) => JSON.parse(body) as Record<string, string>).at(-1)
+    expect(status?.state).toBe(state)
+    expect(status?.description).toContain(progress.reason ?? 'no new failures')
+    expect(output.includes('passed')).toBe(progress.complete)
+  })
+
+  it('keeps the description of the status within the limit of GitHub', async () => {
+    stored = MERGE
+    stages = [{ ...MISSING, reason: 'shard '.repeat(100) }]
+
+    await run(gate)
+
+    const status = bodies.map((body) => JSON.parse(body) as Record<string, string>).at(-1)
+    expect(status?.description).toHaveLength(140)
   })
 })

@@ -10,6 +10,7 @@ import { listAuditEvents } from '../audit'
 import { getBadgeMetrics } from '../badge'
 import { getFlakeBisect } from '../bisect'
 import { getClusterImpact, getExecutionCluster, setClusterKnownIssue } from '../cluster'
+import { findUnreportedBatches, getProgressWithoutRun } from '../commit-progress'
 import { getFlakinessCost } from '../cost'
 import { listDataRequests } from '../data-request'
 import { buildEvalSetFromFeedback } from '../feedback'
@@ -370,6 +371,8 @@ describe.skipIf(!hasDb)('tenant isolation', { timeout: 180_000 }, () => {
       ['listAuditEvents', () => listAuditEvents(prisma, a.orgId)],
       ['getWorkspaceUsage', () => getWorkspaceUsage(prisma, [a.orgId], { env: {} })],
       ['getRunSummaryByCommit', () => getRunSummaryByCommit(prisma, a.projectId, COMMIT)],
+      ['findUnreportedBatches', () => findUnreportedBatches(prisma, a.projectId, COMMIT)],
+      ['getProgressWithoutRun', () => getProgressWithoutRun(prisma, a.projectId, COMMIT)],
       ['getPrGate', () => getPrGate(prisma, a.projectId, COMMIT, { baseBranch: 'main' })],
       ['getTestCaseMatrix', () => getTestCaseMatrix(prisma, a.projectId)],
       ['hasTestCaseComparison', () => hasTestCaseComparison(prisma, a.projectId)],

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 
 import { Prisma, type PrismaClient } from '@prisma/client'
 
+import { batchOrigin } from './batch-origin'
 import { scrubBatch, storable } from './scrub'
 
 export interface EnqueueInput {
@@ -147,6 +148,7 @@ export class IngestionQueue {
           idempotencyKey,
           payload,
           contentDigest,
+          ...batchOrigin(payload),
         },
       ],
       skipDuplicates: true,

@@ -46,6 +46,11 @@ const blocking: Gate = {
 
 const passing: Gate = { ...blocking, newFailures: 0, knownFlakes: 0, verdict: 'pass', tests: [] }
 
+const incomplete = (gate: Gate, waiting: boolean, reason: string): Gate => ({
+  ...gate,
+  progress: { complete: false, waiting, queuedBatches: 0, failedBatches: 0, reason },
+})
+
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
 
 const found = (gate: Gate) => json({ found: true, gate, markdown: '### gate' })
@@ -449,6 +454,118 @@ describe('renderGate', () => {
   it('prints the summary alone when no test failed or flaked', () => {
     expect(renderGate(passing)).toBe(
       'flakemetry: gate passed against main — 0 new failure(s), 0 known flake(s)',
+    )
+  })
+})
+
+describe('a commit whose results are still to come', () => {
+  const waiting = incomplete(passing, true, 'shard 2 of 2 has not arrived')
+
+  it('asks again until everything has come, and takes the last verdict', async () => {
+    const fetchImpl = sequence(
+      () => found(waiting),
+      () => found(waiting),
+      () => found(blocking),
+    )
+
+    const result = await runGate({ ...params, fetchImpl })
+
+    expect(fetchImpl).toHaveBeenCalledTimes(3)
+    expect(result.exitCode).toBe(1)
+    expect(result.stdout).toContain('gate blocked')
+    expect(result.stderr).toBe('')
+  })
+
+  it('stops at --retries, and says what is missing instead of passing', async () => {
+    const fetchImpl = sequence(() => found(waiting))
+
+    const result = await runGate({ ...params, retries: '4', fetchImpl })
+
+    expect(fetchImpl).toHaveBeenCalledTimes(4)
+    expect(result.exitCode).toBe(0)
+    expect(result.stdout).toContain('gate incomplete against main')
+    expect(result.stdout).not.toContain('passed')
+    expect(result.stderr).toBe(
+      'flakemetry: no gate verdict — shard 2 of 2 has not arrived (raise --retries to wait longer)\n',
+    )
+  })
+
+  it('exits 1 on an incomplete verdict with --fail-on-error', async () => {
+    const fetchImpl = sequence(() => found(waiting))
+
+    const result = await runGate({ ...params, retries: '1', failOnError: true, fetchImpl })
+
+    expect(result.exitCode).toBe(1)
+  })
+
+  it('exits 1 when the results so far already block, and says they are not all', async () => {
+    const fetchImpl = sequence(() => found(incomplete(blocking, true, 'shard 2 of 2')))
+
+    const result = await runGate({ ...params, retries: '1', fetchImpl })
+
+    expect(result.exitCode).toBe(1)
+    expect(result.stdout).toContain('gate blocked')
+    expect(result.stderr).toContain('the verdict is incomplete — shard 2 of 2')
+  })
+
+  it('does not wait for a batch that can no longer come', async () => {
+    const failed = incomplete(passing, false, '1 batch could not be processed')
+    const fetchImpl = sequence(() => found(failed))
+
+    const result = await runGate({ ...params, fetchImpl })
+
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+    expect(result.exitCode).toBe(0)
+    expect(result.stderr).toBe('flakemetry: no gate verdict — 1 batch could not be processed\n')
+  })
+
+  it('keeps the verdict it has when a later request fails', async () => {
+    const fetchImpl = sequence(
+      () => found(incomplete(blocking, true, 'shard 2 of 2 has not arrived')),
+      () => json({}, 503),
+    )
+
+    const result = await runGate({ ...params, retries: '3', fetchImpl })
+
+    expect(fetchImpl).toHaveBeenCalledTimes(3)
+    expect(result.exitCode).toBe(1)
+    expect(result.stdout).toContain('gate blocked')
+  })
+
+  it('asks a server that does not tell the progress only once', async () => {
+    const fetchImpl = sequence(() => found(passing))
+
+    const result = await runGate({ ...params, fetchImpl })
+
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+    expect(result.stdout).toContain('gate passed')
+    expect(result.stderr).toBe('')
+  })
+
+  it('says what is in the queue when no run is processed at all', async () => {
+    const progress = {
+      complete: false,
+      waiting: true,
+      queuedBatches: 2,
+      failedBatches: 0,
+      reason: '2 batches are still in the queue',
+    }
+    const fetchImpl = sequence(() => json({ found: false, progress }))
+
+    const result = await runGate({ ...params, retries: '1', fetchImpl })
+
+    expect(result.stderr).toContain(
+      'no processed run found for abc1234 yet, 2 batches are still in the queue',
+    )
+  })
+
+  it('gives the progress to a script with --json', async () => {
+    const fetchImpl = sequence(() => found(waiting))
+
+    const result = await runGate({ ...params, retries: '1', json: true, fetchImpl })
+
+    expect((JSON.parse(result.stdout) as Gate).progress?.reason).toBe(
+      'shard 2 of 2 has not arrived',
     )
   })
 })

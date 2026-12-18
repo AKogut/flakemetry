@@ -289,6 +289,9 @@ When a suite is split some other way, for example a hand-built matrix that passe
 its own file list, set `FLAKEMETRY_SHARD_INDEX` and `FLAKEMETRY_SHARD_TOTAL` (1-based) in
 each job. The runner's own shard wins over these, and they win over CI detection.
 
+The pull request comment and the gate wait until every shard of the CI run has come, and say which
+one has not. Run them once, [in a job after the shards](/guide/github-action#sharded-suites).
+
 ## Large runs
 
 The server takes up to 8 MB in one request
