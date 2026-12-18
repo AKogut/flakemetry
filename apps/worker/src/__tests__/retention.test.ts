@@ -1,11 +1,16 @@
 import type { LlmProvider } from '@flakemetry/ai'
 import { createPrismaClient, refreshRunCounts } from '@flakemetry/db'
 import { getExecutionRca, getTest } from '@flakemetry/queries'
-import { createMemoryObjectStore, projectArtifactPrefix } from '@flakemetry/storage'
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  createMemoryObjectStore,
+  type ObjectStore,
+  projectArtifactPrefix,
+} from '@flakemetry/storage'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { type FailureRecord, processFailures } from '../rca'
 import {
+  DEAD_PAYLOAD_DAYS,
   MEGABYTE,
   parseRetentionGlobals,
   resolveRetentionPlan,
@@ -359,4 +364,154 @@ describe.skipIf(!hasDb)('runRetentionSweep', () => {
       expect(seeded.provider.complete).toHaveBeenCalledTimes(1)
     },
   )
+
+  describe('when one project cannot be swept', () => {
+    const sweep = async (store: ObjectStore | null, env = {}) => {
+      const log = vi.spyOn(process.stderr, 'write').mockReturnValue(true)
+      const result = await runRetentionSweep(prisma, store, env, NOW)
+      const lines = log.mock.calls.map(([line]) => String(line))
+      log.mockRestore()
+      return { result, lines }
+    }
+
+    const artifactOf = async (store: ObjectStore, projectId: string): Promise<string> => {
+      const { orgId } = await prisma.project.findUniqueOrThrow({ where: { id: projectId } })
+      const key = `${projectArtifactPrefix(orgId, projectId)}run/a/0/shot.png`
+      await store.put(key, new Uint8Array(1), 'image/png')
+      return key
+    }
+
+    const unreachable = (store: ObjectStore, isDown: (prefix: string) => boolean): ObjectStore => ({
+      ...store,
+      list: async (prefix) => {
+        if (isDown(prefix)) throw new Error('the bucket does not answer')
+        return store.list(prefix)
+      },
+    })
+
+    it('prunes the executions of every project while the bucket is down', async () => {
+      const projects = [
+        await seedProjectWithOldExecution(1),
+        await seedProjectWithOldExecution(1),
+        await seedProjectWithOldExecution(1),
+      ]
+
+      const { result, lines } = await sweep(unreachable(createMemoryObjectStore(), () => true))
+
+      expect(result.executionsPruned).toBe(3)
+      expect(await prisma.testExecution.count()).toBe(0)
+      expect(lines).toHaveLength(3)
+      for (const projectId of projects) {
+        expect(lines.filter((line) => line.includes(projectId))).toEqual([
+          expect.stringContaining('the bucket does not answer'),
+        ])
+      }
+    })
+
+    it('goes on with the artifacts of the other projects', async () => {
+      const broken = await seedProjectWithOldExecution(1)
+      const healthy = await seedProjectWithOldExecution(1)
+      const store = createMemoryObjectStore({ now: () => daysAgo(3) })
+      const kept = await artifactOf(store, broken)
+      const expired = await artifactOf(store, healthy)
+
+      const { result } = await sweep(unreachable(store, (prefix) => prefix.includes(broken)))
+
+      expect(result.artifactsPruned).toBe(1)
+      expect((await store.list('')).map(({ key }) => key)).toEqual([kept])
+      expect(expired).not.toBe(kept)
+    })
+
+    const refuseToPrune = async (projectId: string) => {
+      await prisma.$executeRaw`
+        CREATE FUNCTION refuse_delete() RETURNS trigger LANGUAGE plpgsql
+        AS 'BEGIN RAISE EXCEPTION ''the executions cannot be deleted''; END'
+      `
+      await prisma.$executeRawUnsafe(`
+        CREATE TRIGGER refuse_delete BEFORE DELETE ON test_execution
+        FOR EACH ROW WHEN (OLD.project_id = '${projectId}') EXECUTE FUNCTION refuse_delete()
+      `)
+    }
+
+    afterEach(async () => {
+      await prisma.$executeRaw`DROP FUNCTION IF EXISTS refuse_delete() CASCADE`
+    })
+
+    it('prunes the others, and keeps the artifacts of executions it could not prune', async () => {
+      const broken = await seedProjectWithOldExecution(1)
+      const healthy = await seedProjectWithOldExecution(1)
+      await refuseToPrune(broken)
+      const store = createMemoryObjectStore({ now: () => daysAgo(3) })
+      const kept = await artifactOf(store, broken)
+      await artifactOf(store, healthy)
+
+      const { result, lines } = await sweep(store)
+
+      expect(result.executionsPruned).toBe(1)
+      expect(await prisma.testExecution.count({ where: { projectId: healthy } })).toBe(0)
+      expect(await prisma.testExecution.count({ where: { projectId: broken } })).toBe(1)
+      expect((await store.list('')).map(({ key }) => key)).toEqual([kept])
+      expect(lines.filter((line) => line.includes(broken))).toEqual([
+        expect.stringContaining('the executions cannot be deleted'),
+      ])
+      expect(lines.filter((line) => line.includes(healthy))).toEqual([])
+    })
+  })
+
+  describe('the ingestion queue', () => {
+    const seedJob = async (
+      projectId: string,
+      status: 'pending' | 'done' | 'dead',
+      daysSince: number,
+    ): Promise<string> => {
+      const { orgId } = await prisma.project.findUniqueOrThrow({ where: { id: projectId } })
+      const { id } = await prisma.ingestionJob.create({
+        data: {
+          orgId,
+          projectId,
+          idempotencyKey: `run-${Math.random()}`,
+          payload: { executions: [{ error: { message: ERROR } }] },
+          contentDigest: 'digest',
+          status,
+          lastError: status === 'dead' ? 'boom' : null,
+          updatedAt: daysAgo(daysSince),
+        },
+      })
+      return id
+    }
+    const payloadOf = async (id: string) =>
+      (await prisma.ingestionJob.findUniqueOrThrow({ where: { id } })).payload
+
+    it('keeps no payload of a finished job, and that of a dead one for a set time', async () => {
+      const projectId = await seedProjectWithOldExecution(null)
+      const finished = await seedJob(projectId, 'done', 0)
+      const recentlyDead = await seedJob(projectId, 'dead', DEAD_PAYLOAD_DAYS - 1)
+      const longDead = await seedJob(projectId, 'dead', DEAD_PAYLOAD_DAYS + 1)
+      const waiting = await seedJob(projectId, 'pending', DEAD_PAYLOAD_DAYS + 1)
+
+      const result = await runRetentionSweep(prisma, null, {}, NOW)
+
+      expect(result.payloadsCleared).toBe(2)
+      expect(await payloadOf(finished)).toBeNull()
+      expect(await payloadOf(longDead)).toBeNull()
+      expect(await payloadOf(recentlyDead)).not.toBeNull()
+      expect(await payloadOf(waiting)).not.toBeNull()
+      expect(await prisma.ingestionJob.findUnique({ where: { id: longDead } })).toMatchObject({
+        status: 'dead',
+        contentDigest: 'digest',
+        lastError: 'boom',
+      })
+    })
+
+    it('keeps the payload of a dead job no longer than the project keeps its executions', async () => {
+      const shortLived = await seedProjectWithOldExecution(2)
+      const recent = await seedJob(shortLived, 'dead', 1)
+      const old = await seedJob(shortLived, 'dead', 3)
+
+      await runRetentionSweep(prisma, null, {}, NOW)
+
+      expect(await payloadOf(recent)).not.toBeNull()
+      expect(await payloadOf(old)).toBeNull()
+    })
+  })
 })

@@ -255,7 +255,9 @@ Daily aggregates are materialized on ingest — the worker updates `daily_test_s
 | `FLAKEMETRY_EXECUTION_RETENTION_DAYS` | Global default: worker prunes raw executions older than this on a periodic sweep; rollups are untouched. Unset keeps every execution |
 | `FLAKEMETRY_ARTIFACT_RETENTION_DAYS` | Global default for artifact pruning (also under Artifact storage above) |
 
-Retention is resolved **per project**: a project can set its own execution/artifact retention in **Settings → Policy**, which overrides the global env default (blank inherits it). The worker sweeps each project at its own window, and artifact retention is always clamped to at least the execution window so signed refs never outlive their objects.
+Retention is resolved **per project**: a project can set its own execution/artifact retention in **Settings → Policy**, which overrides the global env default (blank inherits it). The worker sweeps each project at its own window, and artifact retention is always clamped to at least the execution window so signed refs never outlive their objects. An error in one project is logged with the project's id and does not stop the others.
+
+The ingestion queue keeps a report only until the run is processed, and for 30 days when the run failed five times, or for the execution window if that is shorter. This needs no setting.
 
 A run that is delivered again is counted once. While the raw executions of a day are all stored, its aggregates are worked out from them. When some are already pruned, a run adds its own results to the aggregates of its day, so a late run or a low `FLAKEMETRY_STORAGE_MAX_EXECUTIONS` never makes them smaller.
 

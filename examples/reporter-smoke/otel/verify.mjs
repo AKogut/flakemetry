@@ -88,7 +88,7 @@ const snapshot = async (prisma, projectId) => {
   const ordinalOf = new Map(executions.map((execution) => [execution.id, execution.ordinal]))
   const jobs = await prisma.ingestionJob.findMany({
     where: { projectId },
-    select: { payload: true },
+    select: { contentDigest: true },
   })
   return {
     runs,
@@ -96,7 +96,7 @@ const snapshot = async (prisma, projectId) => {
       ...rest,
       retryOf: retryOf ? ordinalOf.get(retryOf) : null,
     })),
-    payloads: jobs.map((job) => JSON.stringify(job.payload)),
+    reports: jobs.map((job) => job.contentDigest),
   }
 }
 
@@ -179,7 +179,7 @@ export const verifyOtel = async (prisma, env = process.env) => {
 
     for (const [runner, state] of states) {
       if (!baseline || runner === group.baseline) continue
-      const differences = ['runs', 'executions', 'payloads'].filter(
+      const differences = ['runs', 'executions', 'reports'].filter(
         (part) => JSON.stringify(state[part]) !== JSON.stringify(baseline[part]),
       )
       if (differences.length > 0) {

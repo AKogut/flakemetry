@@ -1,13 +1,15 @@
+import { randomUUID } from 'node:crypto'
+
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createPrismaClient } from '../index'
-import { IngestionQueue } from '../queue'
+import { clearDeadPayloads, clearFinishedPayloads, IngestionQueue } from '../queue'
 
 const hasDb = Boolean(process.env.DATABASE_URL)
 const prisma = createPrismaClient()
 
 const seedProject = async () => {
-  const org = await prisma.org.create({ data: { name: 'Acme', slug: `acme-${Date.now()}` } })
+  const org = await prisma.org.create({ data: { name: 'Acme', slug: `acme-${randomUUID()}` } })
   const project = await prisma.project.create({
     data: { orgId: org.id, name: 'Web', slug: 'web' },
   })
@@ -389,5 +391,140 @@ describe.skipIf(!hasDb)('IngestionQueue', () => {
     const dead = await prisma.ingestionJob.findUniqueOrThrow({ where: { id: jobId } })
     expect(dead.status).toBe('dead')
     expect(dead.lastError).toBe('boom again')
+  })
+
+  describe('the payload of a settled job', () => {
+    const report = (title: string) => ({
+      idempotencyKey: 'run-1',
+      executions: [
+        {
+          filePath: 'e2e/login.spec.ts',
+          suite: 'auth',
+          title,
+          status: 'fail',
+          attempt: 1,
+          durationMs: 10,
+          error: { message: 'expected the cart to be empty', stack: 'at cart.ts:1' },
+        },
+      ],
+    })
+
+    it('is gone when the job is done, and the same run sent again is still recognised', async () => {
+      const { orgId, projectId } = await seedProject()
+      const queue = new IngestionQueue(prisma)
+      const input = { orgId, projectId, idempotencyKey: 'run-1' }
+      const { jobId } = await queue.enqueue({ ...input, payload: report('logs in') })
+      const queued = await prisma.ingestionJob.findUniqueOrThrow({ where: { id: jobId } })
+      await queue.dequeue(1)
+
+      await queue.complete(jobId)
+
+      expect(await prisma.ingestionJob.findUniqueOrThrow({ where: { id: jobId } })).toMatchObject({
+        status: 'done',
+        payload: null,
+        idempotencyKey: 'run-1',
+        contentDigest: queued.contentDigest,
+      })
+      expect(queued.contentDigest).toEqual(expect.any(String))
+      expect(await queue.enqueue({ ...input, payload: report('logs in') })).toEqual({
+        jobId,
+        deduplicated: true,
+      })
+      expect(await queue.depth()).toBe(0)
+      const other = await queue.enqueue({ ...input, payload: report('logs out') })
+      expect(other.deduplicated).toBe(false)
+      expect(other.jobId).not.toBe(jobId)
+    })
+
+    it.each([
+      ['with attempts left', 5],
+      ['on its last attempt', 1],
+    ])('a job another worker finished stays done when this one fails %s', async (_name, limit) => {
+      const { orgId, projectId } = await seedProject()
+      const queue = new IngestionQueue(prisma, { maxAttempts: limit })
+      const { jobId } = await queue.enqueue({
+        orgId,
+        projectId,
+        idempotencyKey: 'run-1',
+        payload: report('logs in'),
+      })
+      await queue.dequeue(1)
+      await queue.complete(jobId)
+
+      expect(await queue.fail(jobId, 'too late')).toBe('done')
+
+      expect(await prisma.ingestionJob.findUniqueOrThrow({ where: { id: jobId } })).toMatchObject({
+        status: 'done',
+        lastError: null,
+      })
+    })
+
+    const seedJobs = async (status: string, count: number, updatedAt = new Date()) => {
+      const tenant = await seedProject()
+      await prisma.$executeRaw`
+        INSERT INTO ingestion_job (
+          id, org_id, project_id, idempotency_key, payload, content_digest, status, updated_at
+        )
+        SELECT gen_random_uuid(), ${tenant.orgId}::uuid, ${tenant.projectId}::uuid, 'run-' || n,
+               jsonb_build_object('run', n), 'digest-' || n, ${status}::"IngestionJobStatus",
+               ${updatedAt}::timestamp
+        FROM generate_series(1, ${count}::int) AS n
+      `
+      return tenant.projectId
+    }
+    const withPayload = (projectId: string) =>
+      prisma.$queryRaw<{ kept: number }[]>`
+        SELECT count(payload)::int AS kept FROM ingestion_job
+        WHERE project_id = ${projectId}::uuid
+      `.then(([row]) => row?.kept)
+
+    it('is cleared for jobs an earlier version finished, in as many batches as it takes', async () => {
+      const finishedAt = new Date('2026-10-01T08:00:00Z')
+      const finished = await seedJobs('done', 450, finishedAt)
+      const unsettled = await Promise.all([
+        seedJobs('pending', 2),
+        seedJobs('processing', 2),
+        seedJobs('dead', 2),
+      ])
+
+      expect(await clearFinishedPayloads(prisma)).toBe(450)
+
+      expect(await withPayload(finished)).toBe(0)
+      for (const projectId of unsettled) expect(await withPayload(projectId)).toBe(2)
+      const jobs = await prisma.ingestionJob.findMany({
+        where: { projectId: finished },
+        select: { idempotencyKey: true, contentDigest: true, status: true, updatedAt: true },
+      })
+      expect(new Set(jobs.map(({ idempotencyKey }) => idempotencyKey)).size).toBe(450)
+      expect(jobs.every(({ contentDigest }) => contentDigest?.startsWith('digest-'))).toBe(true)
+      expect(jobs.every(({ status }) => status === 'done')).toBe(true)
+      expect(jobs.every(({ updatedAt }) => updatedAt.getTime() === finishedAt.getTime())).toBe(true)
+      expect(await clearFinishedPayloads(prisma)).toBe(0)
+    })
+
+    it('is kept for a dead job until the day it is asked for, in its own project', async () => {
+      const died = await seedJobs('dead', 3, new Date('2026-11-01T00:00:00Z'))
+      const elsewhere = await seedJobs('dead', 3, new Date('2026-11-01T00:00:00Z'))
+
+      expect(await clearDeadPayloads(prisma, died, new Date('2026-11-01T00:00:00Z'))).toBe(0)
+      expect(await clearDeadPayloads(prisma, died, new Date('2026-11-01T00:00:01Z'))).toBe(3)
+
+      expect(await withPayload(died)).toBe(0)
+      expect(await withPayload(elsewhere)).toBe(3)
+    })
+
+    it('does not wait for a job that another sweep is clearing', async () => {
+      const projectId = await seedJobs('done', 2)
+      const [held] = await prisma.ingestionJob.findMany({ where: { projectId }, take: 1 })
+
+      await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`
+          SELECT id FROM ingestion_job WHERE id = ${held!.id}::uuid FOR UPDATE
+        `
+        expect(await clearFinishedPayloads(prisma)).toBe(1)
+      })
+
+      expect(await clearFinishedPayloads(prisma)).toBe(1)
+    })
   })
 })

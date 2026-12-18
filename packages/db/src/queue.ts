@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 
-import type { Prisma, PrismaClient } from '@prisma/client'
+import { Prisma, type PrismaClient } from '@prisma/client'
 
 import { scrubBatch, storable } from './scrub'
 
@@ -75,6 +75,49 @@ export const batchContentDigest = (payload: unknown): string | null => {
 
 const siblingKey = (idempotencyKey: string, digest: string): string =>
   `${idempotencyKey.slice(0, MAX_IDEMPOTENCY_KEY_LENGTH - SIBLING_SUFFIX_LENGTH - 1)}~${digest.slice(0, SIBLING_SUFFIX_LENGTH)}`
+
+const PAYLOADS_AT_ONCE = 200
+const BEFORE_EVERY_ID = '00000000-0000-0000-0000-000000000000'
+
+const clearPayloads = async (prisma: PrismaClient, jobs: Prisma.Sql): Promise<number> => {
+  let cleared = 0
+  let last: string | undefined = BEFORE_EVERY_ID
+  while (last) {
+    const rows: { id: string }[] = await prisma.$queryRaw`
+      WITH settled AS MATERIALIZED (
+        SELECT id FROM ingestion_job
+        WHERE id > ${last}::uuid AND payload IS NOT NULL AND ${jobs}
+        ORDER BY id
+        LIMIT ${PAYLOADS_AT_ONCE}
+        FOR UPDATE SKIP LOCKED
+      ),
+      cleared AS (
+        UPDATE ingestion_job AS job SET payload = NULL
+        FROM settled
+        WHERE job.id = settled.id
+        RETURNING job.id
+      )
+      SELECT cleared.id::text AS id FROM cleared ORDER BY cleared.id DESC
+    `
+    cleared += rows.length
+    last = rows[0]?.id
+  }
+  return cleared
+}
+
+export const clearFinishedPayloads = (prisma: PrismaClient): Promise<number> =>
+  clearPayloads(prisma, Prisma.sql`status = 'done'`)
+
+export const clearDeadPayloads = (
+  prisma: PrismaClient,
+  projectId: string,
+  diedBefore: Date,
+): Promise<number> =>
+  clearPayloads(
+    prisma,
+    Prisma.sql`status = 'dead' AND project_id = ${projectId}::uuid
+      AND updated_at < ${diedBefore}::timestamp`,
+  )
 
 export class IngestionQueue {
   private readonly options: Required<IngestionQueueOptions>
@@ -207,33 +250,34 @@ export class IngestionQueue {
   async complete(jobId: string): Promise<void> {
     await this.prisma.ingestionJob.update({
       where: { id: jobId },
-      data: { status: 'done' },
+      data: { status: 'done', payload: Prisma.DbNull },
+      select: { id: true },
     })
   }
 
-  async fail(jobId: string, error: string): Promise<'retry' | 'dead'> {
+  async fail(jobId: string, error: string): Promise<'retry' | 'dead' | 'done'> {
     const job = await this.prisma.ingestionJob.findUniqueOrThrow({
       where: { id: jobId },
       select: { attempts: true },
     })
     if (job.attempts >= this.options.maxAttempts) {
-      await this.prisma.ingestionJob.update({
-        where: { id: jobId },
+      const { count } = await this.prisma.ingestionJob.updateMany({
+        where: { id: jobId, status: { not: 'done' } },
         data: { status: 'dead', lastError: error },
       })
-      return 'dead'
+      return count === 1 ? 'dead' : 'done'
     }
     const backoffMs = this.options.baseBackoffMs * 2 ** (job.attempts - 1)
     const backoff = `${backoffMs} milliseconds`
-    await this.prisma.$executeRaw`
+    const retried = await this.prisma.$executeRaw`
       UPDATE ingestion_job
       SET status = 'pending',
           last_error = ${error},
           visible_at = now() + ${backoff}::interval,
           updated_at = now()
-      WHERE id = ${jobId}::uuid
+      WHERE id = ${jobId}::uuid AND status <> 'done'
     `
-    return 'retry'
+    return retried === 1 ? 'retry' : 'done'
   }
 
   async depth(): Promise<number> {

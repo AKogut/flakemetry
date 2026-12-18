@@ -40,7 +40,7 @@ only way to tell a truncated download from a small project — both are valid gz
 | `ingest_token.token_hash` | A hash is an offline attack away from a working token. |
 | `notification_channel.secret` | The webhook signing key: whoever holds it can forge deliveries. |
 | `project.badge_token` | A public capability URL; rotate it rather than copy it. |
-| `ingestion_job` | The ingestion queue. Its payloads are the runs and executions already in the archive. |
+| `ingestion_job` | The [ingestion queue](#the-ingestion-queue). A run is in the archive once it is processed, and its job then holds no copy of it. |
 | `data_request` | This audit log itself — a record about the tenant rather than part of it. |
 
 An OpenTelemetry run sent in several exports is held until it is whole, so the archive also
@@ -91,7 +91,9 @@ the operator:
 | `storageMaxArtifactMb` | `FLAKEMETRY_STORAGE_MAX_ARTIFACT_MB` | The oldest artifacts beyond the size |
 
 With neither a window nor a cap, data is kept forever. The worker sweeps when it starts and every
-six hours after that.
+six hours after that. When something fails for one project, for example because the bucket does not
+answer, the worker logs it with the project's id and goes on with the others. Executions are pruned
+first, so a bucket that is down does not hold them back.
 
 The ways to install Flakemetry set the windows for you. The quickstart's `.env.example`, the
 production compose stack and the Helm chart all keep executions and artifacts for 90 days until you
@@ -102,6 +104,33 @@ linking to a screenshot that no longer exists is worse than either keeping both 
 If you set an artifact window shorter than the execution window, the execution window wins. With
 an artifact window and no execution window, nothing is removed. The artifact **cap** is different:
 it goes by age and size alone, so it can remove a screenshot whose execution is still there.
+
+### The ingestion queue
+
+A report waits in `ingestion_job`, with its errors and stacks, until the worker has processed it.
+The queue is swept too, also when no window is set:
+
+| Job | What is kept |
+| --- | --- |
+| Waiting or being processed | The whole report |
+| Finished | Its key and a digest of its content, so the same run sent again is recognised. The report is cleared the moment the job is done. |
+| Dead, after five attempts that failed | The report for 30 days, or for `executionRetentionDays` if that is shorter. After that the key, the digest and the last error. |
+
+The dashboard lists the newest dead jobs of a project with their last error. While the report is
+there, such a run can be put back in the queue, for example after an update that fixes the cause:
+
+```sql
+UPDATE ingestion_job SET status = 'pending', attempts = 0, visible_at = now()
+WHERE id = '…' AND status = 'dead' AND payload IS NOT NULL;
+```
+
+Set `attempts` back to 0 as well, or the worker gives up on the run again without trying it.
+
+Earlier releases kept the report of a finished job until the project was deleted. The first sweep
+after an update clears those, 200 at a time. Postgres reuses the space they took. To give it back to the
+disk, run `VACUUM FULL ingestion_job` in a quiet moment: it locks the queue while it runs.
+
+### What outlives the executions
 
 Daily rollups outlive the raw executions they were computed from. That is deliberate —
 they carry no error text, no artifact keys and no identifiers beyond the test itself, which
