@@ -109,7 +109,8 @@ export const REST_ENDPOINTS: readonly RestEndpoint[] = [
     path: '/v1/runs/summary',
     summary: 'Roll-up for one commit, used by the PR comment action.',
     auth: 'ingest-token',
-    response: 'Run summary for the commit, or `404` when it has not been ingested',
+    response:
+      '`200` with `{ found, summary, markdown }`, or `{ found: false, progress }` while no run of the commit is processed. `summary.progress` says what is still to come: `queuedBatches`, the `missingShards` of a sharded run, `failedBatches` that could not be processed, and a `reason` in words. `waiting` is true while it makes sense to ask again',
   },
   {
     method: 'GET',
@@ -117,7 +118,8 @@ export const REST_ENDPOINTS: readonly RestEndpoint[] = [
     summary:
       'Quality-gate verdict for a commit: which failures are new versus already flaky on the base branch.',
     auth: 'ingest-token',
-    response: 'Gate verdict with per-test classification',
+    response:
+      '`200` with `{ found, gate, markdown }`: the verdict and the classification of each test, or `{ found: false, progress }` while no run of the commit is processed. The verdict covers what is processed so far, and `gate.progress` says what is still to come, in the same form as in the summary',
   },
   {
     method: 'PUT',

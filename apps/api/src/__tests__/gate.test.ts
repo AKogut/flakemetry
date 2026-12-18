@@ -1,4 +1,4 @@
-import { createPrismaClient, generateToken, hashToken } from '@flakemetry/db'
+import { createPrismaClient, generateToken, hashToken, IngestionQueue } from '@flakemetry/db'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { buildApp } from '../app'
@@ -51,11 +51,26 @@ const seedRun = async () => {
     },
   })
 
-  return { raw }
+  return { raw, tenant }
 }
+
+const queueBatch = (
+  tenant: { orgId: string; projectId: string },
+  commitSha: string,
+  shard: { shardIndex?: number; shardTotal?: number } = {},
+) =>
+  new IngestionQueue(prisma).enqueue({
+    ...tenant,
+    idempotencyKey: `queued-${commitSha}`,
+    payload: {
+      resource: { commitSha, branch: 'feature/x', ...shard },
+      executions: [],
+    },
+  })
 
 describe.skipIf(!hasDb)('GET /v1/runs/gate', () => {
   beforeEach(async () => {
+    await prisma.ingestionJob.deleteMany()
     await prisma.testExecution.deleteMany()
     await prisma.testIdentity.deleteMany()
     await prisma.run.deleteMany()
@@ -108,6 +123,61 @@ describe.skipIf(!hasDb)('GET /v1/runs/gate', () => {
     expect(body.gate.verdict).toBe('block')
     expect(body.gate.newFailures).toBe(1)
     expect(body.markdown).toContain('flakemetry:pr-gate')
+    await app.close()
+  })
+
+  it('tells what of the commit is still to come, beside the verdict so far', async () => {
+    const { raw, tenant } = await seedRun()
+    await queueBatch(tenant, PR_COMMIT)
+    const app = buildApp({ prisma })
+    const ask = async (path: string) =>
+      (
+        await app.inject({ method: 'GET', url: path, headers: { authorization: `Bearer ${raw}` } })
+      ).json() as {
+        gate?: { verdict: string; progress: Record<string, unknown> }
+        summary?: { progress: Record<string, unknown> }
+        markdown: string
+      }
+
+    const gate = await ask(`/v1/runs/gate?commitSha=${PR_COMMIT}&baseBranch=main`)
+    const summary = await ask(`/v1/runs/summary?commitSha=${PR_COMMIT}`)
+
+    expect(gate.gate?.verdict).toBe('block')
+    for (const answer of [gate.gate, summary.summary]) {
+      expect(answer?.progress).toMatchObject({
+        complete: false,
+        waiting: true,
+        queuedBatches: 1,
+        reason: '1 batch is still in the queue',
+      })
+    }
+    expect(gate.markdown).toContain('**Incomplete:** 1 batch is still in the queue.')
+    expect(summary.markdown).toContain('**Incomplete:** 1 batch is still in the queue.')
+    await app.close()
+  })
+
+  it('tells what is in the queue when no run of the commit is processed yet', async () => {
+    const { raw, tenant } = await seedRun()
+    await queueBatch(tenant, 'fee1dead', { shardIndex: 2, shardTotal: 3 })
+    const app = buildApp({ prisma })
+
+    for (const path of ['gate?baseBranch=main&', 'summary?']) {
+      const response = await app.inject({
+        method: 'GET',
+        url: `/v1/runs/${path}commitSha=fee1dead`,
+        headers: { authorization: `Bearer ${raw}` },
+      })
+
+      expect(response.statusCode).toBe(200)
+      expect(response.json()).toMatchObject({
+        found: false,
+        progress: {
+          waiting: true,
+          queuedBatches: 1,
+          reason: '1 batch is still in the queue, shards 1, 3 of 3 have not arrived',
+        },
+      })
+    }
     await app.close()
   })
 })

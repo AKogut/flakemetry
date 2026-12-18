@@ -297,6 +297,11 @@ model IngestionJob {
   idempotencyKey String             @map("idempotency_key")
   payload        Json?
   contentDigest  String?            @map("content_digest")
+  commitSha      String?            @map("commit_sha")
+  ciRunId        String?            @map("ci_run_id")
+  shardIndex     Int?               @map("shard_index")
+  shardTotal     Int?               @map("shard_total")
+  variant        String?
   status         IngestionJobStatus @default(pending)
   attempts       Int                @default(0)
   visibleAt      DateTime           @default(dbgenerated("transaction_timestamp()")) @map("visible_at")
@@ -308,6 +313,7 @@ model IngestionJob {
 
   @@unique([projectId, idempotencyKey])
   @@index([status, visibleAt])
+  @@index([projectId, commitSha, status])
   @@index([orgId])
   @@map("ingestion_job")
 }

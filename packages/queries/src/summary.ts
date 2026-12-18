@@ -1,6 +1,13 @@
 import type { ReasonCode } from '@flakemetry/contracts'
-import type { PrismaClient, RunStatus } from '@flakemetry/db'
+import type { CiProvider, PrismaClient, RunStatus } from '@flakemetry/db'
 
+import {
+  type CommitProgress,
+  findUnreportedBatches,
+  isOutsideCi,
+  progressOf,
+  shardKeyOf,
+} from './commit-progress'
 import { variantOf } from './params'
 
 export interface RunSummaryTest {
@@ -25,6 +32,7 @@ export interface RunSummary {
   failed: number
   flaky: number
   tests: RunSummaryTest[]
+  progress: CommitProgress
 }
 
 const PR_COMMENT_MARKER = '<!-- flakemetry:pr-comment -->'
@@ -41,34 +49,90 @@ interface IdentityRollup {
   knownIssueRef: string | null
 }
 
+const SHARDS_OUTSIDE_CI_LIMIT = 1_000
+
+const JOB_SELECT = {
+  id: true,
+  ciProvider: true,
+  ciRunId: true,
+  idempotencyKey: true,
+  shardIndex: true,
+  shardTotal: true,
+  variant: true,
+} as const
+
+interface Job {
+  id: string
+  ciProvider: CiProvider
+  ciRunId: string | null
+  idempotencyKey: string
+  shardIndex: number | null
+  shardTotal: number | null
+  variant: string | null
+}
+
+const latestOfEachShard = (newestFirst: readonly Job[]): Job[] => {
+  const newest = new Map<string, Job>()
+  return newestFirst.filter(isOutsideCi).filter((job) => {
+    const key = shardKeyOf(job)
+    const latest = newest.get(key) ?? job
+    newest.set(key, latest)
+    return latest === job || (job.ciRunId !== null && latest.ciRunId === job.ciRunId)
+  })
+}
+
+const jobsOfTheSameRun = async (
+  prisma: PrismaClient,
+  projectId: string,
+  commitSha: string,
+  latest: Job,
+): Promise<Job[]> => {
+  if (isOutsideCi(latest) && (latest.shardTotal ?? 0) > 1) {
+    return latestOfEachShard(
+      await prisma.run.findMany({
+        where: {
+          projectId,
+          commitSha,
+          ciProvider: latest.ciProvider,
+          shardTotal: latest.shardTotal,
+        },
+        orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
+        take: SHARDS_OUTSIDE_CI_LIMIT,
+        select: JOB_SELECT,
+      }),
+    )
+  }
+  if (latest.ciRunId === null) return [latest]
+  return prisma.run.findMany({
+    where: { projectId, commitSha, ciRunId: latest.ciRunId },
+    select: JOB_SELECT,
+  })
+}
+
 export const getRunSummaryByCommit = async (
   prisma: PrismaClient,
   projectId: string,
   commitSha: string,
 ): Promise<RunSummary | null> => {
+  const unreported = await findUnreportedBatches(prisma, projectId, commitSha)
   const run = await prisma.run.findFirst({
     where: { projectId, commitSha },
     orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
     select: {
-      id: true,
+      ...JOB_SELECT,
       commitSha: true,
       branch: true,
       prNumber: true,
       status: true,
-      ciRunId: true,
+      startedAt: true,
     },
   })
   if (!run) return null
 
-  const jobsOfTheCiRun = run.ciRunId
-    ? await prisma.run.findMany({
-        where: { projectId, commitSha, ciRunId: run.ciRunId },
-        select: { id: true },
-      })
-    : [{ id: run.id }]
+  const jobs = await jobsOfTheSameRun(prisma, projectId, commitSha, run)
 
   const executions = await prisma.testExecution.findMany({
-    where: { runId: { in: jobsOfTheCiRun.map((job) => job.id) }, projectId },
+    where: { runId: { in: jobs.map((job) => job.id) }, projectId },
     orderBy: [{ run: { startedAt: 'asc' } }, { attempt: 'asc' }],
     select: {
       testIdentityId: true,
@@ -153,6 +217,7 @@ export const getRunSummaryByCommit = async (
     failed: tests.filter((test) => test.status === 'fail').length,
     flaky: tests.filter((test) => test.status === 'flaky').length,
     tests,
+    progress: progressOf(unreported, { latest: run, runs: jobs }),
   }
 }
 
@@ -161,6 +226,11 @@ export const testLabel = (test: { title: string; variant: string | null }): stri
 
 const shortSha = (sha: string): string => sha.slice(0, 7)
 
+export const incompleteNote = (progress: CommitProgress): string => {
+  const reason = (progress.reason ?? '').replace(/([\\`*_[\]<>|~])/g, '\\$1').replace(/\s+/g, ' ')
+  return `⏳ **Incomplete:** ${reason}. The results below do not cover the whole commit.`
+}
+
 const escapeCell = (value: string): string =>
   value.replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\n/g, ' ')
 
@@ -168,10 +238,12 @@ const displayPath = (filePath: string): string => filePath.replaceAll('\\', '/')
 
 export const renderPrComment = (summary: RunSummary): string => {
   const lines: string[] = [PR_COMMENT_MARKER, '', '### Flakemetry — test report', '']
+  const { progress } = summary
+  if (!progress.complete) lines.push(incompleteNote(progress), '')
 
   if (summary.tests.length === 0) {
     lines.push(
-      `No flaky or failing tests in \`${shortSha(summary.commitSha)}\` on \`${summary.branch}\`.`,
+      `No flaky or failing tests${progress.complete ? '' : ' so far'} in \`${shortSha(summary.commitSha)}\` on \`${summary.branch}\`.`,
     )
     return lines.join('\n')
   }

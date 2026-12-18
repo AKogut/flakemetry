@@ -1,6 +1,7 @@
 import {
   type GateStrictness,
   getPrGate,
+  getProgressWithoutRun,
   getRunSummaryByCommit,
   renderGateComment,
   renderPrComment,
@@ -34,7 +35,10 @@ export const registerRunRoutes = (app: FastifyInstance, deps: RouteDeps): void =
     }
 
     const summary = await getRunSummaryByCommit(prisma, project.projectId, commitSha)
-    if (!summary) return reply.code(200).send({ found: false })
+    if (!summary) {
+      const progress = await getProgressWithoutRun(prisma, project.projectId, commitSha)
+      return reply.code(200).send({ found: false, progress })
+    }
 
     return reply.code(200).send({ found: true, summary, markdown: renderPrComment(summary) })
   })
@@ -68,7 +72,10 @@ export const registerRunRoutes = (app: FastifyInstance, deps: RouteDeps): void =
       baseBranch: query.baseBranch,
       strictness,
     })
-    if (!gate) return reply.code(200).send({ found: false })
+    if (!gate) {
+      const progress = await getProgressWithoutRun(prisma, project.projectId, query.commitSha)
+      return reply.code(200).send({ found: false, progress })
+    }
 
     return reply.code(200).send({ found: true, gate, markdown: renderGateComment(gate) })
   })

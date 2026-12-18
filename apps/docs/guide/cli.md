@@ -134,8 +134,8 @@ Each test is a new failure, a known flake or quarantined, with its flaky score a
 - `--base` is the branch to compare against, or `FLAKEMETRY_BASE_BRANCH`. It is never guessed.
 - `--strictness` is `new` by default, which blocks on new failures only. `any` blocks on known
   flakes too, and `off` only reports. Any other value is refused before a request is made.
-- `--retries` is how many times to ask while the run is still being processed, 3 seconds apart,
-  10 by default.
+- `--retries` is how many times to ask while results of the commit are still to come, 3 seconds
+  apart, 10 by default. The command stops asking as soon as everything has come.
 - `--markdown` prints the comment the server rendered and `--json` prints the gate object, both
   unchanged. Posting the comment to a merge request is left to the pipeline.
 
@@ -144,6 +144,31 @@ verdict, because the endpoint or the token is not set, no commit or base branch 
 is not processed after the retries, the token is refused or the server fails, the command prints
 one line on stderr and exits `0`, so a problem with Flakemetry does not fail the build. Pass
 `--fail-on-error` to exit `1` instead.
+
+### When results are still to come
+
+The server knows which results of a commit it has accepted and not processed yet, and which shards
+of a sharded run have not come at all. The command waits for both. When something is still missing
+after the last retry, the gate is `incomplete` instead of `passed`, and stderr says what is missing:
+
+```
+flakemetry: gate incomplete against main — 0 new failure(s), 0 known flake(s)
+flakemetry: no gate verdict — shard 3 of 4 has not arrived (raise --retries to wait longer)
+```
+
+| What has come | Exit code | With `--fail-on-error` |
+| --- | --- | --- |
+| Everything, and nothing blocks | `0` | `0` |
+| Not everything, and nothing blocks so far | `0` | `1` |
+| A failure that blocks, with or without the rest | `1` | `1` |
+
+A batch that the server could not process is named too, but the command does not wait for it,
+because it will not come. `--json` has the same facts in `progress`.
+
+Run the gate once, in a job after all the shards, as in the
+[example for GitHub Actions](/guide/github-action#sharded-suites). A suite that is not sharded waits
+only for its own results. The command needs a server that reports the progress. With an older one it
+takes the first verdict it gets.
 
 In GitLab CI, with `FLAKEMETRY_ENDPOINT` and `FLAKEMETRY_TOKEN` set as CI/CD variables:
 

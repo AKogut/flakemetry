@@ -21,6 +21,14 @@ export interface GateTest {
   classification: 'new_failure' | 'known_flake'
 }
 
+export interface GateProgress {
+  complete: boolean
+  waiting: boolean
+  queuedBatches: number
+  failedBatches: number
+  reason: string | null
+}
+
 export interface Gate {
   commitSha: string
   branch: string
@@ -30,6 +38,7 @@ export interface Gate {
   strictness: GateStrictness
   verdict: 'pass' | 'block'
   tests: GateTest[]
+  progress?: GateProgress
 }
 
 export interface GateQuery {
@@ -109,12 +118,14 @@ export const fetchGate = async (query: GateQuery): Promise<GateOutcome> => {
     found?: boolean
     gate?: Gate
     markdown?: string
+    progress?: GateProgress
   } | null
   if (!body?.found || !body.gate) {
+    const known = body?.progress?.reason ? `, ${body.progress.reason}` : ''
     return {
       ok: false,
       retry: true,
-      reason: `no processed run found for ${query.commitSha.slice(0, 7)} yet`,
+      reason: `no processed run found for ${query.commitSha.slice(0, 7)} yet${known}`,
       hint: 'upload the results for this commit first, or raise --retries',
     }
   }
@@ -128,12 +139,16 @@ export interface GateWait extends GateQuery {
 
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
+const isWorthAsking = (outcome: GateOutcome): boolean =>
+  outcome.ok ? outcome.gate.progress?.waiting === true : outcome.retry
+
 export const waitForGate = async (wait: GateWait): Promise<GateOutcome> => {
   const { retries = DEFAULT_GATE_RETRIES, sleep = pause, ...query } = wait
   let outcome = await fetchGate(query)
-  for (let attempt = 2; attempt <= retries && !outcome.ok && outcome.retry; attempt += 1) {
+  for (let attempt = 2; attempt <= retries && isWorthAsking(outcome); attempt += 1) {
     await sleep(RETRY_DELAY_MS)
-    outcome = await fetchGate(query)
+    const next = await fetchGate(query)
+    if (next.ok || !outcome.ok) outcome = next
   }
   return outcome
 }
@@ -145,8 +160,16 @@ const labelOf = (test: GateTest): string =>
       ? 'quarantined'
       : 'known flake'
 
+const missingFrom = (gate: Gate): string | null =>
+  gate.progress?.complete === false ? (gate.progress.reason ?? 'some results are missing') : null
+
+const verdictOf = (gate: Gate): string => {
+  if (gate.verdict === 'block') return 'blocked'
+  return missingFrom(gate) ? 'incomplete' : 'passed'
+}
+
 export const renderGate = (gate: Gate): string => {
-  const verdict = gate.verdict === 'block' ? 'blocked' : 'passed'
+  const verdict = verdictOf(gate)
   const counts = `${gate.newFailures} new failure(s), ${gate.knownFlakes} known flake(s)`
   const summary = `flakemetry: gate ${verdict} against ${gate.baseBranch} — ${counts}`
   const rows = gate.tests.map((test) => {
@@ -186,6 +209,12 @@ const refused = (message: string): GateResult => ({
   stdout: '',
   stderr: `flakemetry: ${message}\n`,
 })
+
+const incomplete = (gate: Gate, missing: string): string => {
+  const subject = gate.verdict === 'block' ? 'the verdict is incomplete' : 'no gate verdict'
+  const hint = gate.progress?.waiting ? ' (raise --retries to wait longer)' : ''
+  return `flakemetry: ${subject} — ${missing}${hint}\n`
+}
 
 export const runGate = async (params: GateParams): Promise<GateResult> => {
   const env = params.env ?? {}
@@ -242,8 +271,13 @@ export const runGate = async (params: GateParams): Promise<GateResult> => {
     : params.markdown
       ? outcome.markdown
       : renderGate(outcome.gate)
-  const exitCode = outcome.gate.verdict === 'block' ? 1 : 0
-  return { exitCode, stdout: `${stdout}\n`, stderr: '' }
+  const isBlocked = outcome.gate.verdict === 'block'
+  const missing = missingFrom(outcome.gate)
+  return {
+    exitCode: isBlocked || (missing && params.failOnError) ? 1 : 0,
+    stdout: `${stdout}\n`,
+    stderr: missing ? incomplete(outcome.gate, missing) : '',
+  }
 }
 
 export const gateCommand: CommandModule = {
@@ -256,10 +290,14 @@ export const gateCommand: CommandModule = {
       .option('--commit <sha>', 'commit to gate (default: FLAKEMETRY_COMMIT_SHA, then the CI)')
       .option('--base <branch>', 'branch to compare against (default: FLAKEMETRY_BASE_BRANCH)')
       .option('--strictness <off|new|any>', 'what blocks the build', 'new')
-      .option('--retries <n>', 'attempts while the run is processed, 3 s apart', '10')
+      .option('--retries <n>', 'attempts while results are still to come, 3 s apart', '10')
       .option('--markdown', 'print the comment the server rendered', false)
       .option('--json', 'machine-readable output', false)
-      .option('--fail-on-error', 'exit with a non-zero code when there is no verdict', false)
+      .option(
+        '--fail-on-error',
+        'exit with a non-zero code when there is no verdict or it is incomplete',
+        false,
+      )
       .option('--endpoint <url>', 'API endpoint (overrides FLAKEMETRY_ENDPOINT)')
       .option('--token <token>', 'ingest or read token (overrides FLAKEMETRY_TOKEN)')
       .action(
