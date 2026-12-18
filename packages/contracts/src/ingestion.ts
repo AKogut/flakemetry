@@ -220,10 +220,11 @@ export const ingestAckSchema = z.object({
 })
 
 export const MAX_ARTIFACTS_PER_PRESIGN = 200
+export const MAX_ARTIFACT_NAME_LENGTH = 1_024
 
 export const artifactPresignItemSchema = z.object({
   executionIndex: z.number().int().nonnegative(),
-  name: z.string().min(1),
+  name: z.string().min(1).max(MAX_ARTIFACT_NAME_LENGTH),
   contentType: z.string().min(1),
   sizeBytes: z.number().int().nonnegative().max(MAX_ARTIFACT_BYTES),
 })
