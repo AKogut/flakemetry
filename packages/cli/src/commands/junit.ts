@@ -10,6 +10,7 @@ import {
 } from '@flakemetry/sdk'
 
 import type { CommandModule } from '../registry'
+import { reportFolders } from '../report-folder'
 import { describeUpload, type UploadOutcome } from './upload'
 
 export const DEFAULT_JUNIT_FILE = 'junit.xml'
@@ -76,6 +77,7 @@ export const uploadParsedRun = async (params: UploadRunParams): Promise<UploadOu
 
 export interface JunitUploadParams {
   file: string
+  folders?: readonly string[]
   endpoint?: string | null
   token?: string | null
   env: Record<string, string | undefined>
@@ -100,7 +102,7 @@ export const runJunitUpload = async (params: JunitUploadParams): Promise<UploadO
 
   let run
   try {
-    run = parseJunitXml(readFile(params.file))
+    run = parseJunitXml(readFile(params.file), { folders: params.folders })
   } catch (error) {
     return { status: 'failed', reason: `could not parse ${params.file}: ${reasonOf(error)}` }
   }
@@ -125,13 +127,17 @@ export const junitCommand: CommandModule = {
       .command('junit')
       .description('Map a JUnit XML report onto Flakemetry conventions and upload it')
       .argument('[file]', 'JUnit XML report', DEFAULT_JUNIT_FILE)
+      .option(
+        '--root-dir <dir>',
+        'folder the tests ran in, taken off the absolute paths in a report (default: the current folder)',
+      )
       .option('--endpoint <url>', 'ingestion endpoint (overrides FLAKEMETRY_ENDPOINT)')
       .option('--token <token>', 'ingest token (overrides FLAKEMETRY_TOKEN)')
       .option('--fail-on-error', 'exit with a non-zero code if the upload fails', false)
       .action(
         async (
           file: string,
-          options: { endpoint?: string; token?: string; failOnError?: boolean },
+          options: { rootDir?: string; endpoint?: string; token?: string; failOnError?: boolean },
         ) => {
           context.noticeKeysWithoutEffect()
           const endpoint =
@@ -139,7 +145,8 @@ export const junitCommand: CommandModule = {
             context.env.FLAKEMETRY_ENDPOINT ??
             context.resolveConfig().config.endpoint
           const token = options.token ?? context.token
-          const outcome = await runJunitUpload({ file, endpoint, token, env: context.env })
+          const folders = reportFolders(context.cwd, options.rootDir)
+          const outcome = await runJunitUpload({ file, folders, endpoint, token, env: context.env })
 
           if (outcome.status === 'uploaded') {
             process.stdout.write(describeUpload(outcome))

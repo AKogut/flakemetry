@@ -312,7 +312,11 @@ without a native reporter. See [Any runner via JUnit XML](/guide/junit).
 ```bash
 pytest --junitxml=junit.xml
 flakemetry junit junit.xml
+flakemetry junit junit.xml --root-dir /app   # the folder the tests ran in, when it is not this one
 ```
+
+Absolute paths in the report are stored relative to the current folder, or to `--root-dir`. See
+[Paths in a report](/guide/junit#paths-in-a-report).
 
 A report that cannot be read, has no test cases or cannot be delivered is one line on stderr that
 says why. The command still exits `0`, so it never breaks the build. Pass `--fail-on-error` to make
@@ -352,6 +356,7 @@ first day instead of after a fortnight of new runs.
 flakemetry import ./ci-artifacts --dry-run   # see what would be sent
 flakemetry import ./ci-artifacts
 flakemetry import ./espresso-reports --variant api-35   # reports from one browser, platform or target
+flakemetry import ./ci-artifacts --root-dir /home/runner/work/app/app   # the folder the tests ran in on CI
 ```
 
 Every `.xml` file under the directory becomes one run:

@@ -11,7 +11,9 @@ import {
 import goJunitReportXml from './fixtures/go-junit-report.xml?raw'
 import gotestsumXml from './fixtures/gotestsum.xml?raw'
 import nodeTestXml from './fixtures/node-test.xml?raw'
+import nodeTest24Xml from './fixtures/node-test-24.xml?raw'
 import phpunitXml from './fixtures/phpunit.xml?raw'
+import phpunit11Xml from './fixtures/phpunit-11.xml?raw'
 import pytestXml from './fixtures/pytest.xml?raw'
 import surefireXml from './fixtures/surefire.xml?raw'
 
@@ -387,12 +389,63 @@ const REAL_REPORTS = [
     xml: nodeTestXml,
     statuses: { pass: 4, fail: 1 },
     identities: [
-      'opens the shop',
-      'adds an item',
-      'shows a hint',
-      "can't check out",
-      'shows a hint',
-    ].map((title) => `test | test | ${title}`),
+      'test | test | opens the shop',
+      'test | cart | adds an item',
+      'test | cart.when it is empty | shows a hint',
+      "test | cart.when it is empty | can't check out",
+      'test | wishlist.when it is empty | shows a hint',
+    ],
+  },
+]
+
+const BUILD_FOLDER = '/home/runner/work/app/app'
+
+const REPORTS_WITH_FOLDERS = [
+  {
+    tool: 'PHPUnit 11',
+    xml: phpunit11Xml,
+    identities: [
+      ...[
+        'testAddsAnItem',
+        'testRemovesAnItem',
+        'testRemovesWithAMessage',
+        'testComparesArrays',
+        'testComparesStrings',
+        'testAppliesACoupon',
+        'testIsIncomplete',
+        `testTakesThePrice with data set "it's free"`,
+        'testTakesThePrice with data set "too "dear""',
+        'testTakesThePrice with data set #0',
+        'testTakesThePrice with data set "two\nlines"',
+      ].map((title) => `tests/Unit/CartTest.php | Acme.Tests.Unit.CartTest | ${title}`),
+      ...[
+        'testPaysByCard',
+        'testRefunds',
+        'testRefundsSilently',
+        'testWrapsACause',
+        'testDividesByZero',
+      ].map(
+        (title) => `tests/Feature/CheckoutTest.php | Acme.Tests.Feature.CheckoutTest | ${title}`,
+      ),
+    ],
+  },
+  {
+    tool: 'node --test of Node 24',
+    xml: nodeTest24Xml,
+    identities: [
+      'test/broken.test.mjs | test | test/broken.test.mjs',
+      'test/cart.test.mjs | test | adds an item',
+      'test/unit/cart.test.mjs | test | throws',
+      'test/cart.test.mjs | Cart | adds an item',
+      'test/cart.test.mjs | Cart | is skipped',
+      'test/cart.test.mjs | Cart | is to do',
+      'test/cart.test.mjs | Cart.when empty | shows the total',
+      'test/cart.test.mjs | Cart.when empty.and "quoted" <tags> | shows the total',
+      'test/cart.test.mjs | Wishlist | adds an item',
+      'test/cart.test.mjs | parent with subtests | adds an item',
+      'test/cart.test.mjs | parent with subtests.nested | adds an item',
+      'test/unit/cart.test.mjs | Cart | adds an item',
+    ],
   },
 ]
 
@@ -421,6 +474,119 @@ describe('reports written by the real tools', () => {
 
     expect(ingestRunBatchSchema.safeParse(batch).error).toBeUndefined()
     expect(batch.run.status).toBe('failed')
+  })
+
+  it.each(REPORTS_WITH_FOLDERS)(
+    'gives the tests of $tool the same identity in every folder',
+    ({ xml, identities }) => {
+      for (const folder of [BUILD_FOLDER, '/builds/acme/app', '/', 'D:\\a\\app\\app']) {
+        const moved = xml.replaceAll(BUILD_FOLDER, folder.replace(/^\/$/, ''))
+        const { executions } = parseJunitXml(moved, { folders: [folder] })
+
+        expect(executions.map(identityOf)).toEqual(identities)
+      }
+    },
+  )
+
+  it.each(REAL_REPORTS)('reads $tool the same in a folder with other tests', ({ xml }) => {
+    const folders = ['/home/someone/else', '/ap', 'C:\\app']
+
+    expect(parseJunitXml(xml, { folders })).toEqual(parseJunitXml(xml))
+  })
+
+  it('takes the assertion as the message of a PHPUnit failure', () => {
+    const messages = parseJunitXml(phpunit11Xml).executions.flatMap(({ title, error }) =>
+      error ? [`${title}: ${error.message}`] : [],
+    )
+
+    expect(messages).toEqual([
+      'testRemovesAnItem: Failed asserting that 1 is identical to 0.',
+      "testRemovesWithAMessage: the cart isn't empty\nFailed asserting that 1 is identical to 0.",
+      'testComparesArrays: Failed asserting that two arrays are identical.',
+      'testComparesStrings: Failed asserting that two strings are equal.',
+      'testTakesThePrice with data set "too "dear"": Failed asserting that 500 is less than 100.',
+      'testTakesThePrice with data set #0: Failed asserting that 700 is less than 100.',
+      'testTakesThePrice with data set "two\nlines": Failed asserting that 900 is less than 100.',
+      'testRefunds: RuntimeException: the bank said no',
+      'testRefundsSilently: RuntimeException:',
+      'testWrapsACause: LogicException: outer',
+      'testDividesByZero: DivisionByZeroError: Division by zero',
+    ])
+  })
+
+  it('leaves the name of the test out of a PHPUnit stack, so one cause has one signature', () => {
+    const failed = parseJunitXml(phpunit11Xml).executions.filter(({ error }) => error)
+
+    expect(failed[0]?.error?.stack).toBe(
+      'Failed asserting that 1 is identical to 0.\n\n/home/runner/work/app/app/tests/Unit/CartTest.php:8',
+    )
+    for (const { title, error } of failed) expect(error?.stack).not.toContain(title)
+  })
+
+  it('takes the assertion out of a PHPUnit report written on Windows', () => {
+    const windowsXml = phpunit11Xml.replace(
+      '::testRemovesAnItem\nFailed asserting that 1 is identical to 0.\n',
+      '::testRemovesAnItem&#13;\nFailed asserting that 1 is identical to 0.&#13;\n',
+    )
+
+    expect(windowsXml).not.toBe(phpunit11Xml)
+    expect(parseJunitXml(windowsXml).executions.map(({ error }) => error?.message)).toContain(
+      'Failed asserting that 1 is identical to 0.',
+    )
+  })
+
+  it('reads the names of a report by old Node with the quotes they were written with', () => {
+    const name = 'says &amp;quot;hi&amp;quot; &amp; leaves'
+    const [execution] = parseJunitXml(
+      `<testsuites><testsuite name="${name}" disabled="0"><testcase name="${name}" classname="test"/></testsuite></testsuites>`,
+    ).executions
+
+    expect(execution).toMatchObject({ suite: 'says "hi" & leaves', title: 'says "hi" & leaves' })
+  })
+
+  it('does not take the tests of two files of old Node for one test and its retry', () => {
+    const { executions } = parseJunitXml(`<testsuites>
+      <testcase name="opens the shop" time="0.1" classname="test"><failure message="no"/></testcase>
+      <testcase name="opens the shop" time="0.1" classname="test"/>
+    </testsuites>`)
+
+    expect(executions.map(({ status }) => status)).toEqual(['fail', 'pass'])
+    expect(runHasFailure(executions)).toBe(true)
+  })
+
+  it.each([
+    {
+      what: 'a suite called test',
+      name: 'test',
+      file: 'a.test.mjs',
+      reads: 'a.test.mjs | test | t',
+    },
+    { what: 'a suite with no name', name: '', file: undefined, reads: 'test | test | t' },
+  ])('reads $what of node --test', ({ name, file, reads }) => {
+    const testcase = `<testcase name="t" classname="test"${file ? ` file="${file}"` : ''}/>`
+
+    expect(
+      identitiesIn(
+        `<testsuites><testsuite name="${name}" disabled="0">${testcase}</testsuite></testsuites>`,
+      ),
+    ).toEqual([reads])
+  })
+
+  it('keeps the suite of a pytest file called test.py', () => {
+    const xml =
+      '<testsuites><testsuite name="pytest" hostname="h"><testcase classname="test" name="test_a"/></testsuite></testsuites>'
+
+    expect(identitiesIn(xml)).toEqual(['test | test | test_a'])
+  })
+
+  it('takes the folder off a suite and a test that are named by their file', () => {
+    const xml = `<testsuites><testsuite name="/srv/app/phpunit.xml"><testsuite name="unit">
+      <testcase name="/srv/app/tests/output.phpt" file="/srv/app/tests/output.phpt"/>
+    </testsuite></testsuite></testsuites>`
+
+    expect(parseJunitXml(xml, { folders: ['/srv/app'] }).executions.map(identityOf)).toEqual([
+      'tests/output.phpt | phpunit.xml > unit | tests/output.phpt',
+    ])
   })
 
   it('keeps the line breaks pytest writes into a message', () => {
