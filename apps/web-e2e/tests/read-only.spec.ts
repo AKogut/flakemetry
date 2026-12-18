@@ -1,3 +1,7 @@
+import { randomUUID } from 'node:crypto'
+
+import { createPrismaClient } from '@flakemetry/db'
+
 import { expect, test } from '../support/fixtures'
 
 const SETTINGS = [
@@ -39,4 +43,48 @@ test('a viewer reads the root-cause analysis without being asked for feedback', 
   await viewerPage.goto(seeded.tests.regression.path)
   await expect(viewerPage.getByText('Root cause analysis')).toBeVisible()
   await expect(viewerPage.getByRole('button', { name: 'Not helpful' })).toHaveCount(0)
+})
+
+test('only an owner or admin sees the details of a channel', async ({
+  page,
+  memberPage,
+  viewerPage,
+  seeded,
+}) => {
+  const unique = randomUUID().slice(0, 8)
+  const secret = `whsec_${unique}`
+  const prisma = createPrismaClient()
+  const projectId = seeded.project.split('/').at(-1) ?? ''
+  const { orgId } = await prisma.project.findUniqueOrThrow({
+    where: { id: projectId },
+    select: { orgId: true },
+  })
+  const channels = [
+    { kind: 'webhook', target: `https://a.io/${unique}`, secret },
+    { kind: 'email', target: `${unique}@b.io`, secret: null },
+  ]
+  await prisma.notificationChannel.createMany({
+    data: channels.map((channel) => ({ ...channel, orgId, projectId })),
+  })
+
+  try {
+    const address = `${seeded.project}/settings/notifications`
+    await page.goto(address)
+    await expect(page.getByRole('row').filter({ hasText: secret })).toContainText(
+      `https://a.io/${unique}`,
+    )
+    await expect(page.getByRole('cell', { name: `${unique}@b.io` })).toBeVisible()
+
+    for (const readOnly of [memberPage, viewerPage]) {
+      await readOnly.goto(address)
+      await expect(readOnly.getByRole('cell', { name: 'a.io/…' })).toBeVisible()
+      await expect(readOnly.getByRole('cell', { name: '…@b.io' })).toBeVisible()
+      expect(await readOnly.content()).not.toContain(unique)
+    }
+  } finally {
+    await prisma.notificationChannel.deleteMany({
+      where: { projectId, target: { contains: unique } },
+    })
+    await prisma.$disconnect()
+  }
 })
