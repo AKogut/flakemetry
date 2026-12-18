@@ -114,3 +114,14 @@ updates:
     ignore:
       - dependency-name: node
         update-types: [version-update:semver-major]
+
+  - package-ecosystem: docker-compose
+    directories: ['/', '/deploy/compose']
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 5
+    open-pull-requests-limit: 3
+    ignore:
+      - dependency-name: postgres
+        update-types: [version-update:semver-major]

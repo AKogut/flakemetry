@@ -237,14 +237,16 @@ Screenshots, video, traces, and HAR files are stored in an S3-compatible object 
 | Variable | Effect |
 |---|---|
 | `FLAKEMETRY_S3_BUCKET` | Bucket for artifacts. Unset disables the pipeline (`/v1/artifacts/presign` returns `501`) |
-| `FLAKEMETRY_S3_ENDPOINT` | S3 endpoint the services read and write through. Point at MinIO for self-host; unset for AWS S3 |
+| `FLAKEMETRY_S3_ENDPOINT` | S3 endpoint the services read and write through. Point at the bundled store for self-host; unset for AWS S3 |
 | `FLAKEMETRY_S3_PUBLIC_ENDPOINT` | The same store as CI runners and browsers reach it. Upload and download URLs are signed for this address, so set it when `FLAKEMETRY_S3_ENDPOINT` is a name only the services resolve. Unset signs them for `FLAKEMETRY_S3_ENDPOINT` |
 | `FLAKEMETRY_S3_REGION` | Region (default `us-east-1`) |
 | `FLAKEMETRY_S3_ACCESS_KEY_ID` / `FLAKEMETRY_S3_SECRET_ACCESS_KEY` | Credentials (fall back to the standard `AWS_*` names) |
-| `FLAKEMETRY_S3_FORCE_PATH_STYLE` | `true` for MinIO; defaults on when an endpoint is set |
+| `FLAKEMETRY_S3_FORCE_PATH_STYLE` | `true` for the bundled store; defaults on when an endpoint is set |
 | `FLAKEMETRY_ARTIFACT_RETENTION_DAYS` | Worker prunes objects older than this on a periodic sweep, but never sooner than the executions that point at them: a shorter window, or none, is raised to the execution window. With no execution window, artifacts are kept whatever this says |
 
-`docker compose up` wires the bundled MinIO to all of these automatically. Nothing has to be set while the reporters and the browser run on the same machine. For any other, set `FLAKEMETRY_S3_PUBLIC_ENDPOINT` to an address of MinIO that they can reach. The dashboard reads the address when it starts and lets the browser load images from it.
+`docker compose up` wires the bundled store to all of these automatically. It is [Silo](https://github.com/pgsty/silo), the maintained fork of MinIO, and it keeps the `MINIO_*` names of its settings. Nothing has to be set while the reporters and the browser run on the same machine. For any other, set `FLAKEMETRY_S3_PUBLIC_ENDPOINT` to an address of the store that they can reach. The dashboard reads the address when it starts and lets the browser load images from it.
+
+In `deploy/compose` the bundled store answers on `ARTIFACTS_DOMAIN`, and the endpoints follow that name unless you set them. To use S3, R2 or another store there, see [its README](https://github.com/AKogut/flakemetry/blob/main/deploy/compose/README.md#use-another-object-store).
 
 ### Trend rollups and retention
 
