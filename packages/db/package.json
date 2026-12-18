@@ -40,7 +40,7 @@
   },
   "optionalDependencies": {
     "prisma": "^7.10.1",
-    "tsx": "^4.23.13"
+    "tsx": "^4.23.16"
   },
   "devDependencies": {
     "@flakemetry/build-config": "workspace:*",
