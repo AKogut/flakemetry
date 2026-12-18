@@ -75,6 +75,9 @@ are stored as they are. What a model is sent has all of these removed, as
 This applies to what arrives from release `v2026.12.16.2` on. Errors stored by an earlier release
 stay as they were until retention or a deletion removes them.
 
+Postgres cannot store a NUL character or half of a surrogate pair. Each of them is stored as `�`,
+in an error and in every other text of a run.
+
 ## Retention
 
 Two windows and two caps, all optional, set per project on the **Policy** page or globally by
