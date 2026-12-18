@@ -183,8 +183,8 @@ does, so send a run over 8 MB one way or the other, not both.
 The plugin does less than the JavaScript reporters:
 
 - It detects GitHub Actions only. On any other CI set `FLAKEMETRY_COMMIT_SHA` and
-  `FLAKEMETRY_BRANCH`, or every run lands on the commit `0000000` and the branch `local`, and the
-  score takes them all for one commit.
+  `FLAKEMETRY_BRANCH`, or every run lands on the commit `0000000` and the branch `local`. The score
+  then has no commit to compare such runs by, and bisect leaves them out.
 - It does not record which shard a run is. Parallel jobs still arrive as runs of their own, and on
   GitHub Actions they share the CI run id. In a matrix over Python versions, set
   [`FLAKEMETRY_VARIANT`](#variants) in each job to score a test separately on each version.

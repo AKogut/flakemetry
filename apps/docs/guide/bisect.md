@@ -19,6 +19,9 @@ told plainly that it has been unreliable for as long as its history goes back.
 Retries are ignored. A retry is the same commit run again, so counting one would make every
 retried failure look like an onset of its own.
 
+Runs that name no commit, stored with `0000000`, are left out. They can neither be a suspect nor show
+that the code stayed the same.
+
 Failures that the [score](/concepts/flaky-scoring) sets aside are left out too, by the same two
 rules. A run with at least five failing tests that are at least half of what it executed says the
 suite could not run, not that this test broke. And a failure that

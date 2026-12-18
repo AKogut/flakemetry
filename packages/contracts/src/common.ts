@@ -5,6 +5,8 @@ export const CONTRACT_VERSION = '0.1.0'
 export const idSchema = z.string().uuid()
 export const timestampSchema = z.coerce.date()
 export const commitShaSchema = z.string().regex(/^[0-9a-f]{7,40}$/i)
+export const UNKNOWN_COMMIT = '0000000'
+export const isKnownCommit = (commitSha: string): boolean => !/^0+$/.test(commitSha)
 export const semverSchema = z.string().regex(/^\d+\.\d+\.\d+$/)
 export const fingerprintSchema = z.string().min(1)
 

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
+import { UNKNOWN_COMMIT } from '@flakemetry/contracts'
 import {
   countStatuses,
   createPrismaAdapter,
@@ -238,6 +239,15 @@ describe.skipIf(!hasDb)('failures that many tests share in one run', () => {
 
     await suite.addRun('nightly')
     expect(await verdictOf(suite, outage, 0)).toBe('shared')
+  })
+
+  it('keeps counting them when no commit says the code was the same', async () => {
+    const suite = await seedSuite(20)
+    await suite.addRun(UNKNOWN_COMMIT)
+    const outage = await suite.addRun(UNKNOWN_COMMIT, failing(6))
+    await suite.addRun(UNKNOWN_COMMIT)
+
+    expect(await verdictOf(suite, outage, 0)).toBeNull()
   })
 
   it('reads different numbers in one error as the same error', async () => {

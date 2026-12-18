@@ -91,7 +91,7 @@ applies. It does not become a number the policy never allows.
 | `FLAKEMETRY_BUFFER_DIR` | Directory to buffer runs to when delivery fails; replayed on the next run |
 | `FLAKEMETRY_SAMPLE_RATE` | Fraction (0–1) of **passing** runs to deliver; runs containing a failure or flake are always delivered |
 | `FLAKEMETRY_COMPRESSION` | `gzip` to compress OTLP export (the ingestion API decompresses gzip request bodies, and counts their size unpacked) |
-| `FLAKEMETRY_COMMIT_SHA` | Commit the run belongs to, when CI detection cannot find it — a run without one lands on `0000000`, and every run on that placeholder looks like the same commit to the scorer. It has to be a SHA of 7 to 40 hexadecimal characters: anything else, such as a tag, counts as missing, and the reporter says so on stderr |
+| `FLAKEMETRY_COMMIT_SHA` | Commit the run belongs to, when CI detection cannot find it — a run without one lands on `0000000`. The scorer then compares only the retries inside that run, and bisect leaves the run out. It has to be a SHA of 7 to 40 hexadecimal characters: anything else, such as a tag, counts as missing, and the reporter says so on stderr |
 | `FLAKEMETRY_BRANCH` | Branch the run belongs to, same case; the fallback is `local` |
 | `FLAKEMETRY_SHARD_INDEX` / `FLAKEMETRY_SHARD_TOTAL` | Shard position (1-based) when a suite is split in a way the reporter cannot see. Playwright, Vitest, Jest and WebdriverIO `--shard` are read automatically and take precedence. Both variables are needed; a total of 1 is treated as unsharded |
 | `FLAKEMETRY_CODEOWNERS_FILE` | Explicit path to a CODEOWNERS file to sync; otherwise the reporter looks for `CODEOWNERS`, `.github/CODEOWNERS`, or `docs/CODEOWNERS` walking up from the test root |

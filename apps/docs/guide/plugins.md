@@ -49,7 +49,7 @@ Plugins load when the service starts, and **a plugin that fails to load stops th
 | Field | Contents |
 | --- | --- |
 | `input.projectId` | The project the run belongs to |
-| `input.run` | `id`, `commitSha`, `branch`, `startedAt` |
+| `input.run` | `id`, `commitSha`, `branch`, `startedAt`. A `commitSha` of `0000000` means the commit is not known, so do not compare such runs as one commit |
 | `input.executions` | Every execution in the run: `testIdentityId`, `filePath`, `suite`, `title`, `status`, `attempt`, `durationMs`, `errorMessage` |
 | `context.history(ids, { limit })` | Recent executions of those tests from earlier runs, newest first, keyed by test id. `limit` defaults to 20 and is capped at 200 |
 | `context.deadline` | When the host stops waiting for this call |

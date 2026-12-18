@@ -1,8 +1,8 @@
-import type { ReasonCode, TestStatus } from '@flakemetry/contracts'
+import { isKnownCommit, type ReasonCode, type TestStatus } from '@flakemetry/contracts'
 
 import { computeErrorSignature } from './error-signature'
 
-export const SCORING_MODEL_VERSION = '0.5.0'
+export const SCORING_MODEL_VERSION = '0.6.0'
 
 export interface ExecutionPoint {
   status: TestStatus
@@ -103,10 +103,10 @@ const percent = (value: number): number => Math.round(value * 100)
 const hasDifferentResults = (graded: readonly TestStatus[]): boolean =>
   graded.includes('flaky') || (graded.some(isGreen) && graded.some(isRed))
 
-const computeSameShaVariance = (byCommit: Map<string, TestStatus[]>): number => {
+const computeSameShaVariance = (byCommit: readonly TestStatus[][]): number => {
   let comparable = 0
   let mixed = 0
-  for (const statuses of byCommit.values()) {
+  for (const statuses of byCommit) {
     const graded = statuses.filter((status) => status !== 'skip')
     const different = hasDifferentResults(graded)
     if (graded.length < 2 && !different) continue
@@ -126,18 +126,31 @@ const computeFlipRate = (ordered: TestStatus[]): number => {
   return transitions / (graded.length - 1)
 }
 
-const computePassOnRerun = (points: readonly ExecutionPoint[]): number => {
-  const byRun = new Map<string, ExecutionPoint[]>()
-  for (const point of points) {
-    const key = point.runId ?? point.commitSha
-    const list = byRun.get(key) ?? []
-    list.push(point)
-    byRun.set(key, list)
-  }
+type GroupKey = string | ExecutionPoint
 
+const sameCode = (point: ExecutionPoint): GroupKey =>
+  isKnownCommit(point.commitSha) ? point.commitSha : (point.runId ?? point)
+
+const sameRun = (point: ExecutionPoint): GroupKey => point.runId ?? sameCode(point)
+
+const groupPoints = (
+  points: readonly ExecutionPoint[],
+  keyOf: (point: ExecutionPoint) => GroupKey,
+): ExecutionPoint[][] => {
+  const groups = new Map<GroupKey, ExecutionPoint[]>()
+  for (const point of points) {
+    const key = keyOf(point)
+    const group = groups.get(key) ?? []
+    group.push(point)
+    groups.set(key, group)
+  }
+  return [...groups.values()]
+}
+
+const computePassOnRerun = (points: readonly ExecutionPoint[]): number => {
   let retried = 0
   let recovered = 0
-  for (const run of byRun.values()) {
+  for (const run of groupPoints(points, sameRun)) {
     const ordered = [...run].sort((a, b) => a.attempt - b.attempt)
     ordered.forEach((point, index) => {
       const previous = ordered[index - 1]
@@ -299,17 +312,12 @@ export const computeFlakyScore = (
     }
   }
 
-  const statusByCommit = new Map<string, TestStatus[]>()
-  for (const point of ordered) {
-    const statuses = statusByCommit.get(point.commitSha) ?? []
-    statuses.push(point.status)
-    statusByCommit.set(point.commitSha, statuses)
-  }
+  const statusesByCommit = groupPoints(ordered, sameCode).map((points) =>
+    points.map(({ status }) => status),
+  )
 
-  const sameShaVariance = computeSameShaVariance(statusByCommit)
-  const sameShaMixedCommits = [...statusByCommit.values()].filter((statuses) =>
-    hasDifferentResults(statuses),
-  ).length
+  const sameShaVariance = computeSameShaVariance(statusesByCommit)
+  const sameShaMixedCommits = statusesByCommit.filter(hasDifferentResults).length
   const flipRate = computeFlipRate(ordered.map((point) => point.status))
   const passOnRerunRate = computePassOnRerun(ordered)
 
