@@ -211,7 +211,10 @@ export const artifactPresignResponseSchema = z.object({
 export const MAX_CODEOWNERS_BYTES = 200_000
 
 export const codeownersUploadSchema = z.object({
-  content: z.string().max(MAX_CODEOWNERS_BYTES),
+  content: z
+    .string()
+    .max(MAX_CODEOWNERS_BYTES)
+    .refine((content) => !content.includes('\0'), 'CODEOWNERS has to be a text file in UTF-8'),
 })
 
 export const quarantineSetSchema = z.object({

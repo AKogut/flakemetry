@@ -106,8 +106,8 @@ groups:
         annotations:
           summary: Accepted runs were given up on after exhausting their retries
           description: >
-            These runs were acknowledged to CI and will not be processed. Their payload and last
-            error are on the ingestion_job rows with status 'dead'.
+            These runs were acknowledged to CI and will not be processed. Their last error is on the
+            ingestion_job rows with status 'dead', and their payload for up to 30 days.
 
       - alert: FlakemetryTelemetryMissing
         expr: >
