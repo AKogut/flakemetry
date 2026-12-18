@@ -1,5 +1,6 @@
 import type { Prisma, PrismaClient } from '@flakemetry/db'
 
+import { insideCell } from './markdown'
 import {
   type KnownIssueSource,
   type RcaOccurrence,
@@ -153,6 +154,12 @@ const inlineCode = (text: string): string => {
   return /^`|`$/.test(flat) ? `${fence} ${flat} ${fence}` : `${fence}${flat}${fence}`
 }
 
+const codeBlock = (text: string): string => {
+  const longest = Math.max(2, ...[...text.matchAll(/`+/g)].map(([run]) => run.length))
+  const fence = '`'.repeat(longest + 1)
+  return `${fence}\n${text}\n${fence}`
+}
+
 const WEB_PROTOCOLS = new Set(['http:', 'https:'])
 
 const knownIssueLink = (ref: string): string => {
@@ -209,12 +216,12 @@ export const renderTrackerIssue = (
   const lines = [
     TRACKER_MARKER,
     trackerTestMarker(candidate.testIdentityId),
-    `**${candidate.title}** in \`${candidate.filePath}\` has been flaky since ${candidate.flakySince?.toISOString().slice(0, 10) ?? 'recently'}.`,
+    `**${inlineCode(candidate.title)}** in ${inlineCode(candidate.filePath)} has been flaky since ${candidate.flakySince?.toISOString().slice(0, 10) ?? 'recently'}.`,
     '',
     `| | |`,
     `|---|---|`,
     `| Flaky score | **${candidate.score.toFixed(2)}** |`,
-    `| Suite | ${candidate.suite || '—'} |`,
+    `| Suite | ${candidate.suite ? insideCell(inlineCode(candidate.suite)) : '—'} |`,
   ]
 
   if (evidence.owner) lines.push(`| Owner | ${evidence.owner} |`)
@@ -233,7 +240,7 @@ export const renderTrackerIssue = (
   }
 
   if (evidence.topError) {
-    lines.push('### Most common failure', '', '```', evidence.topError.slice(0, 800), '```', '')
+    lines.push('### Most common failure', '', codeBlock(evidence.topError.slice(0, 800)), '')
   }
 
   if (evidence.cause) {

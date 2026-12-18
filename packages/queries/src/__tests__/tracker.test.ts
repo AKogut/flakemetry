@@ -327,6 +327,24 @@ describe('renderTrackerIssue', () => {
     expect(body).toContain(evidence.dashboardUrl)
   })
 
+  it('shows the names and the error of a test as they are written', () => {
+    const body = renderTrackerIssue(
+      {
+        ...candidate(),
+        title: '@smoke [Open](https://example.com)',
+        suite: '@nightly a|b',
+        filePath: 'e2e/`login`.spec.ts',
+      },
+      { ...evidence, topError: 'expected\n```\n@smoke\n````\nto be shown' },
+    )
+
+    expect(body).toContain(
+      '**`@smoke [Open](https://example.com)`** in ``e2e/`login`.spec.ts`` has been flaky',
+    )
+    expect(body).toContain('| Suite | `@nightly a\\|b` |')
+    expect(body).toContain('\n`````\nexpected\n```\n@smoke\n````\nto be shown\n`````\n')
+  })
+
   it('carries a marker so the issue can be recognised later', () => {
     expect(renderTrackerIssue(candidate(), evidence)).toContain(TRACKER_MARKER)
   })

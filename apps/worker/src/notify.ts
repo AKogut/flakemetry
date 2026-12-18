@@ -1,4 +1,5 @@
 import {
+  asCode,
   type Channel,
   createDispatcher,
   createSmtpSender,
@@ -42,7 +43,7 @@ const buildChannels = (env: Record<string, string | undefined>): Channel[] => {
 export type ProjectChannelLoader = (projectId: string) => Promise<Channel[]>
 
 const testName = (test: { suite: string; title: string }): string =>
-  test.suite ? `${test.suite} › ${test.title}` : test.title
+  asCode(test.suite ? `${test.suite} › ${test.title}` : test.title)
 
 export const startNotifications = (
   events: EventBus,
@@ -77,7 +78,7 @@ export const startNotifications = (
       type: 'flaky_detected',
       projectId: payload.projectId,
       heading: 'New flaky test detected',
-      summary: `\`${testName(payload)}\` is now flaky (score ${payload.score.toFixed(2)})`,
+      summary: `${testName(payload)} is now flaky (score ${payload.score.toFixed(2)})`,
       url: testUrl(payload.projectId, payload.testIdentityId),
       fields: [
         ...(payload.suite ? [{ label: 'Suite', value: payload.suite }] : []),
@@ -110,7 +111,7 @@ export const startNotifications = (
       type: 'quarantine_changed',
       projectId: payload.projectId,
       heading: payload.quarantined ? 'Test quarantined' : 'Test released from quarantine',
-      summary: `\`${testName(payload)}\` was ${
+      summary: `${testName(payload)} was ${
         payload.quarantined ? 'quarantined' : 'released from quarantine'
       }${payload.reason ? ` — ${payload.reason}` : ''}`,
       url: testUrl(payload.projectId, payload.testIdentityId),
@@ -124,7 +125,7 @@ export const startNotifications = (
       type: 'suite_regressed',
       projectId: payload.projectId,
       heading: 'Suite health regression',
-      summary: `\`${payload.suite}\` fail rate rose to ${pct(payload.failRate)} (baseline ${pct(payload.baselineFailRate)}) across ${payload.total} executions`,
+      summary: `${asCode(payload.suite)} fail rate rose to ${pct(payload.failRate)} (baseline ${pct(payload.baselineFailRate)}) across ${payload.total} executions`,
       url: dashboardUrl ? `${dashboardUrl}/projects/${payload.projectId}/suite-health` : null,
       fields: [
         { label: 'Suite', value: payload.suite },
@@ -141,7 +142,7 @@ export const startNotifications = (
       type: 'suite_slowed',
       projectId: payload.projectId,
       heading: 'Suite duration regression',
-      summary: `\`${payload.suite}\` average duration rose to ${secs(payload.avgDurationMs)} (baseline ${secs(payload.baselineDurationMs)}) across ${payload.total} executions`,
+      summary: `${asCode(payload.suite)} average duration rose to ${secs(payload.avgDurationMs)} (baseline ${secs(payload.baselineDurationMs)}) across ${payload.total} executions`,
       url: dashboardUrl ? `${dashboardUrl}/projects/${payload.projectId}/suite-health` : null,
       fields: [
         { label: 'Suite', value: payload.suite },

@@ -20,6 +20,8 @@ A webhook URL is a secret: anyone who has it can post to that channel.
 
 The URL must be https, and its host must resolve to public addresses only. Redirects are not followed. The same [checks](/guide/webhooks#what-we-do-before-sending) apply to every kind of webhook, so a chat server that only your private network can reach gets no messages. The worker's log says why.
 
+Names of suites, tests and files are shown as they are written, in Discord and in Slack. There are two exceptions: a name longer than 300 characters is cut, and a backtick is shown as an apostrophe where the name is set as code.
+
 Messages never ping anyone. A test title containing `@everyone` is shown as text.
 
 ## Microsoft Teams
