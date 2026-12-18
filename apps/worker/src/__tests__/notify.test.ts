@@ -109,6 +109,53 @@ describe('startNotifications', () => {
     expect(embed.fields?.every((field) => field.value.length > 0)).toBe(true)
   })
 
+  it.each([
+    {
+      name: 'suite.regressed' as const,
+      key: 'suite_regressed',
+      details: { failRate: 0.5, baselineFailRate: 0.1, total: 40 },
+    },
+    {
+      name: 'suite.slowed' as const,
+      key: 'suite_slowed',
+      details: { avgDurationMs: 9000, baselineDurationMs: 3000, total: 40 },
+    },
+  ])('sends $key once for each project with a suite of that name', async (alert) => {
+    const sent: { projectId: string; dedupeKey: string }[] = []
+    global.fetch = vi.fn(async (_url: unknown, init: unknown) => {
+      const { projectId, dedupeKey } = JSON.parse(String((init as { body?: string }).body))
+      sent.push({ projectId, dedupeKey })
+      return { ok: true, status: 200 } as Response
+    }) as unknown as typeof fetch
+    const events = createEventBus()
+    startNotifications(events, {}, async () => [
+      {
+        id: 'shared',
+        kind: 'webhook',
+        webhookUrl: `${PUBLIC_HOST}/hook`,
+        types: ['suite_regressed', 'suite_slowed'],
+        secret: 'whsec_test',
+      },
+    ])
+    const emit = (projectId: string, suite: string, day: string) =>
+      events.emit(alert.name, { projectId, suite, day, ...alert.details } as never)
+
+    emit('one', 'checkout', '2026-12-18')
+    emit('one', 'checkout', '2026-12-18')
+    emit('two', 'checkout', '2026-12-18')
+    emit('two', 'checkout', '2026-12-19')
+    emit('two', 'cart', '2026-12-19')
+
+    await vi.waitFor(() =>
+      expect(sent).toEqual([
+        { projectId: 'one', dedupeKey: `${alert.key}:one:checkout:2026-12-18` },
+        { projectId: 'two', dedupeKey: `${alert.key}:two:checkout:2026-12-18` },
+        { projectId: 'two', dedupeKey: `${alert.key}:two:checkout:2026-12-19` },
+        { projectId: 'two', dedupeKey: `${alert.key}:two:cart:2026-12-19` },
+      ]),
+    )
+  })
+
   it('is disabled when no channels are configured', () => {
     const events = createEventBus()
     expect(startNotifications(events, {})).toBe(false)

@@ -84,6 +84,36 @@ describe('resolvesToPublicAddress', () => {
     ).toBe(false)
   })
 
+  it.each([
+    'fc00::1',
+    'fe80::1',
+    'feb0::1',
+    'fe80::1%en0',
+    '::ffff:a9fe:a9fe',
+    '::ffff:10.0.0.1',
+    '64:ff9b::a9fe:a9fe',
+    '192.0.0.8',
+    'not an address',
+  ])('rejects a name that resolves to %s', async (address) => {
+    const lookup: Lookup = async () => [{ address, family: address.includes(':') ? 6 : 4 }]
+
+    expect(await resolvesToPublicAddress('fd.acme.com', lookup)).toBe(false)
+  })
+
+  it('accepts a public ipv6 address', async () => {
+    const lookup: Lookup = async () => [
+      { address: '2606:4700:4700::1111', family: 6 },
+      { address: '::ffff:8.8.8.8', family: 6 },
+    ]
+
+    expect(await resolvesToPublicAddress('fd.acme.com', lookup)).toBe(true)
+  })
+
+  it('reads an address written into the url without asking a name server', async () => {
+    expect(await resolvesToPublicAddress('[2606:4700:4700::1111]')).toBe(true)
+    expect(await resolvesToPublicAddress('[fd00::1]')).toBe(false)
+  })
+
   it('rejects a name that does not resolve at all', async () => {
     expect(await resolvesToPublicAddress('a', async () => [])).toBe(false)
     expect(
@@ -109,6 +139,21 @@ describe('deliverWebhook', () => {
     expect(headers[EVENT_HEADER]).toBe('flaky.detected')
     expect(headers[DELIVERY_HEADER]).toBe('d1')
     expect(headers[SIGNATURE_HEADER]).toMatch(/^t=1000,v1=[0-9a-f]{64}$/)
+  })
+
+  it('sends an id with letters that no header can hold', async () => {
+    const sent: Headers[] = []
+    const fetchImpl = vi.fn(async (_url: string, init: RequestInit) => {
+      sent.push(new Headers(init.headers))
+      return new Response('', { status: 200 })
+    }) as unknown as typeof fetch
+
+    const result = await deliverWebhook({ ...base, fetchImpl, deliveryId: 'c1:Кошик 100%\n🛒' })
+
+    expect(result).toEqual({ ok: true, status: 200 })
+    expect(sent[0]?.get(DELIVERY_HEADER)).toBe(
+      'c1:%D0%9A%D0%BE%D1%88%D0%B8%D0%BA 100%%0A%F0%9F%9B%92',
+    )
   })
 
   it('produces a signature the receiver can verify over what was sent', async () => {

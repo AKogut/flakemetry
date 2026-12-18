@@ -1,7 +1,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { lookup as dnsLookup } from 'node:dns/promises'
 
-import { isSafeWebhookUrl, WEBHOOK_TIMEOUT_MS } from './webhook'
+import { addressInHost, isPublicAddress, isSafeWebhookUrl, WEBHOOK_TIMEOUT_MS } from './webhook'
 
 export const SIGNATURE_HEADER = 'x-flakemetry-signature'
 export const EVENT_HEADER = 'x-flakemetry-event'
@@ -41,29 +41,11 @@ export const verifyWebhook = (
   return timingSafeEqual(expected, given)
 }
 
-const PRIVATE_V4_OCTETS = (address: string): boolean => {
-  const parts = address.split('.').map(Number)
-  const [a = 0, b = 0] = parts
-  if (a === 10 || a === 127 || a === 0) return true
-  if (a === 169 && b === 254) return true
-  if (a === 172 && b >= 16 && b <= 31) return true
-  if (a === 192 && b === 168) return true
-  if (a === 100 && b >= 64 && b <= 127) return true
-  return false
-}
-
-const isPrivateAddress = (address: string, family: number): boolean => {
-  if (family === 4) return PRIVATE_V4_OCTETS(address)
-  const host = address.toLowerCase()
-  if (host === '::1' || host === '::') return true
-  if (host.startsWith('fc') || host.startsWith('fd') || host.startsWith('fe80')) return true
-  if (host.startsWith('::ffff:')) return PRIVATE_V4_OCTETS(host.slice('::ffff:'.length))
-  return false
-}
-
 export type Lookup = (hostname: string) => Promise<{ address: string; family: number }[]>
 
 const defaultLookup: Lookup = async (hostname) => dnsLookup(hostname, { all: true })
+
+const headerSafe = (text: string): string => text.replace(/[^\x20-\x7e]/gu, encodeURIComponent)
 
 /**
  * The name check alone is not enough. `isSafeWebhookUrl` rejects hostnames that *look*
@@ -82,10 +64,12 @@ export const resolvesToPublicAddress = async (
   hostname: string,
   lookup: Lookup = defaultLookup,
 ): Promise<boolean> => {
+  const written = addressInHost(hostname)
+  if (written) return isPublicAddress(written)
   try {
     const addresses = await lookup(hostname)
     if (addresses.length === 0) return false
-    return addresses.every((entry) => !isPrivateAddress(entry.address, entry.family))
+    return addresses.every((entry) => isPublicAddress(entry.address))
   } catch {
     return false
   }
@@ -171,7 +155,7 @@ export const deliverWebhook = async (options: DeliverWebhookOptions): Promise<We
     headers: {
       'user-agent': 'flakemetry-webhook/1',
       [EVENT_HEADER]: options.event,
-      [DELIVERY_HEADER]: options.deliveryId,
+      [DELIVERY_HEADER]: headerSafe(options.deliveryId),
       [SIGNATURE_HEADER]: signatureHeader(options.secret, timestamp, body),
     },
     fetchImpl: options.fetchImpl,

@@ -1,31 +1,55 @@
+import { BlockList, isIP } from 'node:net'
+
 export const WEBHOOK_TIMEOUT_MS = 8_000
 
 const PRIVATE_V4 = [
-  /^0\./,
-  /^10\./,
-  /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./,
-  /^127\./,
-  /^169\.254\./,
-  /^172\.(1[6-9]|2\d|3[01])\./,
-  /^192\.0\.0\./,
-  /^192\.168\./,
-]
+  ['0.0.0.0', 8],
+  ['10.0.0.0', 8],
+  ['100.64.0.0', 10],
+  ['127.0.0.0', 8],
+  ['169.254.0.0', 16],
+  ['172.16.0.0', 12],
+  ['192.0.0.0', 24],
+  ['192.168.0.0', 16],
+] as const
 
-const isBlockedHost = (hostname: string): boolean => {
-  const host = hostname.toLowerCase().replace(/^\[/, '').replace(/\]$/, '')
-  if (host.length === 0) return true
-  if (
-    host === 'localhost' ||
-    host.endsWith('.localhost') ||
-    host.endsWith('.local') ||
-    host.endsWith('.internal')
-  ) {
-    return true
+const PRIVATE_V6 = [
+  ['fc00::', 7],
+  ['fe80::', 10],
+  ['fec0::', 10],
+] as const
+
+const V6_PREFIXES_WITH_V4_INSIDE = ['::', '::ffff:', '64:ff9b::']
+
+const PRIVATE_NAMES = ['localhost', 'local', 'internal']
+
+const privateAddresses = new BlockList()
+for (const [network, bits] of PRIVATE_V4) {
+  privateAddresses.addSubnet(network, bits, 'ipv4')
+  for (const prefix of V6_PREFIXES_WITH_V4_INSIDE) {
+    privateAddresses.addSubnet(`${prefix}${network}`, 96 + bits, 'ipv6')
   }
-  if (host === '::1' || host === '::') return true
-  if (host.startsWith('fc') || host.startsWith('fd') || host.startsWith('fe80')) return true
-  if (host.startsWith('::ffff:')) return isBlockedHost(host.slice('::ffff:'.length))
-  return PRIVATE_V4.some((range) => range.test(host))
+}
+for (const [network, bits] of PRIVATE_V6) privateAddresses.addSubnet(network, bits, 'ipv6')
+
+export const isPublicAddress = (address: string): boolean => {
+  const version = isIP(address)
+  return version !== 0 && !privateAddresses.check(address, version === 6 ? 'ipv6' : 'ipv4')
+}
+
+export const addressInHost = (hostname: string): string | null => {
+  const host = hostname.replace(/^\[(.*)\]$/, '$1')
+  return isIP(host) === 0 ? null : host
+}
+
+const isPublicHost = (hostname: string): boolean => {
+  const address = addressInHost(hostname)
+  if (address) return isPublicAddress(address)
+  const name = hostname.toLowerCase().replace(/\.+$/, '')
+  return (
+    name.length > 0 &&
+    !PRIVATE_NAMES.some((suffix) => name === suffix || name.endsWith(`.${suffix}`))
+  )
 }
 
 export const isSafeWebhookUrl = (raw: string): boolean => {
@@ -35,6 +59,5 @@ export const isSafeWebhookUrl = (raw: string): boolean => {
   } catch {
     return false
   }
-  if (url.protocol !== 'https:') return false
-  return !isBlockedHost(url.hostname)
+  return url.protocol === 'https:' && isPublicHost(url.hostname)
 }
