@@ -1,5 +1,75 @@
 # @flakemetry/cli
 
+## 1.3.0
+
+### Minor Changes
+
+- 6136295: Tests from PHPUnit and `node --test` reports are known by the right name, and a PHPUnit failure by its assertion.
+  
+  - **Paths.** Both tools write absolute paths, so a test was another test on every machine with another folder. `flakemetry junit` and `flakemetry import` now take the folder they run in off the paths. `--root-dir` names another folder, such as the one in a container or on CI. `POST /v1/ingest/junit` cannot know the folder and stores the paths as you send them.
+  - **Suites of `node --test`.** Older versions of Node, such as 22.22, write `classname="test"` for every case, so tests with one name in different suites shared a history. They now take the names of their suites, joined with dots as newer Node does.
+  - **Two files of `node --test`.** A test outside any suite that failed in one file and passed in another was read as one test that passed on retry, and the run was stored as passed. They are now two results.
+  - **PHPUnit messages.** The message was the name of the test, and the stack began with it, so failures with one cause each got a signature of their own. The message is now the assertion, such as `Failed asserting that 1 is identical to 0.`, and the stack begins there too.
+  
+  Tests stored with an absolute path keep their history: their next run is recognised as the same test in a new place. These start a new one: tests that were stored from several folders, tests with the same suite and name in two files of the same file name, and tests inside a suite of an older Node.
+
+### Patch Changes
+
+- e94af02: `flakemetry run` starts commands with cross-spawn 8. On Windows a batch file, such as `npx.cmd`, no longer prints the commands it runs.
+  
+  The api takes the patched `@fastify/proxy-addr` 5.1.3. An IPv6 address with a zone in `FLAKEMETRY_TRUST_PROXY` trusts that zone only.
+- 2046cce: The quality gate and the pull request comment wait for the whole commit. Before, both took the first run they found. When one shard of two was processed and the other was still in the queue, the gate passed with `0 new failure(s)`, also when the second shard had a new failure.
+  
+  Now `GET /v1/runs/gate` and `GET /v1/runs/summary` say what of the commit is still to come: how many batches are in the queue, which shards of a sharded run have not arrived, and how many batches could not be processed. `flakemetry gate` and the two GitHub Actions ask again while something is to come, up to their `retries`. When something is still missing at the end, the gate is `incomplete` and not `passed`, the comment names what is missing, and the commit status is `pending`.
+  
+  `flakemetry gate` exits `0` on an incomplete gate, as it does when no run is found, and `1` with `--fail-on-error`. A failure that blocks exits `1` without the rest. A suite without shards waits only for its own results. An older CLI works with the new server as before, and the new CLI takes the first verdict of an older server.
+  
+  The shards of a run without a CI run id, such as one started on a laptop, are now read together. Before, only the last one counted.
+  
+  The new migration adds five empty columns and an index to `ingestion_job`. Batches that were in the queue before the upgrade are not counted.
+- 98a45e3: A run that cannot be stored is refused with the reason. Before, the API answered `202` for a test or a run longer than 24.8 days, the worker could not store it, and the run was lost without a word. The same happened with a number over 2,147,483,647 in `attempt`, `prNumber`, `shardIndex` or `shardTotal`, with a date outside the years 1 to 9999, and over OTLP with a contract version, a time or an integer that cannot be read. Now the answer is `400` and names the field or the span. A step with no name, which OpenTelemetry allows, no longer loses the run.
+  
+  `flakemetry junit`, `allure` and `xcresult` end a run when its tests ended, not when the report is uploaded. So a report from last month is stored with the right duration, where before it was lost. A report sent to `POST /v1/ingest/junit` and one read by `flakemetry import` got a duration of 0 ms, and now get one from their tests too. Runs that are already stored keep the duration they have.
+  
+  The reporters send a duration that cannot be stored as 0 ms, so one broken clock does not cost the run. `@flakemetry/contracts` has the limit as `MAX_DURATION_MS`.
+- 967d549: More kinds of credentials are taken out of an error before it is stored, sent to a model or posted to Discord. Before, these stayed as they were: `AWS_SECRET_ACCESS_KEY=…`, OpenAI project keys, Slack tokens, fine-grained GitHub tokens, GitLab tokens, a password in a URL without a user, and `Authorization: Basic …`. Now they go, and so does the value of any name that ends in `SECRET`, `KEY`, `TOKEN` or `PASSWORD` and is followed by `=` or `:`. A quoted value goes as a whole, where before only its first word did.
+  
+  Less of the ordinary text is cut. `token: undefined` and `password: must be at least 8 characters` stay as they are now, and names such as `primaryKey` and `cacheKey` do not count.
+  
+  An error whose cleaned text changes gets a new signature once. Its next failure then starts a new group and may be analysed again. Errors that are already stored are not cleaned again.
+  
+  A very long word in an error no longer holds up the worker. Before, the time grew with the square of its length.
+- 07205ae: A private key in an error is taken out before the error is stored, sent to a model or posted to a chat: PKCS #8, RSA, EC, OpenSSH and PGP keys, in plain text and in JSON, also when the text was cut off before the key ends. Public keys and certificates stay.
+- 98a45e3: A refused upload says why. The line on stderr was `upload skipped (status 400)`, and the reason had to be looked up with `curl`. Now it has the error and the first field that is wrong, cut to one line: `upload skipped (status 400: invalid_payload: executions.0.durationMs: a duration can be at most 2147483647 ms, about 24.8 days)`. The reporters, the CLI, the GitHub Action and the pytest plugin all do this, for the run, the artifacts, CODEOWNERS and the notification routing.
+  
+  An answer that is not from Flakemetry, such as the page of a proxy, leaves the status alone. One that is huge or never ends is given up after 1 MB or 2 seconds. Before, it could hold the end of the test run until the timeout.
+  
+  The token of the project is never printed. Before, a token with a line break inside was shown whole in the error.
+- ca5aa7c: Refusals that were silent give their reason.
+  
+  - The server can take a run over OTLP and refuse some of its spans, for example when a trace is over the limit. The reporters did not look at that answer. They print one line now, with the number of spans and the reason. The exit code of the tests does not change.
+  - `flakemetry gate`, `flakemetry flaky` and `flakemetry quarantine` say what the server wrote, and not only the status.
+- 38098f9: A basic login is taken out of an error also when the word `basic` stands before it twice, as in `password: basic Basic dXNlcjpwYXNz`. An error that is read back from the database and scrubbed again stays as it is, so it keeps its signature.
+- Updated dependencies [2ce9b07]
+- Updated dependencies [a092c95]
+- Updated dependencies [6136295]
+- Updated dependencies [98a45e3]
+- Updated dependencies [967d549]
+- Updated dependencies [6cbe4c3]
+- Updated dependencies [6a3c9b2]
+- Updated dependencies [07205ae]
+- Updated dependencies [98a45e3]
+- Updated dependencies [ca5aa7c]
+- Updated dependencies [3dc2d2b]
+- Updated dependencies [b720e38]
+- Updated dependencies [38098f9]
+- Updated dependencies [ae0bff2]
+- Updated dependencies [b720e38]
+- Updated dependencies [bd1be36]
+  - @flakemetry/contracts@1.3.0
+  - @flakemetry/sdk@1.3.1
+  - @flakemetry/core@1.3.0
+
 ## 1.2.2
 
 ### Patch Changes

@@ -1,5 +1,51 @@
 # @flakemetry/contracts
 
+## 1.3.0
+
+### Minor Changes
+
+- 6136295: Tests from PHPUnit and `node --test` reports are known by the right name, and a PHPUnit failure by its assertion.
+  
+  - **Paths.** Both tools write absolute paths, so a test was another test on every machine with another folder. `flakemetry junit` and `flakemetry import` now take the folder they run in off the paths. `--root-dir` names another folder, such as the one in a container or on CI. `POST /v1/ingest/junit` cannot know the folder and stores the paths as you send them.
+  - **Suites of `node --test`.** Older versions of Node, such as 22.22, write `classname="test"` for every case, so tests with one name in different suites shared a history. They now take the names of their suites, joined with dots as newer Node does.
+  - **Two files of `node --test`.** A test outside any suite that failed in one file and passed in another was read as one test that passed on retry, and the run was stored as passed. They are now two results.
+  - **PHPUnit messages.** The message was the name of the test, and the stack began with it, so failures with one cause each got a signature of their own. The message is now the assertion, such as `Failed asserting that 1 is identical to 0.`, and the stack begins there too.
+  
+  Tests stored with an absolute path keep their history: their next run is recognised as the same test in a new place. These start a new one: tests that were stored from several folders, tests with the same suite and name in two files of the same file name, and tests inside a suite of an older Node.
+- ae0bff2: Notifications go to Microsoft Teams. Create a webhook with **Workflows** in the channel, then add a channel of kind **Microsoft Teams** on the Notifications page, or `kind: teams` in `flakemetry.yml`. Before, a Teams channel needed a relay of your own behind a signed webhook.
+  
+  - The message is a card with the event, its details and a button that opens the test or the suite. Test names and reasons are shown as they were written, so nothing in them turns into a link.
+  - `kind: teams` in `flakemetry.yml` needs a server, a reporter and a CLI from this release. Older ones refuse the kind.
+
+### Patch Changes
+
+- 2ce9b07: `POST /v1/artifacts/presign` takes names of up to 1,024 characters. It answers `400` to a request with a longer one and says which artifact it was. Before, only the size of the whole request was limited.
+  
+  The reporters, the CLI and the GitHub Action ask with a short form of a longer name. The file is stored, and the test keeps the whole name. A stored file always had a short name, so the place of the files does not change.
+  
+  An older reporter that sends a longer name gets the `400` for that request. Its attachments are then not stored, and the results of the run still arrive.
+- a092c95: `PUT /v1/codeowners` answers `400` with the reason when the file is not text in UTF-8, for example one that was saved as UTF-16. Before, it answered `500`. The stored file stays as it was.
+- 98a45e3: A run that cannot be stored is refused with the reason. Before, the API answered `202` for a test or a run longer than 24.8 days, the worker could not store it, and the run was lost without a word. The same happened with a number over 2,147,483,647 in `attempt`, `prNumber`, `shardIndex` or `shardTotal`, with a date outside the years 1 to 9999, and over OTLP with a contract version, a time or an integer that cannot be read. Now the answer is `400` and names the field or the span. A step with no name, which OpenTelemetry allows, no longer loses the run.
+  
+  `flakemetry junit`, `allure` and `xcresult` end a run when its tests ended, not when the report is uploaded. So a report from last month is stored with the right duration, where before it was lost. A report sent to `POST /v1/ingest/junit` and one read by `flakemetry import` got a duration of 0 ms, and now get one from their tests too. Runs that are already stored keep the duration they have.
+  
+  The reporters send a duration that cannot be stored as 0 ms, so one broken clock does not cost the run. `@flakemetry/contracts` has the limit as `MAX_DURATION_MS`.
+- 3dc2d2b: The read API takes each query parameter by the type that its contract gives it. Before, every value that looked like a number or like `true` was turned into one first, so `?branch=2024` and `?owner=true` got `400`, and `?since=2024` meant two seconds after the start of 1970. `since` and `until` take ISO timestamps, as documented; milliseconds no longer work. A parameter that is given twice gets `400` instead of `500`.
+  
+  An id of a run, a test or an execution that is not a UUID gets `404`. Before, it got `500`, or `400` for a test.
+  
+  Every `429` has a `Retry-After` header. Before, the read API, the tRPC API and the badges left it out.
+  
+  `/openapi.json` and the API reference list the parameters of each endpoint with their types. `@flakemetry/contracts` exports `restParameters`, which both are made from.
+- b720e38: A retry sent over OTLP points at the attempt it repeats. Before, when tests ran in parallel, it could be stored as a retry of another test, because the server read the place of the attempt in the order the tests started and the reporter counted it in the order they ended.
+  
+  The reporters now send the place of every test in the run as `test.index`. The server also finds the right attempt for reporters that are already installed and do not send it, so updating the server alone is enough. Links that are already stored wrong stay as they are. No score and no page reads them, only the export does.
+- b720e38: Runs whose commit is not known are no longer compared with one another as one commit. They are stored with the commit `0000000`, and the score took them all for the same code. A test that was green before a change and red after it looked like a flake: the same twelve runs scored 0.63 without commits and 0.23 with them. Now only the retries inside one such run count as results on one commit.
+  
+  Two more places made the same mistake. Bisect could say that a test failed on the same commit as its last green run, or name `0000000` as the commit that broke it. Now it leaves these runs out. And a failure that many tests shared was set aside because the test had passed in another run without a commit. Now such a failure counts.
+  
+  A test gets its new score the next time it runs. `@flakemetry/contracts` has the placeholder as `UNKNOWN_COMMIT`, with `isKnownCommit` to check for it.
+
 ## 1.2.0
 
 ### Minor Changes

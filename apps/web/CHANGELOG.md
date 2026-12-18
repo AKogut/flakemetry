@@ -1,5 +1,85 @@
 # @flakemetry/web
 
+## 0.1.0
+
+### Minor Changes
+
+- ae0bff2: Notifications go to Microsoft Teams. Create a webhook with **Workflows** in the channel, then add a channel of kind **Microsoft Teams** on the Notifications page, or `kind: teams` in `flakemetry.yml`. Before, a Teams channel needed a relay of your own behind a signed webhook.
+  
+  - The message is a card with the event, its details and a button that opens the test or the suite. Test names and reasons are shown as they were written, so nothing in them turns into a link.
+  - `kind: teams` in `flakemetry.yml` needs a server, a reporter and a CLI from this release. Older ones refuse the kind.
+
+### Patch Changes
+
+- ee3b0bd: A suite alert is sent for every project. When suites of the same name got worse in two projects on one day, a channel for the whole instance got the first alert and dropped the second. The `dedupeKey` of `suite_regressed` and `suite_slowed` now holds the project: `suite_regressed:<project>:<suite>:<day>`.
+  
+  A signed webhook gets alerts about suites with any name. Before, an alert about a suite named in Cyrillic, or with any other letter outside Latin-1, was never delivered, because the name is part of the `X-Flakemetry-Delivery` header. Such characters are now percent-encoded in that header. The body has the name as it is.
+  
+  Webhook addresses on hosts such as `fd.acme.com` and `fcbarcelona.com` are accepted. They were taken for private IPv6 addresses. Private addresses are still refused, now in every way to write them, when the channel is saved and again when a message is sent.
+  
+  On the day of the upgrade an alert about a suite can come a second time. The worker forgets what it sent when it restarts, as before, and a receiver that remembers delivery ids sees a new id.
+- 487d503: A failure that got no root-cause analysis the first time gets one when it comes back. Before, only a signature that was new in a run reached the model. When the provider was down, the job ran out of time or the daily budget was spent at that moment, the signature was no longer new the next time and never got an analysis, although the alert about the budget says that analysis is paused until tomorrow. Failures that are new in a run still go first.
+  
+  The tokens of every answer count against the daily budget. Before, an answer that was not a readable analysis was not recorded, so a model that answered badly could use many times the budget. The usage pages show the same number as the budget. Several workers now share the budget of a project during a run, and only one of them asks about a signature.
+  
+  An answer that cannot be read is asked for again after one day, then after two, four and seven. After two failed requests in a row a worker leaves the provider alone for a minute, and longer while it stays down, up to an hour.
+  
+  In the first days after the upgrade more of the budget can be used, because failures that were left without an analysis before are analysed when they come back. The new migration adds three columns to `error_signature` and one empty table.
+- ab85c31: The Notifications page shows the signing secret and the address of a channel to owners and admins, who can change it. Members and viewers see the kind, the events and the host. To give a signed webhook a new secret, remove the channel and add it again.
+- 3dc2d2b: A failed export no longer stops the API. Before, when the database or the artifact store failed while `GET /v1/export` was being sent, the API process exited and every other request went with it. In the dashboard the same failure left a download that never ended.
+  
+  Now the connection is closed, so the download fails at once and the archive has no `summary` line. The history on the **Data** page shows the export as `failed` with the reason. An export that the client closed before its end is shown as `failed` too, and the server stops reading the project for it.
+  
+  Exports that an earlier version lost stay `running` in the history. Nothing says any more how they ended.
+- 85575c7: The project export leaves out the address of a notification channel, which is a webhook URL or an email address. The other fields of the channel stay in the archive.
+  
+  The audit log is in the archive that an owner or an admin downloads from the dashboard. A member or a viewer gets the archive without it, and so does `GET /v1/export`, because a token has no role. This is the rule that the audit log page has.
+  
+  The first line of an archive names the datasets it has. Archives downloaded with an earlier version still have both.
+- a432e93: A form in the dashboard says what is wrong and keeps what you typed. Before, a webhook address without https, a wrong confirmation, a team name that is taken or a policy value out of range replaced the page with "This page couldn't load", without a reason.
+  
+  - Errors that nobody can fix in a form show a page of the dashboard with a reference for the log, a button to try again and a link back to the projects.
+  - The sign-in page says why a sign-in was refused. Before, a person whose email was already used with GitHub came back from single sign-on to a sign-in page without a word.
+  - Viewers and members no longer see the forms to create and revoke ingest tokens, and viewers no longer see the feedback form of an analysis. The server refused both already. The Members page no longer offers to remove or demote the last owner, or lets an admin try to remove an owner.
+  - A role or an access level that was just saved is the one the page shows. Before, the list jumped back to the old one until the next reload.
+  - A policy value that is not a number is refused. Before, it cleared the stored value.
+- 84fc65b: Screenshots and badge previews load in the dashboard. Before, the browser refused every image from an address without https, so on the stack from the quickstart a trace showed broken screenshots. Now the dashboard allows the addresses of the store and the API it is configured with. It reads `FLAKEMETRY_S3_PUBLIC_ENDPOINT`, or `FLAKEMETRY_S3_ENDPOINT` when that is not set, and `FLAKEMETRY_PUBLIC_API_URL` when it starts.
+  
+  Badge previews did not load with https either, because the API told browsers to show a badge only on its own address. A badge can now be shown on any site.
+  
+  The badge snippet links to `FLAKEMETRY_DASHBOARD_URL`, and to `AUTH_URL` when that is not set. Before, it linked to the API unless the API was on port 4000. Snippets already in a README keep the old link, so copy them again. Invitation links use the same address. Before, an invitation from a dashboard on plain http, such as `http://192.168.1.5:3000`, started with https and did not open.
+  
+  In a compose file of your own, pass `FLAKEMETRY_DASHBOARD_URL` to the `web` service too.
+- e9d41e0: The Members and Teams pages open while somebody is being removed from the workspace. Before, a page that was read at that moment could say that something went wrong.
+- bc009b8: An address with an id that is not one, such as a link cut short in a chat, opens your projects or says that the page was not found. Before, it said that something went wrong.
+- 84fc65b: The Cost page shows a rate with all its decimals. Before, the default of $0.008 per CI minute was shown as $0.01, and the explanation did not add up with the totals above it. All totals now have two decimals.
+- b720e38: Runs whose commit is not known are no longer compared with one another as one commit. They are stored with the commit `0000000`, and the score took them all for the same code. A test that was green before a change and red after it looked like a flake: the same twelve runs scored 0.63 without commits and 0.23 with them. Now only the retries inside one such run count as results on one commit.
+  
+  Two more places made the same mistake. Bisect could say that a test failed on the same commit as its last green run, or name `0000000` as the commit that broke it. Now it leaves these runs out. And a failure that many tests shared was set aside because the test had passed in another run without a commit. Now such a failure counts.
+  
+  A test gets its new score the next time it runs. `@flakemetry/contracts` has the placeholder as `UNKNOWN_COMMIT`, with `isKnownCommit` to check for it.
+- Updated dependencies [2ce9b07]
+- Updated dependencies [a092c95]
+- Updated dependencies [6136295]
+- Updated dependencies [98a45e3]
+- Updated dependencies [967d549]
+- Updated dependencies [6cbe4c3]
+- Updated dependencies [6a3c9b2]
+- Updated dependencies [07205ae]
+- Updated dependencies [3dc2d2b]
+- Updated dependencies [b720e38]
+- Updated dependencies [38098f9]
+- Updated dependencies [ae0bff2]
+- Updated dependencies [5207e32]
+- Updated dependencies [b720e38]
+- Updated dependencies [bd1be36]
+  - @flakemetry/contracts@1.3.0
+  - @flakemetry/core@1.3.0
+  - @flakemetry/notify@0.1.1
+  - @flakemetry/queries@0.0.15
+  - @flakemetry/db@0.0.4
+  - @flakemetry/storage@0.0.14
+
 ## 0.0.16
 
 ### Patch Changes

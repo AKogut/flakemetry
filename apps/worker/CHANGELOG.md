@@ -1,5 +1,122 @@
 # @flakemetry/worker
 
+## 0.2.0
+
+### Minor Changes
+
+- e45bcff: Every notification names its project. Before, a message about a suite or about the AI budget did not say which project it was about, so a channel with several projects could not tell them apart. A signed webhook gets the name in a new field, `projectName`.
+- 6a3c9b2: The same failure has the same signature in every checkout folder, on Linux, macOS and Windows. Before, the folder was a part of it, so a project that runs on two CI providers, or on a runner that changed its folder, paid for the analysis of one failure twice.
+  
+  A stored signature moves to the new form when its failure comes back, and keeps its count, its cluster and its analysis. Where one failure already has two stored signatures, the first one that comes back goes on, and the other one stays with its history. Workers of an older version store the old form, so update all of them together.
+- ae0bff2: Notifications go to Microsoft Teams. Create a webhook with **Workflows** in the channel, then add a channel of kind **Microsoft Teams** on the Notifications page, or `kind: teams` in `flakemetry.yml`. Before, a Teams channel needed a relay of your own behind a signed webhook.
+  
+  - The message is a card with the event, its details and a button that opens the test or the suite. Test names and reasons are shown as they were written, so nothing in them turns into a link.
+  - `kind: teams` in `flakemetry.yml` needs a server, a reporter and a CLI from this release. Older ones refuse the kind.
+
+### Patch Changes
+
+- ee3b0bd: A suite alert is sent for every project. When suites of the same name got worse in two projects on one day, a channel for the whole instance got the first alert and dropped the second. The `dedupeKey` of `suite_regressed` and `suite_slowed` now holds the project: `suite_regressed:<project>:<suite>:<day>`.
+  
+  A signed webhook gets alerts about suites with any name. Before, an alert about a suite named in Cyrillic, or with any other letter outside Latin-1, was never delivered, because the name is part of the `X-Flakemetry-Delivery` header. Such characters are now percent-encoded in that header. The body has the name as it is.
+  
+  Webhook addresses on hosts such as `fd.acme.com` and `fcbarcelona.com` are accepted. They were taken for private IPv6 addresses. Private addresses are still refused, now in every way to write them, when the channel is saved and again when a message is sent.
+  
+  On the day of the upgrade an alert about a suite can come a second time. The worker forgets what it sent when it restarts, as before, and a receiver that remembers delivery ids sees a new id.
+- 487d503: A failure that got no root-cause analysis the first time gets one when it comes back. Before, only a signature that was new in a run reached the model. When the provider was down, the job ran out of time or the daily budget was spent at that moment, the signature was no longer new the next time and never got an analysis, although the alert about the budget says that analysis is paused until tomorrow. Failures that are new in a run still go first.
+  
+  The tokens of every answer count against the daily budget. Before, an answer that was not a readable analysis was not recorded, so a model that answered badly could use many times the budget. The usage pages show the same number as the budget. Several workers now share the budget of a project during a run, and only one of them asks about a signature.
+  
+  An answer that cannot be read is asked for again after one day, then after two, four and seven. After two failed requests in a row a worker leaves the provider alone for a minute, and longer while it stays down, up to an hour.
+  
+  In the first days after the upgrade more of the budget can be used, because failures that were left without an analysis before are analysed when they come back. The new migration adds three columns to `error_signature` and one empty table.
+- 98a45e3: A run that cannot be stored is refused with the reason. Before, the API answered `202` for a test or a run longer than 24.8 days, the worker could not store it, and the run was lost without a word. The same happened with a number over 2,147,483,647 in `attempt`, `prNumber`, `shardIndex` or `shardTotal`, with a date outside the years 1 to 9999, and over OTLP with a contract version, a time or an integer that cannot be read. Now the answer is `400` and names the field or the span. A step with no name, which OpenTelemetry allows, no longer loses the run.
+  
+  `flakemetry junit`, `allure` and `xcresult` end a run when its tests ended, not when the report is uploaded. So a report from last month is stored with the right duration, where before it was lost. A report sent to `POST /v1/ingest/junit` and one read by `flakemetry import` got a duration of 0 ms, and now get one from their tests too. Runs that are already stored keep the duration they have.
+  
+  The reporters send a duration that cannot be stored as 0 ms, so one broken clock does not cost the run. `@flakemetry/contracts` has the limit as `MAX_DURATION_MS`.
+- 967d549: More kinds of credentials are taken out of an error before it is stored, sent to a model or posted to Discord. Before, these stayed as they were: `AWS_SECRET_ACCESS_KEY=…`, OpenAI project keys, Slack tokens, fine-grained GitHub tokens, GitLab tokens, a password in a URL without a user, and `Authorization: Basic …`. Now they go, and so does the value of any name that ends in `SECRET`, `KEY`, `TOKEN` or `PASSWORD` and is followed by `=` or `:`. A quoted value goes as a whole, where before only its first word did.
+  
+  Less of the ordinary text is cut. `token: undefined` and `password: must be at least 8 characters` stay as they are now, and names such as `primaryKey` and `cacheKey` do not count.
+  
+  An error whose cleaned text changes gets a new signature once. Its next failure then starts a new group and may be analysed again. Errors that are already stored are not cleaned again.
+  
+  A very long word in an error no longer holds up the worker. Before, the time grew with the square of its length.
+- fcc4345: Names of suites, tests and files appear in Slack exactly as they are written. Before, `&`, `<` and `>` in a name had the meaning they have in Slack, and a word that starts with `@` or `#` could become a mention or a link to a channel. Long texts are cut to fit the limits of Slack, which refuses a longer message as a whole.
+  
+  The same holds for Discord, for the comment on a pull request and for tracker issues. A test with a tag in its title, such as `@smoke logs in`, mentioned the GitHub or GitLab user of that name. Titles are now set as code there. An error that holds a Markdown code fence stays in one block of the issue.
+  
+  An open tracker issue gets the new text with its next update. Comments and messages that were already sent stay as they are.
+- 6cbe4c3: Tests whose parameters differ only inside a nested object are told apart. Before, the keys inside nested objects were ignored, so `{ user: { role: 'admin' } }` and `{ user: { role: 'guest' } }` shared one history, and when one of them failed, both looked flaky.
+  
+  Nothing changes for flat parameters, variants and lists of plain values: their tests keep their history, quarantine and score.
+  
+  Tests with nested parameters are put right by their next run. The case that was reported first keeps the shared history and the quarantine. Every other case starts a new history without a quarantine, so if it fails, it can break a build again. The runs that are already stored stay together, because nothing recorded which case each of them was. A test with nested parameters that had also moved or been renamed keeps its history when its next run is of a new commit. When that run repeats a commit that was already reported, the test starts a new history.
+  
+  Update the SDK together with the server. An older SDK still takes two such cases for attempts of one test when it sends a run over OTLP.
+- 07205ae: A private key in an error is taken out before the error is stored, sent to a model or posted to a chat: PKCS #8, RSA, EC, OpenSSH and PGP keys, in plain text and in JSON, also when the text was cut off before the key ends. Public keys and certificates stay.
+- 02f6453: A processed run no longer stays in the ingestion queue. Before, every report was kept there in full, with its errors and stacks, until the project was deleted. Retention pruned the executions and left this copy, and the table grew by the size of every upload.
+  
+  Now a job loses its report when it is done, and keeps its key and a digest so the same run sent again is still recognised. A run that failed five times keeps its report for 30 days, or for the project's execution window if that is shorter. The first sweep after the update clears what is there already, in small batches. Postgres reuses the space; `VACUUM FULL ingestion_job` gives it back to the disk.
+  
+  One project that cannot be swept no longer stops retention for the projects after it. The error is logged with the project's id and the sweep goes on. Executions are pruned before artifacts, so they do not wait for a bucket that is down.
+- b720e38: A retry sent over OTLP points at the attempt it repeats. Before, when tests ran in parallel, it could be stored as a retry of another test, because the server read the place of the attempt in the order the tests started and the reporter counted it in the order they ended.
+  
+  The reporters now send the place of every test in the run as `test.index`. The server also finds the right attempt for reporters that are already installed and do not send it, so updating the server alone is enough. Links that are already stored wrong stay as they are. No score and no page reads them, only the export does.
+- 38098f9: A basic login is taken out of an error also when the word `basic` stands before it twice, as in `password: basic Basic dXNlcjpwYXNz`. An error that is read back from the database and scrubbed again stays as it is, so it keeps its signature.
+- 967d549: A run with a NUL character or half of a surrogate pair in it is stored. Tests of binary formats print such characters. Before, Postgres refused the whole run: `/v1/ingest` and `/v1/traces` answered `500`, also to every retry, and the run never arrived. Now each of these characters is stored as `�`, in errors, titles, parameters, attributes and everywhere else in the run.
+  
+  Runs that were refused before are not on the server. Report them again to have them.
+- 38f9826: Two workers no longer file the same tracker issue twice. Before, every worker swept every project on its own, so two workers that started together both filed an issue for the same flaky test, and only one of the two was ever updated or closed. Now one worker at a time sweeps a project. A worker that stops after it filed an issue and before it recorded it does not leave a second one behind either: the next sweep finds the issue and goes on with it.
+  
+  The issue of a test that recovered closes in a large project too. Before, a sweep looked at the 200 tests with the highest scores, and a test that recovered has a low one, so its issue could stay open forever. Now every test with an open issue is looked at. A sweep closes, reopens and files issues before it updates texts, so many updates no longer keep an issue from closing.
+  
+  A request to GitHub or GitLab is given up after 30 seconds.
+  
+  Issues that were filed twice before this release stay open. Close the one that the page of the test does not link to by hand.
+- 5207e32: The tracker no longer changes issues it did not file.
+  
+  It knew an issue by its number only. After a project got another repository, the next sweep took the issue with the same number there, put its own text into it, and closed it when the test recovered. The worker now checks that an issue is in the repository of the project, or has the hidden line that names the test. It leaves any other issue alone and files a new one for a test that is still flaky.
+  
+  An issue that was deleted on GitHub made every sweep fail for its test. The test gets a new issue now.
+- b720e38: Runs whose commit is not known are no longer compared with one another as one commit. They are stored with the commit `0000000`, and the score took them all for the same code. A test that was green before a change and red after it looked like a flake: the same twelve runs scored 0.63 without commits and 0.23 with them. Now only the retries inside one such run count as results on one commit.
+  
+  Two more places made the same mistake. Bisect could say that a test failed on the same commit as its last green run, or name `0000000` as the commit that broke it. Now it leaves these runs out. And a failure that many tests shared was set aside because the test had passed in another run without a commit. Now such a failure counts.
+  
+  A test gets its new score the next time it runs. `@flakemetry/contracts` has the placeholder as `UNKNOWN_COMMIT`, with `isKnownCommit` to check for it.
+- bd1be36: A run with a very long test title, suite or file path is stored.
+  
+  The server accepted such a run and then could not store it, because a database index takes at most about 2,700 bytes. All tests of the run were missing from the dashboard. A name over 1,000 bytes is now stored cut, with `…` and eight characters that tell it from others with the same start. A test is still recognized by its whole name.
+- f6275c4: A large run over a long history no longer stops the worker. Before, scoring loaded the last 500 executions of every test of the run at once. A run of 5000 tests could need 3 GB, and the chart gives the worker 768 MB. Now it loads them in parts, and the same run takes about 600 MB. The scores are the same.
+  
+  A run that stops the worker on every attempt goes to the dead letter queue after the fifth. Before, only a run that failed with an error got there, so one that ended the process was handed out again and again and held up the queue. It now shows on the dashboard with the other failed runs, and `flakemetry.worker.jobs_dead_lettered` counts it. That counter starts at zero when the worker starts, so an alert on its increase also sees the first one.
+  
+  The worker takes one run from the queue at a time. Before, it took five, and each of them lost an attempt when the first one stopped the worker.
+  
+  Tests with the same name that an earlier version joined are separated over several runs when their history is long. One run moves at most 25,000 days of history, so the first run after an update does not have to hold all of it. Until a test's turn comes it stays joined, as before.
+- Updated dependencies [2ce9b07]
+- Updated dependencies [a092c95]
+- Updated dependencies [6136295]
+- Updated dependencies [98a45e3]
+- Updated dependencies [967d549]
+- Updated dependencies [6cbe4c3]
+- Updated dependencies [6a3c9b2]
+- Updated dependencies [07205ae]
+- Updated dependencies [3dc2d2b]
+- Updated dependencies [b720e38]
+- Updated dependencies [38098f9]
+- Updated dependencies [ae0bff2]
+- Updated dependencies [5207e32]
+- Updated dependencies [b720e38]
+- Updated dependencies [bd1be36]
+  - @flakemetry/contracts@1.3.0
+  - @flakemetry/core@1.3.0
+  - @flakemetry/notify@0.1.1
+  - @flakemetry/queries@0.0.15
+  - @flakemetry/ai@0.0.15
+  - @flakemetry/db@0.0.4
+  - @flakemetry/plugin-host@0.0.11
+  - @flakemetry/storage@0.0.14
+
 ## 0.1.7
 
 ### Patch Changes
