@@ -1,3 +1,5 @@
+import { setTimeout } from 'node:timers/promises'
+
 import type { PrismaClient } from '@flakemetry/db'
 
 import { type ErasureTarget, haltIngestion } from './erasure'
@@ -133,6 +135,25 @@ export const failRequest = async (
     where: { id },
     data: { status: 'failed', error: error.slice(0, 500), completedAt: new Date() },
   })
+}
+
+const FAILURE_RECORD_DELAYS_MS = [1_000, 5_000, 15_000, 30_000, 60_000, 120_000]
+
+export const recordExportFailure = async (
+  prisma: PrismaClient,
+  id: string,
+  reason: string,
+  delaysMs: readonly number[] = FAILURE_RECORD_DELAYS_MS,
+): Promise<void> => {
+  for (const delayMs of [...delaysMs, null]) {
+    try {
+      await failRequest(prisma, id, reason)
+      return
+    } catch {
+      if (delayMs === null) return
+      await setTimeout(delayMs, undefined, { ref: false })
+    }
+  }
 }
 
 export const STALE_RUNNING_MS = 15 * 60 * 1000

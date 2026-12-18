@@ -30,8 +30,12 @@ memory on either side:
 {"type":"summary","rows":184203,"artifacts":91,"counts":{"run":812,"test_execution":180440,…}}
 ```
 
-Read the `summary` line first. It says how much the archive should contain, which is the
-only way to tell a truncated download from a small project — both are valid gzip.
+Read the `summary` line first. It says how much the archive should contain, so an archive
+without it is not complete.
+
+When the database or the artifact store fails during an export, the connection is closed
+before the archive ends. The download then fails in the browser, and `curl` exits with `18`.
+What was saved has no `summary` line. Start the export again.
 
 ### What is left out, and why
 
@@ -59,7 +63,8 @@ out of the archive.
 
 Each export writes a row to the audit log with who asked, when, and how much was served —
 a dashboard download records the user's email, an API call records the token id. The
-history is on the **Data** page.
+history is on the **Data** page. An export that failed, or that the client closed before its
+end, is recorded as `failed` with the reason.
 
 ## What is stored
 

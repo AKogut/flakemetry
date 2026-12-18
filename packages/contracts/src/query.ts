@@ -135,12 +135,12 @@ export const flakyBoardItemSchema = z.object({
 })
 
 export const runsListInputSchema = z.object({
-  branch: z.string().min(1).optional(),
-  status: runStatusSchema.optional(),
-  since: timestampSchema.optional(),
-  until: timestampSchema.optional(),
-  cursor: idSchema.optional(),
-  limit: z.number().int().min(1).max(100).default(20),
+  branch: z.string().min(1).optional().describe('Restrict to one branch'),
+  status: runStatusSchema.optional().describe('Restrict to one status'),
+  since: timestampSchema.optional().describe('ISO timestamp lower bound'),
+  until: timestampSchema.optional().describe('ISO timestamp upper bound'),
+  cursor: idSchema.optional().describe('`nextCursor` from the previous page'),
+  limit: z.number().int().min(1).max(100).default(20).describe('Page size, 1-100 (default 20)'),
 })
 
 export const runsListResultSchema = z.object({
@@ -148,21 +148,53 @@ export const runsListResultSchema = z.object({
   nextCursor: idSchema.nullable(),
 })
 
+export const runSummaryInputSchema = z.object({
+  commitSha: commitShaSchema.describe('The commit, 7 to 40 hexadecimal characters'),
+})
+
+export const runGateInputSchema = runSummaryInputSchema.extend({
+  baseBranch: z
+    .string()
+    .regex(/^[\w./-]{1,255}$/)
+    .describe('The branch to compare with'),
+  strictness: z
+    .enum(['off', 'new', 'any'])
+    .default('new')
+    .describe('What blocks: `new` failures (default), `any` failing or flaky test, or `off`'),
+})
+
 export const runGetInputSchema = z.object({
-  runId: idSchema,
+  runId: idSchema.describe('Run id'),
 })
 
 export const testGetInputSchema = z.object({
-  testIdentityId: idSchema,
-  historyLimit: z.number().int().min(1).max(200).default(50),
+  testIdentityId: idSchema.describe('Test identity id'),
+  historyLimit: z
+    .number()
+    .int()
+    .min(1)
+    .max(200)
+    .default(50)
+    .describe('Executions to include, 1-200 (default 50)'),
 })
 
 export const flakyBoardInputSchema = z.object({
-  limit: z.number().int().min(1).max(100).default(20),
-  minScore: z.number().min(0).max(1).default(0),
-  includeQuarantined: z.boolean().default(true),
-  quarantinedOnly: z.boolean().optional(),
-  owner: z.string().min(1).optional(),
+  limit: z.number().int().min(1).max(100).default(20).describe('Page size, 1-100 (default 20)'),
+  minScore: z
+    .number()
+    .min(0)
+    .max(1)
+    .default(0)
+    .describe('Only tests at or above this score, 0-1 (default 0)'),
+  includeQuarantined: z
+    .boolean()
+    .default(true)
+    .describe('`false` leaves the quarantined tests out (default `true`)'),
+  quarantinedOnly: z
+    .boolean()
+    .optional()
+    .describe('`true` returns only quarantined tests (default `false`)'),
+  owner: z.string().min(1).optional().describe('Restrict to a CODEOWNERS owner'),
 })
 
 export const flakyBoardResultSchema = z.object({
@@ -170,7 +202,7 @@ export const flakyBoardResultSchema = z.object({
 })
 
 export const rcaGetInputSchema = z.object({
-  executionId: idSchema,
+  executionId: idSchema.describe('Execution id'),
 })
 
 export const rcaGetResultSchema = rcaReportSchema.nullable()
@@ -183,8 +215,8 @@ export const healthEventKindSchema = z.enum([
 ])
 
 export const testHealthInputSchema = z.object({
-  days: z.number().int().min(1).max(365).default(90),
-  owner: z.string().min(1).optional(),
+  days: z.number().int().min(1).max(365).default(90).describe('Window in days, 1-365 (default 90)'),
+  owner: z.string().min(1).optional().describe('Restrict to a CODEOWNERS owner'),
 })
 
 export const mttrSummarySchema = z.object({

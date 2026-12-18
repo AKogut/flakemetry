@@ -175,7 +175,11 @@ const seed = async () => {
 }
 
 const caller = (project: TrpcContext['project']) =>
-  appRouter.createCaller({ prisma, project, limiter: testLimiter })
+  appRouter.createCaller({
+    prisma,
+    project,
+    rateLimited: (projectId) => !testLimiter.check(projectId).allowed,
+  })
 
 describe.skipIf(!hasDb)('query api', () => {
   beforeEach(async () => {

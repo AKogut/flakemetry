@@ -2,18 +2,18 @@ import type { PrismaClient } from '@flakemetry/db'
 import type { CreateFastifyContextOptions } from '@trpc/server/adapters/fastify'
 
 import { type AuthenticatedProject, authenticateProject } from '../auth'
-import type { RateLimiter } from '../rate-limit'
+import type { RouteDeps } from '../routes/deps'
 
 export interface TrpcContext {
   prisma: PrismaClient
   project: AuthenticatedProject | null
-  limiter: RateLimiter
+  rateLimited: (projectId: string) => boolean
 }
 
 export const createContextFactory =
-  (prisma: PrismaClient, limiter: RateLimiter) =>
-  async ({ req }: CreateFastifyContextOptions): Promise<TrpcContext> => ({
+  (prisma: PrismaClient, rateLimited: RouteDeps['rateLimited']) =>
+  async ({ req, res }: CreateFastifyContextOptions): Promise<TrpcContext> => ({
     prisma,
     project: await authenticateProject(prisma, req),
-    limiter,
+    rateLimited: (projectId) => rateLimited(projectId, res),
   })
