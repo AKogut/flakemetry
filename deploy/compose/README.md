@@ -8,8 +8,8 @@ development passwords. Use this directory when a domain points at the machine.
 
 ## What you need first
 
-- **A VPS.** 2 vCPU / 4 GB is a comfortable start: Postgres, three Node services, MinIO and
-  Caddy. Disk follows retention — a suite of a few thousand executions a day fits in tens of
+- **A VPS.** 2 vCPU / 4 GB is a comfortable start: Postgres, three Node services, the object store
+  and Caddy. Disk follows retention — a suite of a few thousand executions a day fits in tens of
   gigabytes at 90-day retention, and artifacts dominate if you keep video.
 - **Three DNS A records**, all pointing at the machine, all resolving *before* you start.
   Caddy orders certificates on first boot and a record that is not live yet fails the order.
@@ -217,7 +217,7 @@ This stack has been run end to end — not only `docker compose config`:
 
 | | |
 | --- | --- |
-| Only Caddy publishes | 80 and 443; Postgres and MinIO are reachable only inside the network |
+| Only Caddy publishes | 80 and 443; Postgres and the object store are reachable only inside the network |
 | Both apps answer `/health` | `{"service":"api"}` and `{"service":"web"}` on their own hostnames, which is why they are separate hostnames |
 | Artifacts round-trip | presign → `PUT` → presigned `GET` returns the same bytes |
 | OTLP over gRPC through Caddy | with this Caddyfile in `caddy:2-alpine` 2.11.9 and the api image, a collector's `otlp_grpc` exporter over TLS stored a run, and one split into four exports, identical to the same runs sent over HTTP; a client that failed 100 tokens while claiming the collector's address in `x-forwarded-for` was refused, and the collector was not |
@@ -234,8 +234,49 @@ The one thing local testing cannot cover is certificate issuance: Caddy uses an 
 certificate for a `.localhost` name and only talks to Let's Encrypt for a real domain. Point
 the DNS records at the host before the first start, or the initial order fails.
 
-If you move to real S3 or R2, set `FLAKEMETRY_S3_ENDPOINT` to the hostname your CI runners
-and browsers actually connect to. SigV4 signs the `Host` header, so a URL signed for
-`minio:9000` is rejected the moment a browser presents the public name — which is why every
-service here signs against the public artifact host even for traffic that never leaves the
-machine.
+## The bundled object store
+
+The `minio` service runs [Silo](https://github.com/pgsty/silo), the maintained fork of MinIO. The
+service, its volume and the `MINIO_*` settings keep the old name. Older versions of this stack ran
+`pgsty/minio`, which gets no more releases.
+
+The upgrade is the usual one: `git pull`, then `pull` and `up -d`. Silo opens the volume as it is,
+and nothing is copied or converted. Uploads and downloads fail for the few seconds in which the
+container is replaced. To have a copy of the files first, run a backup with
+[`FLAKEMETRY_BACKUP_MIRROR`](../RUNBOOK.md#taking-one) set.
+
+To go back, check out the earlier compose file and run `up -d` again. `pgsty/minio` of 2026-08-04
+reads the volume after Silo of 2026-12-07 has written to it. Later releases of Silo may change
+that, so read their notes before you count on it.
+
+## Use another object store
+
+S3, R2 or any other S3-compatible store can replace the bundled one. Create the bucket there, then
+add to `.env`:
+
+```bash
+FLAKEMETRY_BUNDLED_STORE=0
+FLAKEMETRY_S3_ENDPOINT=https://s3.eu-central-1.amazonaws.com
+FLAKEMETRY_S3_REGION=eu-central-1
+FLAKEMETRY_S3_ACCESS_KEY_ID=...
+FLAKEMETRY_S3_SECRET_ACCESS_KEY=...
+S3_BUCKET=flakemetry-artifacts
+```
+
+`FLAKEMETRY_BUNDLED_STORE=0` leaves the bundled store and its bucket job out. `up -d` applies the
+change. The volume of the bundled store stays. The files in it do not move by themselves: copy them
+to the new bucket under the same keys before you switch, or the dashboard links to files that are
+not there.
+
+Compose still asks for `ARTIFACTS_DOMAIN`, `MINIO_ROOT_USER` and `MINIO_ROOT_PASSWORD`, so leave them
+in `.env`. Nothing uses the last two any more. Caddy orders a certificate for `ARTIFACTS_DOMAIN`: set
+it to `artifacts.localhost` if you remove its DNS record.
+
+`FLAKEMETRY_BACKUP_MIRROR` copies only the bundled store, so leave it out and use what your store
+offers for backups.
+
+Set `FLAKEMETRY_S3_ENDPOINT` to the hostname your CI runners and browsers connect to. SigV4 signs
+the `Host` header, so a URL signed for `minio:9000` is rejected the moment a browser presents the
+public name. That is why every service here signs against the public artifact host even for traffic
+that never leaves the machine. When the services reach the store by another name than the runners
+and browsers do, set `FLAKEMETRY_S3_PUBLIC_ENDPOINT` to the name that those use.

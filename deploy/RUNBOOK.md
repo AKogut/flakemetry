@@ -199,9 +199,10 @@ variables, so the line for a `deploy/compose` host names the stack itself:
 For the quickstart stack, leave `FLAKEMETRY_COMPOSE` out.
 
 To copy artifacts as well, point `FLAKEMETRY_BACKUP_MIRROR` at a host directory. The script
-mirrors the bucket into it through the `createbuckets` service, which already holds the
-MinIO credentials, so nothing extra has to be installed on the host. The mirror only adds and
-overwrites: an artifact that retention has since pruned stays in the copy.
+mirrors the bucket of the bundled store into it through the `createbuckets` service, which already
+holds the credentials, so nothing extra has to be installed on the host. The mirror only adds and
+overwrites: an artifact that retention has since pruned stays in the copy. A store outside the stack
+is not mirrored. Use what that store offers for backups.
 
 ```bash
 FLAKEMETRY_BACKUP_MIRROR=/var/backups/flakemetry/artifacts \

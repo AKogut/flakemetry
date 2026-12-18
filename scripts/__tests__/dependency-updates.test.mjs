@@ -56,6 +56,12 @@ const dockerfile = (from, to) => ({
   patch: `@@ -1,2 +1,2 @@\n-FROM ${from} AS base\n+FROM ${to} AS base\n RUN apk add openssl`,
 })
 
+const composeFile = (from, to) => ({
+  filename: 'docker-compose.yml',
+  status: 'modified',
+  patch: `@@ -1,3 +1,3 @@\n   prometheus:\n-    image: ${from}\n+    image: ${to}\n     profiles: [observability]`,
+})
+
 const check = (name, conclusion = 'success', status = 'completed') => ({ name, conclusion, status })
 
 const routine = (overrides = {}) => ({
@@ -100,6 +106,35 @@ describe('a routine update', () => {
       files: [dockerfile(`node:26-alpine@${digest('a')}`, `node:26-alpine@${digest('b')}`)],
     })
     assert.deepEqual(refusals(update), [])
+  })
+})
+
+describe('an update of an image in a compose file', () => {
+  const update = (type, from, to) =>
+    routine({
+      commits: [withMessage(message([from.split(':')[0], type]))],
+      files: [composeFile(from, to)],
+    })
+
+  it('is merged when it is minor', () => {
+    assert.deepEqual(
+      refusals(update('minor', 'prom/prometheus:v3.15.0', 'prom/prometheus:v3.17.0')),
+      [],
+    )
+  })
+
+  it('is left for a person when it is major', () => {
+    assert.deepEqual(refusals(update('major', 'caddy:2-alpine', 'caddy:3-alpine')), [
+      'major update of caddy',
+    ])
+  })
+
+  it('is left for a person when its tag has no version to compare', () => {
+    const from = 'pgsty/silo:RELEASE.2026-12-07T07-00-00Z'
+    const to = 'pgsty/silo:RELEASE.2026-12-16T00-00-00Z'
+    assert.deepEqual(refusals(update(undefined, from, to)), [
+      'Dependabot gave no update type for pgsty/silo',
+    ])
   })
 })
 
