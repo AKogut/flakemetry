@@ -88,6 +88,7 @@ const steppingClock = (stepMs: number) => {
 describe('signFailure', () => {
   it('signs the scrubbed text, so a secret never shapes or reaches the signature', () => {
     const signed = signFailure({
+      filePath: 'tests/login.test.ts',
       errorMessage: 'login failed for andrii@example.com after 3 tries',
       errorStack: 'at /Users/andrii/app/login.ts:12:5',
     })
@@ -99,8 +100,13 @@ describe('signFailure', () => {
   })
 
   it('gives failures that differ only in volatile detail one signature', () => {
-    const first = signFailure({ errorMessage: 'Timeout 30000ms exceeded', errorStack: null })
-    const second = signFailure({ errorMessage: 'Timeout 45000ms exceeded', errorStack: null })
+    const timeout = (errorMessage: string) => ({
+      filePath: 'tests/login.test.ts',
+      errorMessage,
+      errorStack: null,
+    })
+    const first = signFailure(timeout('Timeout 30000ms exceeded'))
+    const second = signFailure(timeout('Timeout 45000ms exceeded'))
 
     expect(first.stack).toBeNull()
     expect(first.signature.normalizedHash).toBe(second.signature.normalizedHash)
