@@ -174,6 +174,44 @@ describe('the machine-readable description covers the whole surface', () => {
     expect(Object.keys(token.responses)).toEqual(['200', '401', '429'])
   })
 
+  it('gives each query parameter the type its contract has', () => {
+    const typed = (path: string) =>
+      Object.fromEntries(
+        (
+          (document.paths[path]?.get as { parameters: { name: string; schema: object }[] })
+            .parameters ?? []
+        ).map((parameter) => [parameter.name, parameter.schema]),
+      )
+
+    expect(typed('/v1/runs')).toMatchObject({
+      branch: { type: 'string', minLength: 1 },
+      status: { enum: ['running', 'passed', 'failed', 'canceled'] },
+      since: { type: 'string', format: 'date-time' },
+      cursor: { type: 'string', format: 'uuid' },
+      limit: { type: 'integer', minimum: 1, maximum: 100, default: 20 },
+    })
+    expect(typed('/v1/flaky')).toMatchObject({
+      includeQuarantined: { type: 'boolean', default: true },
+      minScore: { type: 'number' },
+    })
+    expect(typed('/v1/runs/gate')).toMatchObject({
+      commitSha: { type: 'string' },
+      baseBranch: { type: 'string' },
+      strictness: { enum: ['off', 'new', 'any'], default: 'new' },
+    })
+    expect(typed('/v1/runs/{runId}')).toMatchObject({ runId: { type: 'string', format: 'uuid' } })
+  })
+
+  it('says that every 429 has a Retry-After', () => {
+    const limited = Object.values(document.paths)
+      .flatMap((operations) => Object.values(operations))
+      .map((operation) => (operation as { responses: Record<string, object> }).responses['429'])
+      .filter((response) => response !== undefined)
+
+    expect(limited.length).toBeGreaterThan(10)
+    for (const response of limited) expect(response).toHaveProperty('headers.Retry-After')
+  })
+
   it('declares every path parameter it names', () => {
     const undeclared: string[] = []
     for (const [path, operations] of Object.entries(document.paths)) {

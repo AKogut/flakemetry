@@ -14,6 +14,7 @@ export const isQuarantineDecision = (value: string): value is QuarantineDecision
   (QUARANTINE_DECISIONS as readonly string[]).includes(value)
 
 export const MANUAL_QUARANTINE_REASON = 'manual'
+export const TEST_NOT_FOUND = 'test not found in this project'
 const MAX_REASON_LENGTH = 200
 
 export interface QuarantineState {
@@ -133,7 +134,7 @@ export const setQuarantine = async (
       quarantineReason: true,
     },
   })
-  if (!identity) return { status: 'rejected', reason: 'test not found in this project' }
+  if (!identity) return { status: 'rejected', reason: TEST_NOT_FOUND }
 
   const write = planQuarantineWrite(
     {

@@ -1,5 +1,6 @@
-import type { ZodTypeAny } from 'zod'
+import { z, type ZodObject, type ZodTypeAny } from 'zod'
 
+import { idSchema } from './common'
 import {
   artifactPresignRequestSchema,
   codeownersUploadSchema,
@@ -12,8 +13,10 @@ import { pluginIngestRequestSchema } from './plugin'
 import {
   flakyBoardInputSchema,
   rcaGetInputSchema,
+  runGateInputSchema,
   runGetInputSchema,
   runsListInputSchema,
+  runSummaryInputSchema,
   testGetInputSchema,
   testHealthInputSchema,
 } from './query'
@@ -30,10 +33,69 @@ export interface RestEndpoint {
   path: string
   summary: string
   auth: RestAuth
+  parameters?: ZodObject
   request?: { name: string; schema: ZodTypeAny; alsoAccepts?: readonly RestBodyEncoding[] }
   response: string
   errors?: Readonly<Record<number, string>>
 }
+
+export interface RestParameter {
+  name: string
+  in: 'path' | 'query'
+  required: boolean
+  description: string | null
+  schema: Record<string, unknown>
+}
+
+export const restPathNames = (path: string): string[] =>
+  [...path.matchAll(/:(\w+)/g)].map((match) => match[1]!)
+
+export const restParameters = (
+  endpoint: Pick<RestEndpoint, 'path' | 'parameters'>,
+): RestParameter[] => {
+  const inPath = restPathNames(endpoint.path)
+  const json: { properties?: object; required?: string[] } = endpoint.parameters
+    ? z.toJSONSchema(endpoint.parameters, {
+        io: 'input',
+        unrepresentable: 'any',
+        override: ({ zodSchema, jsonSchema }) => {
+          if (zodSchema._zod.def.type !== 'date') return
+          jsonSchema.type = 'string'
+          jsonSchema.format = 'date-time'
+        },
+      })
+    : {}
+  const properties = (json.properties ?? {}) as Record<string, Record<string, unknown>>
+  const required = new Set(json.required ?? [])
+
+  const undeclared = inPath.filter((name) => !(name in properties))
+  const declared = Object.entries(properties).map(([name, property]): RestParameter => {
+    const { description, ...schema } = property
+    const isInPath = inPath.includes(name)
+    return {
+      name,
+      in: isInPath ? 'path' : 'query',
+      required: isInPath || required.has(name),
+      description: typeof description === 'string' ? description : null,
+      schema,
+    }
+  })
+  return [
+    ...undeclared.map((name): RestParameter => ({
+      name,
+      in: 'path',
+      required: true,
+      description: null,
+      schema: { type: 'string' },
+    })),
+    ...declared.filter((parameter) => parameter.in === 'path'),
+    ...declared.filter((parameter) => parameter.in === 'query'),
+  ]
+}
+
+const INVALID_QUERY = '`invalid_query` when a query parameter does not match its type'
+const UNKNOWN_RUN = 'No run of this project has this id, or it is not a UUID'
+const UNKNOWN_TEST = 'No test of this project has this id, or it is not a UUID'
 
 export const REST_ENDPOINTS: readonly RestEndpoint[] = [
   {
@@ -107,6 +169,7 @@ export const REST_ENDPOINTS: readonly RestEndpoint[] = [
   {
     method: 'GET',
     path: '/v1/runs/summary',
+    parameters: runSummaryInputSchema,
     summary: 'Roll-up for one commit, used by the PR comment action.',
     auth: 'ingest-token',
     response: 'Run summary for the commit, or `404` when it has not been ingested',
@@ -114,6 +177,7 @@ export const REST_ENDPOINTS: readonly RestEndpoint[] = [
   {
     method: 'GET',
     path: '/v1/runs/gate',
+    parameters: runGateInputSchema,
     summary:
       'Quality-gate verdict for a commit: which failures are new versus already flaky on the base branch.',
     auth: 'ingest-token',
@@ -138,11 +202,13 @@ export const REST_ENDPOINTS: readonly RestEndpoint[] = [
   {
     method: 'POST',
     path: '/v1/tests/:testIdentityId/quarantine',
+    parameters: z.object({ testIdentityId: idSchema.describe('Test identity id') }),
     summary:
       'Quarantine a test, release it, or hand it back to the scorer. A `quarantined` or `released` decision is a person overriding the automation, and the scorer stops moving that test until `auto` returns it.',
     auth: 'quarantine-token',
     request: { name: 'QuarantineSetRequest', schema: quarantineSetSchema },
-    response: '`{ quarantined, override, changed }`, or `404` when the test is not in this project',
+    response: '`{ quarantined, override, changed }`',
+    errors: { 404: UNKNOWN_TEST },
   },
   {
     method: 'GET',
@@ -162,50 +228,63 @@ export const REST_ENDPOINTS: readonly RestEndpoint[] = [
   {
     method: 'GET',
     path: '/v1/runs',
+    parameters: runsListInputSchema,
     summary: 'List runs newest first, cursor-paginated.',
     auth: 'read-token',
     response: '`{ items, nextCursor }`',
+    errors: { 400: INVALID_QUERY },
   },
   {
     method: 'GET',
     path: '/v1/runs/:runId',
+    parameters: runGetInputSchema,
     summary: 'One run with its execution counts.',
     auth: 'read-token',
-    response: 'A run, or `404`',
+    response: 'A run',
+    errors: { 404: UNKNOWN_RUN },
   },
   {
     method: 'GET',
     path: '/v1/tests/:testIdentityId',
+    parameters: testGetInputSchema,
     summary: 'One test identity with its recent execution history.',
     auth: 'read-token',
-    response: 'A test identity, or `404`',
+    response: 'A test identity',
+    errors: { 400: INVALID_QUERY, 404: UNKNOWN_TEST },
   },
   {
     method: 'GET',
     path: '/v1/flaky',
+    parameters: flakyBoardInputSchema,
     summary: 'The flaky board: scored tests, worst first.',
     auth: 'read-token',
     response: '`{ items }`',
+    errors: { 400: INVALID_QUERY },
   },
   {
     method: 'GET',
     path: '/v1/executions/:executionId/rca',
+    parameters: rcaGetInputSchema,
     summary: 'Root-cause analysis for one execution, when there is one.',
     auth: 'read-token',
-    response: 'An RCA report, or `null`',
+    response:
+      'An RCA report, or `null` when this project has no analysis for that execution or does not know it',
+    errors: { 404: 'The id is not a UUID' },
   },
   {
     method: 'GET',
     path: '/v1/health',
+    parameters: testHealthInputSchema,
     summary: 'Project health metrics over a window.',
     auth: 'read-token',
     response: 'Health metrics',
+    errors: { 400: INVALID_QUERY },
   },
   {
     method: 'GET',
     path: '/v1/export',
     summary:
-      'Every row this project holds, streamed as a gzipped NDJSON archive: a manifest line, one line per row, an artifact inventory and a closing summary. Ingest token hashes and webhook signing secrets are left out.',
+      'Every row this project holds, streamed as a gzipped NDJSON archive: a manifest line, one line per row, an artifact inventory and a closing summary. Ingest token hashes and webhook signing secrets are left out. When the export fails on the way, the connection is closed and the archive has no summary line.',
     auth: 'read-token',
     response: '`application/gzip`, saved as `flakemetry-<project>-<date>.ndjson.gz`',
   },

@@ -14,6 +14,7 @@ import {
   OTLP_GRPC,
   REST_ENDPOINTS,
   type RestEndpoint,
+  restParameters,
   TRPC_PROCEDURES,
 } from '@flakemetry/contracts'
 import type { ZodTypeAny } from 'zod'
@@ -47,7 +48,7 @@ const describeType = (node: JsonSchemaNode | undefined): string => {
   if (node.type === 'array') return `${describeType(node.items)}[]`
   if (node.type === 'object') return 'object'
   if (Array.isArray(node.type)) return node.type.join(' \\| ')
-  if (node.format === 'date-time') return 'string (date-time)'
+  if (node.format === 'date-time' || node.format === 'uuid') return `string (${node.format})`
   return node.type ?? 'unknown'
 }
 
@@ -76,6 +77,22 @@ const fieldTable = (name: string, schema: ZodTypeAny): string => {
   ].join('\n')
 }
 
+const parameterTable = (endpoint: RestEndpoint): string[] => {
+  const parameters = restParameters(endpoint)
+  if (parameters.length === 0) return []
+  return [
+    '**Parameters**',
+    '',
+    '| Parameter | In | Type | Required | Notes |',
+    '| --- | --- | --- | --- | --- |',
+    ...parameters.map(
+      (parameter) =>
+        `| \`${parameter.name}\` | ${parameter.in} | ${describeType(parameter.schema)} | ${parameter.required ? 'yes' : 'no'} | ${parameter.description ?? ''} |`,
+    ),
+    '',
+  ]
+}
+
 const endpointSection = (endpoint: RestEndpoint): string => {
   const lines = [
     `### \`${endpoint.method} ${endpoint.path}\``,
@@ -84,6 +101,7 @@ const endpointSection = (endpoint: RestEndpoint): string => {
     '',
     `**Auth:** ${AUTH_LABELS[endpoint.auth]}`,
     '',
+    ...parameterTable(endpoint),
     `**Returns:** ${endpoint.response}`,
     '',
     ...Object.entries(endpoint.errors ?? {}).flatMap(([status, reason]) => [
@@ -129,6 +147,9 @@ const render = (): string =>
     'Request and response bodies are JSON unless an endpoint names another content type.',
     'Write endpoints validate against the schemas below and reject anything that does not match,',
     'so a malformed upload fails fast rather than corrupting history.',
+    '',
+    'An endpoint that takes the id of a run, a test or an execution answers `404` when the id is not a',
+    'UUID. Every `429` has a `Retry-After` header with the number of seconds to wait.',
     '',
     ...REST_ENDPOINTS.map(endpointSection),
     '## OTLP over gRPC',

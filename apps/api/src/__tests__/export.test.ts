@@ -1,10 +1,17 @@
 import { randomUUID } from 'node:crypto'
-import { gunzipSync } from 'node:zlib'
+import { once } from 'node:events'
+import { get, type IncomingMessage } from 'node:http'
+import { constants, gunzipSync } from 'node:zlib'
 
-import { createPrismaClient, generateToken, hashToken } from '@flakemetry/db'
-import { createMemoryObjectStore, projectArtifactPrefix } from '@flakemetry/storage'
+import { createPrismaClient, generateToken, hashToken, type PrismaClient } from '@flakemetry/db'
+import { EXPORT_DATASETS } from '@flakemetry/queries'
+import {
+  createMemoryObjectStore,
+  type ObjectStore,
+  projectArtifactPrefix,
+} from '@flakemetry/storage'
 import type { FastifyInstance } from 'fastify'
-import { afterAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { buildApp } from '../app'
 
@@ -66,6 +73,79 @@ const archive = (body: Buffer): Line[] =>
     .split('\n')
     .filter((line) => line.length > 0)
     .map((line) => JSON.parse(line) as Line)
+
+const ROWS = 3_000
+
+const seedLarge = async () => {
+  const seeded = await seed(['read'])
+  const { orgId, projectId } = seeded
+  await prisma.testIdentity.createMany({
+    data: Array.from({ length: ROWS }, (_, index) => ({
+      orgId,
+      projectId,
+      fingerprint: randomUUID(),
+      filePath: 'e2e/large.spec.ts',
+      suite: randomUUID().repeat(20),
+      title: `test ${index}`,
+    })),
+  })
+  return seeded
+}
+
+const withoutListing = (): ObjectStore => ({
+  ...createMemoryObjectStore(),
+  list: async () => {
+    throw new Error('connect ECONNREFUSED the-bucket:9000')
+  },
+})
+
+const withoutQueriesAfter = (allowed: number): PrismaClient => {
+  let seen = 0
+  return new Proxy(prisma, {
+    get: (target, property) => {
+      if (property !== '$queryRawUnsafe') return Reflect.get(target, property) as unknown
+      return async (sql: string, ...values: unknown[]) => {
+        seen += 1
+        if (seen > allowed) throw new Error('terminating connection of the-database:5432')
+        return target.$queryRawUnsafe(sql, ...values)
+      }
+    },
+  })
+}
+
+const waitFor = async <Value>(read: () => Promise<Value | null | undefined>): Promise<Value> =>
+  vi.waitFor(
+    async () => {
+      const value = await read()
+      if (value === null || value === undefined) throw new Error('still waiting')
+      return value
+    },
+    { timeout: 15_000, interval: 50 },
+  )
+
+const endedExport = async (projectId: string) =>
+  waitFor(async () =>
+    prisma.dataRequest.findFirst({
+      where: { projectId, kind: 'export', status: { not: 'running' } },
+    }),
+  )
+
+const receive = async (response: Response): Promise<{ bytes: Buffer; complete: boolean }> => {
+  const chunks: Uint8Array[] = []
+  try {
+    for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
+      chunks.push(chunk)
+    }
+    return { bytes: Buffer.concat(chunks), complete: true }
+  } catch {
+    return { bytes: Buffer.concat(chunks), complete: false }
+  }
+}
+
+const readable = (bytes: Buffer): string =>
+  bytes.length === 0
+    ? ''
+    : gunzipSync(bytes, { finishFlush: constants.Z_SYNC_FLUSH }).toString('utf8')
 
 describe.skipIf(!hasDb)('project export', () => {
   let app: FastifyInstance
@@ -176,5 +256,60 @@ describe.skipIf(!hasDb)('project export', () => {
     expect(records).toHaveLength(1)
     expect(records[0]?.status).toBe('completed')
     expect(records[0]?.rowCount).toBeGreaterThan(0)
+  })
+
+  it.each([
+    ['the bucket', () => buildApp({ prisma, store: withoutListing() })],
+    ['the database', () => buildApp({ prisma: withoutQueriesAfter(9) })],
+  ])('ends the response and keeps answering when %s fails halfway', async (_what, build) => {
+    const { raw, projectId } = await seedLarge()
+    const failing = build()
+    const address = await failing.listen({ port: 0, host: '127.0.0.1' })
+
+    const response = await fetch(`${address}/v1/export`, { headers: bearer(raw) })
+    const archived = await receive(response)
+    const health = await fetch(`${address}/health`)
+    const runs = await fetch(`${address}/v1/runs`, { headers: bearer(raw) })
+    const record = await endedExport(projectId)
+    await failing.close()
+
+    expect(response.status).toBe(200)
+    expect(archived.complete).toBe(false)
+    expect(archived.bytes.length).toBeGreaterThan(0)
+    expect(readable(archived.bytes)).toContain('"type":"manifest"')
+    expect(readable(archived.bytes)).not.toContain('"type":"summary"')
+    expect([health.status, runs.status]).toEqual([200, 200])
+    expect(record.status).toBe('failed')
+    expect(record.error).toBe(
+      'the database or the artifact store failed before the archive was complete',
+    )
+    expect(record.completedAt).not.toBeNull()
+  })
+
+  it('stops reading the project when the client goes away, and records it', async () => {
+    const { raw, projectId } = await seedLarge()
+    let pages = 0
+    const counting = new Proxy(prisma, {
+      get: (target, property) => {
+        if (property !== '$queryRawUnsafe') return Reflect.get(target, property) as unknown
+        return async (sql: string, ...values: unknown[]) => {
+          pages += 1
+          return target.$queryRawUnsafe(sql, ...values)
+        }
+      },
+    })
+    const listening = buildApp({ prisma: counting })
+    const address = await listening.listen({ port: 0, host: '127.0.0.1' })
+
+    const download = get(`${address}/v1/export`, { headers: bearer(raw) })
+    const [response] = (await once(download, 'response')) as [IncomingMessage]
+    await once(response, 'readable')
+    response.destroy()
+    const record = await endedExport(projectId)
+    await listening.close()
+
+    expect(pages).toBeLessThan(EXPORT_DATASETS.length)
+    expect(record.status).toBe('failed')
+    expect(record.error).toBe('the download was closed before the archive was complete')
   })
 })
