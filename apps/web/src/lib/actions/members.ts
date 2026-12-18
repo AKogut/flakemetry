@@ -22,29 +22,39 @@ import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 
 import { publicDashboardUrl } from '../addresses'
+import { type FormState, type Refusal, refuse } from '../form-state'
 import { requireUser } from '../session'
 import { requireProjectAccess } from '../tenant'
 
 const prisma = getPrismaClient()
 
-const REFUSAL: Record<MemberRefusal, string> = {
+const FORBIDDEN: Partial<Record<MemberRefusal, string>> = {
   'not-a-manager': 'only owners and admins can manage members',
   'owner-only': 'only the workspace owner can do that',
-  'last-owner': 'a workspace has to keep at least one owner',
   'unknown-role': 'unknown role',
 }
 
-const refuse = (refusal: MemberRefusal | null): void => {
-  if (refusal) throw new Error(REFUSAL[refusal])
+const LAST_OWNER = 'A workspace has to keep at least one owner. Make somebody else an owner first.'
+const NOT_IN_WORKSPACE = 'That person is no longer in this workspace.'
+
+const refuseChange = (formData: FormData, refusal: MemberRefusal | null): Refusal | null => {
+  if (refusal === null) return null
+  if (refusal === 'last-owner') return refuse(formData, LAST_OWNER)
+  throw new Error(FORBIDDEN[refusal])
 }
 
 const inviteUrl = async (token: string): Promise<string> =>
   `${publicDashboardUrl(process.env, await headers())}/invite/${token}`
 
+export interface NewInvitation {
+  link: string | null
+  refusal: Refusal | null
+}
+
 export const inviteMember = async (
-  _previous: string | null,
+  previous: NewInvitation,
   formData: FormData,
-): Promise<string | null> => {
+): Promise<NewInvitation> => {
   const user = await requireUser()
   const projectId = String(formData.get('projectId') ?? '')
   const email = String(formData.get('email') ?? '')
@@ -53,8 +63,13 @@ export const inviteMember = async (
   const role = String(formData.get('role') ?? 'member')
   const project = await requireProjectAccess(user.id, projectId)
 
-  refuse(checkInvite({ actorRole: project.orgRole, invitedRole: role }))
-  if (!isEmailAddress(email)) throw new Error('an invitation needs an email address')
+  refuseChange(formData, checkInvite({ actorRole: project.orgRole, invitedRole: role }))
+  if (!isEmailAddress(email)) {
+    return {
+      link: previous.link,
+      refusal: refuse(formData, 'An invitation needs an email address such as teammate@acme.com.'),
+    }
+  }
 
   const raw = generateToken()
   await createInvitation(prisma, {
@@ -73,7 +88,7 @@ export const inviteMember = async (
   })
 
   revalidatePath(`/projects/${projectId}/settings/members`)
-  return inviteUrl(raw)
+  return { link: await inviteUrl(raw), refusal: null }
 }
 
 export const cancelInvitation = async (formData: FormData): Promise<void> => {
@@ -94,7 +109,10 @@ export const cancelInvitation = async (formData: FormData): Promise<void> => {
   revalidatePath(`/projects/${projectId}/settings/members`)
 }
 
-export const updateMemberRole = async (formData: FormData): Promise<void> => {
+export const updateMemberRole = async (
+  _previous: FormState,
+  formData: FormData,
+): Promise<FormState> => {
   const user = await requireUser()
   const projectId = String(formData.get('projectId') ?? '')
   const userId = String(formData.get('userId') ?? '')
@@ -105,9 +123,10 @@ export const updateMemberRole = async (formData: FormData): Promise<void> => {
     where: { orgId: project.orgId, userId },
     select: { role: true },
   })
-  if (!target) throw new Error('that person is not in this workspace')
+  if (!target) return refuse(formData, NOT_IN_WORKSPACE)
 
-  refuse(
+  const refusal = refuseChange(
+    formData,
     checkRoleChange({
       actorRole: project.orgRole,
       targetRole: target.role,
@@ -115,6 +134,7 @@ export const updateMemberRole = async (formData: FormData): Promise<void> => {
       ownerCount: await countOwners(prisma, project.orgId),
     }),
   )
+  if (refusal) return refusal
 
   await changeMemberRole(prisma, project.orgId, userId, newRole as MemberRole)
   await recordAudit(prisma, {
@@ -126,9 +146,13 @@ export const updateMemberRole = async (formData: FormData): Promise<void> => {
   })
 
   revalidatePath(`/projects/${projectId}/settings/members`)
+  return null
 }
 
-export const removeMemberFromWorkspace = async (formData: FormData): Promise<void> => {
+export const removeMemberFromWorkspace = async (
+  _previous: FormState,
+  formData: FormData,
+): Promise<FormState> => {
   const user = await requireUser()
   const projectId = String(formData.get('projectId') ?? '')
   const userId = String(formData.get('userId') ?? '')
@@ -138,15 +162,17 @@ export const removeMemberFromWorkspace = async (formData: FormData): Promise<voi
     where: { orgId: project.orgId, userId },
     select: { role: true },
   })
-  if (!target) throw new Error('that person is not in this workspace')
+  if (!target) return refuse(formData, NOT_IN_WORKSPACE)
 
-  refuse(
+  const refusal = refuseChange(
+    formData,
     checkRemoval({
       actorRole: project.orgRole,
       targetRole: target.role,
       ownerCount: await countOwners(prisma, project.orgId),
     }),
   )
+  if (refusal) return refusal
 
   await removeMember(prisma, project.orgId, userId)
   await prisma.projectGrant.deleteMany({ where: { orgId: project.orgId, userId } })
@@ -161,6 +187,7 @@ export const removeMemberFromWorkspace = async (formData: FormData): Promise<voi
   // Removing themselves means they can no longer read this page.
   if (userId === user.id) redirect('/projects')
   revalidatePath(`/projects/${projectId}/settings/members`)
+  return null
 }
 
 export const acceptInvite = async (formData: FormData): Promise<void> => {

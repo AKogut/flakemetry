@@ -1,5 +1,6 @@
 import { getPrismaClient } from '@flakemetry/db'
 
+import { ActionForm, FormCheckbox, FormInput, FormSelect } from '@/components/action-form'
 import { createNotificationChannel, deleteNotificationChannel } from '@/lib/actions/notifications'
 import { NOTIFY_EVENTS } from '@/lib/notify-events'
 import { requireUser } from '@/lib/session'
@@ -127,23 +128,23 @@ export default async function NotificationsPage({
           <h2 className="page-title" style={{ fontSize: '1.1rem' }}>
             Add a channel
           </h2>
-          <form action={createNotificationChannel}>
+          <ActionForm action={createNotificationChannel}>
             <input type="hidden" name="projectId" value={projectId} />
             <div className="policy-field">
               <div>
                 <label htmlFor="kind">Kind</label>
-                <select id="kind" name="kind" defaultValue="slack">
+                <FormSelect id="kind" name="kind" defaultValue="slack">
                   <option value="slack">Slack</option>
                   <option value="discord">Discord</option>
                   <option value="email">Email</option>
                   <option value="webhook">Signed webhook</option>
-                </select>
+                </FormSelect>
               </div>
             </div>
             <div className="policy-field">
               <div>
                 <label htmlFor="target">Webhook URL or email address</label>
-                <input
+                <FormInput
                   id="target"
                   name="target"
                   type="text"
@@ -161,7 +162,7 @@ export default async function NotificationsPage({
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem' }}>
                 {NOTIFY_EVENTS.map((event) => (
                   <label key={event} style={{ display: 'inline-flex', gap: '0.35rem' }}>
-                    <input type="checkbox" name={`event:${event}`} />
+                    <FormCheckbox name={`event:${event}`} />
                     {EVENT_LABELS[event] ?? event}
                   </label>
                 ))}
@@ -170,7 +171,7 @@ export default async function NotificationsPage({
             <button className="btn" type="submit" style={{ marginTop: '1rem' }}>
               Add channel
             </button>
-          </form>
+          </ActionForm>
         </div>
       ) : null}
     </>

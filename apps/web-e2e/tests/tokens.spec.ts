@@ -3,14 +3,21 @@ import { randomUUID } from 'node:crypto'
 import type { Page } from '@playwright/test'
 
 import { expect, test } from '../support/fixtures'
+import { sendTheFormOf } from '../support/forged'
 
 const TOKEN = /^fmk_[0-9a-f]{48}$/
 
-const createToken = async (page: Page, project: string): Promise<string> => {
-  const name = `browser-tests-${randomUUID().slice(0, 8)}`
+const tokenName = (): string => `browser-tests-${randomUUID().slice(0, 8)}`
+
+const askForToken = async (page: Page, project: string, name: string): Promise<void> => {
   await page.goto(`${project}/settings/tokens`)
   await page.getByRole('textbox', { name: 'Token name' }).fill(name)
   await page.getByRole('button', { name: 'Create token' }).click()
+}
+
+const createToken = async (page: Page, project: string): Promise<string> => {
+  const name = tokenName()
+  await askForToken(page, project, name)
   return name
 }
 
@@ -63,16 +70,27 @@ test('a new ingest token is not shown in a second tab', async ({ page, seeded })
   await expectListedWithoutTheToken(second, name)
 })
 
-test('the server refuses a token a member asks for', async ({ page, memberPage, seeded }) => {
-  const answer = memberPage.waitForResponse((response) => response.request().method() === 'POST')
-  const name = await createToken(memberPage, seeded.project)
-  expect((await answer).ok()).toBe(false)
-  await expect(memberPage.getByText(TOKEN)).toHaveCount(0)
+for (const role of ['member', 'viewer'] as const) {
+  test(`the server refuses a token a ${role} asks for with the form of the owner`, async ({
+    page,
+    memberPage,
+    viewerPage,
+    seeded,
+  }) => {
+    const name = tokenName()
+    const answer = await sendTheFormOf(
+      page,
+      () => askForToken(page, seeded.project, name),
+      role === 'member' ? memberPage : viewerPage,
+    )
+    expect(answer.ok()).toBe(false)
+    expect(await answer.text()).not.toContain('fmk_')
 
-  await page.goto(`${seeded.project}/settings/tokens`)
-  await expect(page.getByRole('heading', { level: 1, name: 'Ingest tokens' })).toBeVisible()
-  await expect(page.getByRole('row').filter({ hasText: name })).toHaveCount(0)
-})
+    await page.goto(`${seeded.project}/settings/tokens`)
+    await expect(page.getByRole('heading', { level: 1, name: 'Ingest tokens' })).toBeVisible()
+    await expect(page.getByRole('row').filter({ hasText: name })).toHaveCount(0)
+  })
+}
 
 test.describe('without scripts', () => {
   test.use({ javaScriptEnabled: false })

@@ -449,6 +449,12 @@ label {
   margin-bottom: 1.25rem;
 }
 
+.form-error {
+  color: var(--fail);
+  font-size: 0.85rem;
+  margin: 0.5rem 0 0;
+}
+
 .notice-box a {
   text-decoration: underline;
 }
