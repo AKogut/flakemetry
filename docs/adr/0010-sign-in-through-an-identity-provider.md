@@ -43,8 +43,8 @@ Sign-in is delegated. The instance never sees or stores a password
   bypass in CI".
 - **Linking an SSO account to a GitHub account with the same email** (#340). Linking by email
   alone would let whoever controls that address at either provider take over the other account.
-  Someone who signed in with GitHub first is refused at the SSO button with an "account not
-  linked" error and keeps using GitHub.
+  Someone who signed in with GitHub first is refused at the SSO button, reads why on the sign-in
+  page, and keeps using GitHub.
 
 ## Consequences
 

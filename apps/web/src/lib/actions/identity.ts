@@ -11,12 +11,16 @@ import {
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 
+import { type FormState, refuse } from '../form-state'
 import { requireUser } from '../session'
 import { requireProjectAccess } from '../tenant'
 
 const prisma = getPrismaClient()
 
-export const splitTestIdentity = async (formData: FormData): Promise<void> => {
+export const splitTestIdentity = async (
+  _previous: FormState,
+  formData: FormData,
+): Promise<FormState> => {
   const user = await requireUser()
   const projectId = String(formData.get('projectId') ?? '')
   const testId = String(formData.get('testId') ?? '')
@@ -43,18 +47,21 @@ export const splitTestIdentity = async (formData: FormData): Promise<void> => {
   }
 
   revalidatePath(`/projects/${projectId}/tests/${testId}`)
-  if (outcome.status === 'rejected')
-    redirect(`/projects/${projectId}/tests/${testId}?split=${encodeURIComponent(outcome.reason)}`)
+  if (outcome.status === 'rejected') return refuse(formData, `Nothing changed: ${outcome.reason}.`)
   redirect(`/projects/${projectId}/tests/${outcome.targetIdentityId}`)
 }
 
-export const mergeTestIdentity = async (formData: FormData): Promise<void> => {
+export const mergeTestIdentity = async (
+  _previous: FormState,
+  formData: FormData,
+): Promise<FormState> => {
   const user = await requireUser()
   const projectId = String(formData.get('projectId') ?? '')
   const testId = String(formData.get('testId') ?? '')
   const sourceId = String(formData.get('sourceId') ?? '')
   const project = await requireProjectAccess(user.id, projectId)
   if (!canManage(project.role)) throw new Error('only owners and admins can merge test identities')
+  if (!sourceId) return refuse(formData, 'Choose the test to fold in.')
 
   const outcome = await mergeIdentities(prisma, {
     orgId: project.orgId,
@@ -76,12 +83,14 @@ export const mergeTestIdentity = async (formData: FormData): Promise<void> => {
   }
 
   revalidatePath(`/projects/${projectId}/tests/${testId}`)
-  if (outcome.status === 'rejected')
-    redirect(`/projects/${projectId}/tests/${testId}?split=${encodeURIComponent(outcome.reason)}`)
+  if (outcome.status === 'rejected') return refuse(formData, `Nothing changed: ${outcome.reason}.`)
   redirect(`/projects/${projectId}/tests/${testId}`)
 }
 
-export const unmergeTestIdentity = async (formData: FormData): Promise<void> => {
+export const unmergeTestIdentity = async (
+  _previous: FormState,
+  formData: FormData,
+): Promise<FormState> => {
   const user = await requireUser()
   const projectId = String(formData.get('projectId') ?? '')
   const testId = String(formData.get('testId') ?? '')
@@ -106,7 +115,6 @@ export const unmergeTestIdentity = async (formData: FormData): Promise<void> => 
   }
 
   revalidatePath(`/projects/${projectId}/tests/${testId}`)
-  if (outcome.status === 'rejected')
-    redirect(`/projects/${projectId}/tests/${testId}?split=${encodeURIComponent(outcome.reason)}`)
+  if (outcome.status === 'rejected') return refuse(formData, `Nothing changed: ${outcome.reason}.`)
   redirect(`/projects/${projectId}/tests/${testId}`)
 }

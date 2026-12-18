@@ -41,7 +41,8 @@ Treat it like a password, because it is one.
 | **admin** | …and manage projects, tokens, policy, notifications, quarantine, project access, and read the audit log |
 | **owner** | …and change anyone's role, and delete the workspace |
 
-These rules are enforced on the server, not in the form:
+These rules are enforced on the server, not in the form. A page does not show a button or a form
+that your role would be refused:
 
 - **An admin can invite a member or a viewer, but not another admin or an owner.** Otherwise an
   admin could grant away control of the workspace, which is an escalation dressed up as an
@@ -125,8 +126,8 @@ not shown and nothing changes.
 
 Signing in through SSO creates an account, not a membership: people still join a workspace
 through an invitation. Someone who already signed in with GitHub under the same email is
-refused at the SSO button with an "account not linked" error rather than merged
-automatically. Linking accounts by email alone would let whoever controls that address at
+refused at the SSO button, and the sign-in page says that another way of signing in is already
+linked to that address. The accounts are not merged automatically. Linking accounts by email alone would let whoever controls that address at
 either provider take over the other account. They keep using the provider they started with.
 
 ## Removing someone

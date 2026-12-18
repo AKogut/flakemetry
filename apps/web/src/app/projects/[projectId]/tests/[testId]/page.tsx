@@ -1,6 +1,7 @@
 import { matchCodeowners, parseCodeowners } from '@flakemetry/core'
 import { getPrismaClient } from '@flakemetry/db'
 import {
+  canContribute,
   findMergeCandidates,
   getClusterImpact,
   getEffectiveProjectPolicy,
@@ -16,6 +17,7 @@ import {
 } from '@flakemetry/queries'
 import { notFound } from 'next/navigation'
 
+import { ActionForm, FormSelect } from '@/components/action-form'
 import { FailurePanel } from '@/components/failure-panel'
 import { RcaPanel } from '@/components/rca-panel'
 import { ReasonCodes, ScoreBadge } from '@/components/score'
@@ -41,10 +43,10 @@ export default async function TestDetailPage({
   searchParams,
 }: {
   params: Promise<{ projectId: string; testId: string }>
-  searchParams: Promise<{ execution?: string; split?: string }>
+  searchParams: Promise<{ execution?: string }>
 }) {
   const { projectId, testId } = await params
-  const { execution: selectedExecutionId, split: splitError } = await searchParams
+  const { execution: selectedExecutionId } = await searchParams
   const { project: access, user, isMember } = await requireProjectViewer(projectId)
   const canSplit = isMember && (access.role === 'owner' || access.role === 'admin')
 
@@ -91,7 +93,7 @@ export default async function TestDetailPage({
         }
       : null
   const rcaFeedback =
-    rcaReport && user && isMember
+    rcaReport && user && isMember && canContribute(access.role)
       ? await getRcaFeedback(prisma, rcaReport.id, user.id).then((existing) => ({
           reportId: rcaReport.id,
           projectId,
@@ -426,11 +428,6 @@ export default async function TestDetailPage({
             flaky score does not reset — a low-confidence rename is worth auditing.
             {canSplit ? ' Split an over-eager stitch to give it back its own identity.' : ''}
           </p>
-          {splitError ? (
-            <p style={{ color: 'var(--fail)', fontSize: '0.8rem', marginBottom: '0.6rem' }}>
-              Could not apply: {splitError}
-            </p>
-          ) : null}
           {test.stitches.length === 0 ? (
             <div className="muted">No stitches recorded for this test.</div>
           ) : (
@@ -477,20 +474,20 @@ export default async function TestDetailPage({
                       <td style={{ textAlign: 'right' }}>
                         {stitch.level === 'manual' ? (
                           index === 0 ? (
-                            <form action={unmergeTestIdentity}>
+                            <ActionForm action={unmergeTestIdentity}>
                               <input type="hidden" name="projectId" value={projectId} />
                               <input type="hidden" name="testId" value={testId} />
                               <button type="submit" className="btn btn-ghost">
                                 undo merge
                               </button>
-                            </form>
+                            </ActionForm>
                           ) : (
                             <span className="muted" style={{ fontSize: '0.74rem' }}>
                               undo newer first
                             </span>
                           )
                         ) : index === 0 ? (
-                          <form action={splitTestIdentity}>
+                          <ActionForm action={splitTestIdentity}>
                             <input type="hidden" name="projectId" value={projectId} />
                             <input type="hidden" name="testId" value={testId} />
                             <input
@@ -501,7 +498,7 @@ export default async function TestDetailPage({
                             <button type="submit" className="btn btn-ghost">
                               split
                             </button>
-                          </form>
+                          </ActionForm>
                         ) : (
                           <span className="muted" style={{ fontSize: '0.74rem' }}>
                             split newer first
@@ -531,21 +528,30 @@ export default async function TestDetailPage({
                 history into this one. The other identity is consumed; this page keeps both
                 histories.
               </p>
-              <form action={mergeTestIdentity} className="row-between" style={{ gap: '0.6rem' }}>
+              <ActionForm
+                action={mergeTestIdentity}
+                className="row-between"
+                style={{ gap: '0.6rem' }}
+              >
                 <input type="hidden" name="projectId" value={projectId} />
                 <input type="hidden" name="testId" value={testId} />
-                <select name="sourceId" required aria-label="Test to fold in" style={{ flex: 1 }}>
+                <FormSelect
+                  name="sourceId"
+                  required
+                  aria-label="Test to fold in"
+                  style={{ flex: 1 }}
+                >
                   <option value="">Choose the test to fold in…</option>
                   {mergeCandidates.map((candidate) => (
                     <option key={candidate.id} value={candidate.id}>
                       {candidate.title} — {candidate.filePath}
                     </option>
                   ))}
-                </select>
+                </FormSelect>
                 <button type="submit" className="btn btn-ghost">
                   merge
                 </button>
-              </form>
+              </ActionForm>
             </div>
           ) : null}
         </div>
