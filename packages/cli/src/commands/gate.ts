@@ -1,4 +1,4 @@
-import { detectCi } from '@flakemetry/sdk'
+import { describeAnswer, detectCi } from '@flakemetry/sdk'
 
 import type { CommandModule } from '../registry'
 
@@ -54,17 +54,17 @@ export type GateOutcome =
   | { ok: true; gate: Gate; markdown: string }
   | { ok: false; retry: boolean; reason: string; hint?: string }
 
-const refusal = (error: string | undefined): { reason: string; hint?: string } => {
-  if (error === 'invalid_commit_sha') {
+const refusal = (answer: string): { reason: string; hint?: string } => {
+  if (answer.includes('invalid_commit_sha')) {
     return {
       reason: 'the server refused the commit sha',
       hint: 'pass 7 to 40 hexadecimal characters with --commit',
     }
   }
-  if (error === 'invalid_base_branch') {
+  if (answer.includes('invalid_base_branch')) {
     return { reason: 'the server refused the base branch', hint: 'pass a branch name with --base' }
   }
-  return { reason: 'the server refused the request' }
+  return { reason: answer }
 }
 
 export const fetchGate = async (query: GateQuery): Promise<GateOutcome> => {
@@ -87,8 +87,7 @@ export const fetchGate = async (query: GateQuery): Promise<GateOutcome> => {
   }
 
   if (response.status === 400) {
-    const answer = (await response.json().catch(() => null)) as { error?: string } | null
-    return { ok: false, retry: false, ...refusal(answer?.error) }
+    return { ok: false, retry: false, ...refusal(await describeAnswer(response, query.token)) }
   }
   if (response.status === 403) {
     return {
@@ -110,7 +109,7 @@ export const fetchGate = async (query: GateQuery): Promise<GateOutcome> => {
     return {
       ok: false,
       retry: response.status === 429 || response.status >= 500,
-      reason: `the server answered ${response.status}`,
+      reason: await describeAnswer(response, query.token),
     }
   }
 

@@ -332,6 +332,17 @@ describe('fetchFlaky', () => {
     if (!outcome.ok) expect(outcome.hint).toContain('read')
   })
 
+  it('gives the reason of any other refusal', async () => {
+    const answer = { error: 'rate_limited', message: 'wait a minute' }
+
+    const outcome = await fetchFlaky({ ...base, fetchImpl: jsonResponse(answer, 429) })
+
+    expect(outcome).toEqual({
+      ok: false,
+      reason: 'the server answered 429: rate_limited: wait a minute',
+    })
+  })
+
   it('distinguishes a rejected token from a wrong scope', async () => {
     const outcome = await fetchFlaky({ ...base, fetchImpl: jsonResponse({}, 401) })
 

@@ -54,6 +54,17 @@ describe('setQuarantineState', () => {
     if (!outcome.ok) expect(outcome.reason).toContain('no such test')
   })
 
+  it('gives the reason of any other refusal', async () => {
+    const answer = { error: 'invalid_payload', issues: [{ path: 'reason', message: 'too long' }] }
+
+    const outcome = await setQuarantineState({ ...base, fetchImpl: jsonResponse(answer, 400) })
+
+    expect(outcome).toEqual({
+      ok: false,
+      reason: 'the server answered 400: invalid_payload: reason: too long',
+    })
+  })
+
   it('escapes a test id rather than pasting it into the path', async () => {
     const fetchImpl = jsonResponse({ quarantined: true })
 

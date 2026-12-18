@@ -176,6 +176,22 @@ describe('fetchGate', () => {
     })
   })
 
+  it.each([400, 500])(
+    'gives the reason the server answered %i, without the token',
+    async (status) => {
+      const answer = { error: 'invalid_strictness', message: `asked with ${query.token}` }
+
+      const outcome = await fetchGate({ ...query, fetchImpl: sequence(() => json(answer, status)) })
+
+      expect(outcome).toMatchObject({ ok: false, retry: status === 500 })
+      expect(outcome).toHaveProperty(
+        'reason',
+        expect.stringContaining(`the server answered ${status}: invalid_strictness: asked with `),
+      )
+      expect(JSON.stringify(outcome)).not.toContain(query.token)
+    },
+  )
+
   it('reports a network failure rather than throwing', async () => {
     const fetchImpl = sequence(() => {
       throw new Error('ECONNREFUSED')
