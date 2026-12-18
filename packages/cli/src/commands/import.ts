@@ -11,6 +11,7 @@ import {
 import { IngestClient, type IngestResult, reasonOf } from '@flakemetry/sdk'
 
 import type { CommandModule } from '../registry'
+import { reportFolders } from '../report-folder'
 
 export interface HistoricalFile {
   path: string
@@ -167,6 +168,7 @@ export interface ImportSummary {
 
 export interface RunImportParams {
   plan: ImportPlan
+  folders?: readonly string[]
   endpoint: string
   token: string
   variant?: string | null
@@ -182,7 +184,8 @@ const sendReport = async (
   params: RunImportParams,
 ): Promise<IngestResult> => {
   try {
-    const batch = junitToIngestBatch(parseJunitXml(readFileSync(run.path, 'utf8')), {
+    const { folders } = params
+    const batch = junitToIngestBatch(parseJunitXml(readFileSync(run.path, 'utf8'), { folders }), {
       idempotencyKey: run.idempotencyKey,
       resource: {
         ciProvider: params.ciProvider ?? 'local',
@@ -243,6 +246,10 @@ export const importCommand: CommandModule = {
       .argument('<directory>', 'directory to search for .xml reports')
       .option('--endpoint <url>', 'ingestion endpoint (overrides FLAKEMETRY_ENDPOINT)')
       .option('--token <token>', 'ingest token (overrides FLAKEMETRY_TOKEN)')
+      .option(
+        '--root-dir <dir>',
+        'folder the tests ran in, taken off the absolute paths in a report (default: the current folder)',
+      )
       .option('--manifest <file>', 'JSON map of report path to { commitSha, branch, startedAt }')
       .option('--branch <name>', 'branch to record when the manifest does not say', 'main')
       .option('--variant <name>', 'browser, platform or target these reports came from')
@@ -251,6 +258,7 @@ export const importCommand: CommandModule = {
         async (
           directory: string,
           options: {
+            rootDir?: string
             endpoint?: string
             token?: string
             manifest?: string
@@ -325,6 +333,7 @@ export const importCommand: CommandModule = {
 
           const summary = await runHistoricalImport({
             plan,
+            folders: reportFolders(context.cwd, options.rootDir),
             variant,
             endpoint,
             token,

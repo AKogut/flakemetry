@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites>
+  <testsuite name="/home/runner/work/app/app/phpunit.xml" tests="16" assertions="10" errors="4" failures="7" skipped="2" time="0.028865">
+    <testsuite name="unit" tests="11" assertions="9" errors="0" failures="7" skipped="2" time="0.027382">
+      <testsuite name="Acme\Tests\Unit\CartTest" file="/home/runner/work/app/app/tests/Unit/CartTest.php" tests="11" assertions="9" errors="0" failures="7" skipped="2" time="0.027382">
+        <testcase name="testAddsAnItem" file="/home/runner/work/app/app/tests/Unit/CartTest.php" line="7" class="Acme\Tests\Unit\CartTest" classname="Acme.Tests.Unit.CartTest" assertions="1" time="0.005758"/>
+        <testcase name="testRemovesAnItem" file="/home/runner/work/app/app/tests/Unit/CartTest.php" line="8" class="Acme\Tests\Unit\CartTest" classname="Acme.Tests.Unit.CartTest" assertions="1" time="0.013867">
+          <failure type="PHPUnit\Framework\ExpectationFailedException">Acme\Tests\Unit\CartTest::testRemovesAnItem
+Failed asserting that 1 is identical to 0.
+
+/home/runner/work/app/app/tests/Unit/CartTest.php:8</failure>
+        </testcase>
+        <testcase name="testRemovesWithAMessage" file="/home/runner/work/app/app/tests/Unit/CartTest.php" line="9" class="Acme\Tests\Unit\CartTest" classname="Acme.Tests.Unit.CartTest" assertions="1" time="0.000140">
+          <failure type="PHPUnit\Framework\ExpectationFailedException">Acme\Tests\Unit\CartTest::testRemovesWithAMessage
+the cart isn't empty
+Failed asserting that 1 is identical to 0.
+
+/home/runner/work/app/app/tests/Unit/CartTest.php:9</failure>
+        </testcase>
+        <testcase name="testComparesArrays" file="/home/runner/work/app/app/tests/Unit/CartTest.php" line="10" class="Acme\Tests\Unit\CartTest" classname="Acme.Tests.Unit.CartTest" assertions="1" time="0.003740">
+          <failure type="PHPUnit\Framework\ExpectationFailedException">Acme\Tests\Unit\CartTest::testComparesArrays
+Failed asserting that two arrays are identical.
+--- Expected
++++ Actual
+@@ @@
+ Array &amp;0 [
+-    'a' =&gt; 1,
++    'a' =&gt; 2,
+ ]
+
+/home/runner/work/app/app/tests/Unit/CartTest.php:10</failure>
+        </testcase>
+        <testcase name="testComparesStrings" file="/home/runner/work/app/app/tests/Unit/CartTest.php" line="11" class="Acme\Tests\Unit\CartTest" classname="Acme.Tests.Unit.CartTest" assertions="1" time="0.000735">
+          <failure type="PHPUnit\Framework\ExpectationFailedException">Acme\Tests\Unit\CartTest::testComparesStrings
+Failed asserting that two strings are equal.
+--- Expected
++++ Actual
+@@ @@
+ 'one\n
+-two'
++three'
+
+/home/runner/work/app/app/tests/Unit/CartTest.php:11</failure>
+        </testcase>
+        <testsuite name="Acme\Tests\Unit\CartTest::testTakesThePrice" tests="4" assertions="4" errors="0" failures="3" skipped="0" time="0.001135">
+          <testcase name="testTakesThePrice with data set &quot;it's free&quot;" file="/home/runner/work/app/app/tests/Unit/CartTest.php" line="13" class="Acme\Tests\Unit\CartTest" classname="Acme.Tests.Unit.CartTest" assertions="1" time="0.000565"/>
+          <testcase name="testTakesThePrice with data set &quot;too &quot;dear&quot;&quot;" file="/home/runner/work/app/app/tests/Unit/CartTest.php" line="13" class="Acme\Tests\Unit\CartTest" classname="Acme.Tests.Unit.CartTest" assertions="1" time="0.000123">
+            <failure type="PHPUnit\Framework\ExpectationFailedException">Acme\Tests\Unit\CartTest::testTakesThePrice with data set "too "dear""
+Failed asserting that 500 is less than 100.
+
+/home/runner/work/app/app/tests/Unit/CartTest.php:13</failure>
+          </testcase>
+          <testcase name="testTakesThePrice with data set #0" file="/home/runner/work/app/app/tests/Unit/CartTest.php" line="13" class="Acme\Tests\Unit\CartTest" classname="Acme.Tests.Unit.CartTest" assertions="1" time="0.000132">
+            <failure type="PHPUnit\Framework\ExpectationFailedException">Acme\Tests\Unit\CartTest::testTakesThePrice with data set #0
+Failed asserting that 700 is less than 100.
+
+/home/runner/work/app/app/tests/Unit/CartTest.php:13</failure>
+          </testcase>
+          <testcase name="testTakesThePrice with data set &quot;two&#10;lines&quot;" file="/home/runner/work/app/app/tests/Unit/CartTest.php" line="13" class="Acme\Tests\Unit\CartTest" classname="Acme.Tests.Unit.CartTest" assertions="1" time="0.000314">
+            <failure type="PHPUnit\Framework\ExpectationFailedException">Acme\Tests\Unit\CartTest::testTakesThePrice with data set "two
+lines"
+Failed asserting that 900 is less than 100.
+
+/home/runner/work/app/app/tests/Unit/CartTest.php:13</failure>
+          </testcase>
+        </testsuite>
+        <testcase name="testAppliesACoupon" file="/home/runner/work/app/app/tests/Unit/CartTest.php" line="15" class="Acme\Tests\Unit\CartTest" classname="Acme.Tests.Unit.CartTest" assertions="0" time="0.001074">
+          <skipped/>
+        </testcase>
+        <testcase name="testIsIncomplete" file="/home/runner/work/app/app/tests/Unit/CartTest.php" line="16" class="Acme\Tests\Unit\CartTest" classname="Acme.Tests.Unit.CartTest" assertions="0" time="0.000934">
+          <skipped/>
+        </testcase>
+      </testsuite>
+    </testsuite>
+    <testsuite name="feature" tests="5" assertions="1" errors="4" failures="0" skipped="0" time="0.001484">
+      <testsuite name="Acme\Tests\Feature\CheckoutTest" file="/home/runner/work/app/app/tests/Feature/CheckoutTest.php" tests="5" assertions="1" errors="4" failures="0" skipped="0" time="0.001484">
+        <testcase name="testPaysByCard" file="/home/runner/work/app/app/tests/Feature/CheckoutTest.php" line="6" class="Acme\Tests\Feature\CheckoutTest" classname="Acme.Tests.Feature.CheckoutTest" assertions="1" time="0.000544"/>
+        <testcase name="testRefunds" file="/home/runner/work/app/app/tests/Feature/CheckoutTest.php" line="7" class="Acme\Tests\Feature\CheckoutTest" classname="Acme.Tests.Feature.CheckoutTest" assertions="0" time="0.000571">
+          <error type="RuntimeException">Acme\Tests\Feature\CheckoutTest::testRefunds
+RuntimeException: the bank said no
+
+/home/runner/work/app/app/tests/Feature/CheckoutTest.php:7</error>
+        </testcase>
+        <testcase name="testRefundsSilently" file="/home/runner/work/app/app/tests/Feature/CheckoutTest.php" line="8" class="Acme\Tests\Feature\CheckoutTest" classname="Acme.Tests.Feature.CheckoutTest" assertions="0" time="0.000064">
+          <error type="RuntimeException">Acme\Tests\Feature\CheckoutTest::testRefundsSilently
+RuntimeException: 
+
+/home/runner/work/app/app/tests/Feature/CheckoutTest.php:8</error>
+        </testcase>
+        <testcase name="testWrapsACause" file="/home/runner/work/app/app/tests/Feature/CheckoutTest.php" line="9" class="Acme\Tests\Feature\CheckoutTest" classname="Acme.Tests.Feature.CheckoutTest" assertions="0" time="0.000163">
+          <error type="LogicException">Acme\Tests\Feature\CheckoutTest::testWrapsACause
+LogicException: outer
+
+/home/runner/work/app/app/tests/Feature/CheckoutTest.php:9</error>
+        </testcase>
+        <testcase name="testDividesByZero" file="/home/runner/work/app/app/tests/Feature/CheckoutTest.php" line="10" class="Acme\Tests\Feature\CheckoutTest" classname="Acme.Tests.Feature.CheckoutTest" assertions="0" time="0.000143">
+          <error type="DivisionByZeroError">Acme\Tests\Feature\CheckoutTest::testDividesByZero
+DivisionByZeroError: Division by zero
+
+/home/runner/work/app/app/tests/Feature/CheckoutTest.php:10</error>
+        </testcase>
+      </testsuite>
+    </testsuite>
+  </testsuite>
+</testsuites>

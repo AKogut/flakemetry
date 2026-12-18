@@ -9,6 +9,7 @@ import {
   totalDurationMs,
 } from './ingestion'
 import { CONVENTIONS_VERSION } from './otel'
+import { pathInside } from './paths'
 
 export interface JunitExecution {
   filePath: string
@@ -34,12 +35,15 @@ interface XmlNode {
 }
 
 interface Suite {
-  name: string
+  names: readonly string[]
   node: XmlNode
+  isRoot: boolean
 }
 
 const UNTITLED = '(no title)'
 const UNKNOWN_FILE = 'unknown'
+const NODE_TEST = 'test'
+const PHPUNIT_ASSERTION = 'Failed asserting that '
 const NUL = '\u0000'
 
 const parser = new XMLParser({
@@ -70,18 +74,35 @@ const textOf = (value: unknown): string => {
 const objectOf = (node: unknown): XmlNode =>
   (typeof node === 'object' && node !== null ? node : {}) as XmlNode
 
+const childrenOf = (node: XmlNode, ...tags: string[]): XmlNode[] =>
+  tags.flatMap((tag) => asArray(node[tag])).map(objectOf)
+
+const makePathsLocal = (node: XmlNode, folders: readonly string[]): void => {
+  for (const name of ['@_file', '@_classname', '@_name']) {
+    const text = node[name]
+    if (typeof text !== 'string') continue
+    for (const folder of folders) {
+      const inside = pathInside(folder, text)
+      if (inside !== null) node[name] = inside
+    }
+  }
+  for (const child of childrenOf(node, 'testsuites', 'testsuite', 'testcase')) {
+    makePathsLocal(child, folders)
+  }
+}
+
 const suitesIn = (parent: XmlNode, outerNames: readonly string[] = []): Suite[] =>
-  asArray(parent.testsuite).flatMap((child) => {
-    const node = objectOf(child)
+  childrenOf(parent, 'testsuite').flatMap((node) => {
     const names = [...outerNames, attr(node, 'name') ?? ''].filter(Boolean)
-    return [{ name: names.join(' > '), node }, ...suitesIn(node, names)]
+    return [{ names, node, isRoot: false }, ...suitesIn(node, names)]
   })
 
 const collectSuites = (doc: XmlNode): Suite[] => {
   if (doc.testsuites == null) return suitesIn(doc)
-  return asArray(doc.testsuites)
-    .map(objectOf)
-    .flatMap((root) => [{ name: '', node: root }, ...suitesIn(root)])
+  return childrenOf(doc, 'testsuites').flatMap((node) => [
+    { names: [], node, isRoot: true },
+    ...suitesIn(node),
+  ])
 }
 
 const isReadableTime = (timestamp: string | undefined): timestamp is string =>
@@ -94,17 +115,15 @@ const durationOf = (node: XmlNode): number => {
 
 const timeSpentIn = (node: XmlNode): number =>
   durationOf(node) ||
-  [...asArray(node.testsuite), ...asArray(node.testcase)]
-    .map(objectOf)
-    .reduce((total, child) => total + timeSpentIn(child), 0)
+  childrenOf(node, 'testsuite', 'testcase').reduce((total, child) => total + timeSpentIn(child), 0)
 
 const runDurationOf = (doc: XmlNode, startedAt: string | null): number => {
-  const suites = asArray(doc.testsuite).map(objectOf)
-  const roots = asArray(doc.testsuites).map(objectOf)
+  const suites = childrenOf(doc, 'testsuite')
+  const roots = childrenOf(doc, 'testsuites')
   const total = [...roots, ...suites].reduce((sum, node) => sum + timeSpentIn(node), 0)
   if (startedAt === null || roots.some((root) => durationOf(root) > 0)) return total
 
-  const outermost = [...suites, ...roots.flatMap((root) => asArray(root.testsuite).map(objectOf))]
+  const outermost = [...suites, ...roots.flatMap((root) => childrenOf(root, 'testsuite'))]
   const lastEnd = outermost.reduce((latest, suite) => {
     const timestamp = attr(suite, 'timestamp')
     const end = isReadableTime(timestamp) ? Date.parse(timestamp) + timeSpentIn(suite) : Number.NaN
@@ -117,16 +136,34 @@ const runDurationOf = (doc: XmlNode, startedAt: string | null): number => {
 const firstFilled = (...texts: (string | undefined)[]): string | undefined =>
   texts.find((text) => text?.trim())
 
+const textUnderPhpunitName = (text: string, testcase: XmlNode): string | null => {
+  const nameLine = `${attr(testcase, 'class')}::${attr(testcase, 'name')}\n`
+  const unixText = text.replaceAll('\r\n', '\n')
+  return unixText.startsWith(nameLine) ? unixText.slice(nameLine.length) : null
+}
+
+const phpunitMessageIn = (text: string): string => {
+  const lines = text.split('\n')
+  const assertion = lines.findIndex((line) => line.startsWith(PHPUNIT_ASSERTION))
+  return lines
+    .slice(0, Math.max(assertion, 0) + 1)
+    .join('\n')
+    .trimEnd()
+}
+
 const errorFrom = (
   node: unknown,
+  testcase: XmlNode,
   fallbackMessage: string,
 ): { type: string | null; message: string; stack: string | null } => {
   const object = objectOf(node)
   const text = textOf(object.stackTrace) || textOf(node)
+  const phpunitText = textUnderPhpunitName(text, testcase)
+  const message = phpunitText === null ? text.split('\n')[0] : phpunitMessageIn(phpunitText)
   return {
     type: attr(object, 'type') ?? null,
-    message: firstFilled(attr(object, 'message'), text.split('\n')[0]) ?? fallbackMessage,
-    stack: text || null,
+    message: firstFilled(attr(object, 'message'), message) ?? fallbackMessage,
+    stack: (phpunitText ?? text) || null,
   }
 }
 
@@ -134,21 +171,35 @@ type CaseIdentity = Pick<JunitExecution, 'filePath' | 'suite' | 'title'>
 
 const failedAttempts = (
   identity: CaseIdentity,
-  nodes: unknown,
+  testcase: XmlNode,
+  tag: string,
   fallbackMessage: string,
 ): JunitExecution[] =>
-  asArray(nodes).map((node) => ({
+  asArray(testcase[tag]).map((node) => ({
     ...identity,
     durationMs: durationOf(objectOf(node)),
     status: 'fail' as const,
-    error: errorFrom(node, fallbackMessage),
+    error: errorFrom(node, testcase, fallbackMessage),
   }))
 
 const pathOf = (classname: string): string =>
   classname.includes('/') ? classname : classname.replace(/\./g, '/')
 
-const identityOf = (testcase: XmlNode, suiteName: string): CaseIdentity => {
+const isFromOldNode = (testcase: XmlNode, { node }: Suite): boolean =>
+  attr(testcase, 'classname') === NODE_TEST &&
+  attr(testcase, 'file') === undefined &&
+  attr(node, 'disabled') !== undefined
+
+const withQuotes = (text: string): string => text.replaceAll('&quot;', '"')
+
+const identityOf = (testcase: XmlNode, from: Suite): CaseIdentity => {
   const title = (attr(testcase, 'name') ?? 'unknown test') || UNTITLED
+  if (isFromOldNode(testcase, from)) {
+    const suite = withQuotes(from.names.join('.')) || NODE_TEST
+    return { filePath: NODE_TEST, suite, title: withQuotes(title) }
+  }
+
+  const suiteName = from.names.join(' > ')
   const classname = attr(testcase, 'classname') ?? suiteName
   const filePath = attr(testcase, 'file') ?? pathOf(classname)
   if (filePath) return { filePath, suite: classname, title }
@@ -157,28 +208,28 @@ const identityOf = (testcase: XmlNode, suiteName: string): CaseIdentity => {
   return { filePath: pathOf(suite) || UNKNOWN_FILE, suite, title }
 }
 
-const mapCase = (testcase: XmlNode, suiteName: string): JunitExecution[] => {
-  const identity = identityOf(testcase, suiteName)
+const mapCase = (testcase: XmlNode, from: Suite): JunitExecution[] => {
+  const identity = identityOf(testcase, from)
   const base = { ...identity, durationMs: durationOf(testcase) }
   const reruns = (): JunitExecution[] => [
-    ...failedAttempts(identity, testcase.rerunFailure, 'test failed'),
-    ...failedAttempts(identity, testcase.rerunError, 'test errored'),
+    ...failedAttempts(identity, testcase, 'rerunFailure', 'test failed'),
+    ...failedAttempts(identity, testcase, 'rerunError', 'test errored'),
   ]
 
   if (testcase.failure != null) {
-    const error = errorFrom(asArray(testcase.failure)[0], 'test failed')
+    const error = errorFrom(asArray(testcase.failure)[0], testcase, 'test failed')
     return [{ ...base, status: 'fail', error }, ...reruns()]
   }
   if (testcase.error != null) {
-    const error = errorFrom(asArray(testcase.error)[0], 'test errored')
+    const error = errorFrom(asArray(testcase.error)[0], testcase, 'test errored')
     return [{ ...base, status: 'fail', error }, ...reruns()]
   }
   if (testcase.skipped != null || attr(testcase, 'status') === 'notrun') {
     return [{ ...base, status: 'skip', error: null }]
   }
   return [
-    ...failedAttempts(identity, testcase.flakyFailure, 'test failed'),
-    ...failedAttempts(identity, testcase.flakyError, 'test errored'),
+    ...failedAttempts(identity, testcase, 'flakyFailure', 'test failed'),
+    ...failedAttempts(identity, testcase, 'flakyError', 'test errored'),
     { ...base, status: 'pass', error: null },
   ]
 }
@@ -188,19 +239,24 @@ interface RetriedTest {
   attempts: number
 }
 
-export const parseJunitXml = (xml: string): JunitRun => {
+export interface JunitOptions {
+  folders?: readonly string[]
+}
+
+export const parseJunitXml = (xml: string, { folders = [] }: JunitOptions = {}): JunitRun => {
   const doc = parser.parse(xml.replaceAll(NUL, '')) as XmlNode
+  if (folders.length > 0) makePathsLocal(doc, folders)
   const suites = collectSuites(doc)
   const startedAt = suites.map(({ node }) => attr(node, 'timestamp')).find(isReadableTime) ?? null
   const executions: JunitExecution[] = []
 
-  for (const { name: suiteName, node: suite } of suites) {
+  for (const suite of suites) {
     const stillFailing = new Map<string, RetriedTest>()
-    for (const testcase of asArray(suite.testcase).map(objectOf)) {
+    for (const testcase of childrenOf(suite.node, 'testcase')) {
       let key = ''
       let test: RetriedTest | undefined
       let failed = false
-      for (const execution of mapCase(testcase, suiteName)) {
+      for (const execution of mapCase(testcase, suite)) {
         if (test === undefined) {
           key = [execution.filePath, execution.suite, execution.title].join('\u0000')
           test = stillFailing.get(key)
@@ -219,7 +275,7 @@ export const parseJunitXml = (xml: string): JunitRun => {
           retryOfIndex: test.firstIndex,
         })
       }
-      if (test !== undefined && failed) stillFailing.set(key, test)
+      if (test !== undefined && failed && !suite.isRoot) stillFailing.set(key, test)
       else stillFailing.delete(key)
     }
   }
