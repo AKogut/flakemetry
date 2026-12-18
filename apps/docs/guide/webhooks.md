@@ -34,7 +34,7 @@ The body is JSON:
 | `heading`, `summary` | The text a chat channel would show. `summary` is Markdown |
 | `url` | The page to open, or `null` when `FLAKEMETRY_DASHBOARD_URL` is not set. `ai_budget_spent` has none |
 | `fields` | Details as label and value pairs. Some events have none |
-| `dedupeKey` | What the event is about. The same event about the same test or signature has the same key. For a suite and for the budget the key also holds the day |
+| `dedupeKey` | What the event is about. The same event about the same test or signature has the same key. For a suite the key holds the project, the suite and the day, for the budget the project and the day |
 | `dedupeWindowMs` | Only in `ai_budget_spent`: how long the same key is not sent again, in milliseconds |
 
 `heading`, `summary` and `fields` are written for people, so their wording can change. Build on
@@ -47,7 +47,7 @@ Every request carries three headers:
 | Header | Contents |
 | --- | --- |
 | `X-Flakemetry-Event` | The event's name, as in the body |
-| `X-Flakemetry-Delivery` | The channel and the `dedupeKey` |
+| `X-Flakemetry-Delivery` | The channel and the `dedupeKey`. A character outside ASCII is percent-encoded, because a header cannot hold it |
 | `X-Flakemetry-Signature` | `t=<unix seconds>,v1=<hex hmac>` |
 
 The signature is HMAC-SHA256 over `` `${timestamp}.${rawBody}` `` using the secret shown

@@ -131,7 +131,7 @@ export const startNotifications = (
         { label: 'Fail rate', value: pct(payload.failRate) },
         { label: 'Baseline', value: pct(payload.baselineFailRate) },
       ],
-      dedupeKey: `suite_regressed:${payload.suite}:${payload.day}`,
+      dedupeKey: `suite_regressed:${payload.projectId}:${payload.suite}:${payload.day}`,
     })
   })
 
@@ -148,7 +148,7 @@ export const startNotifications = (
         { label: 'Avg duration', value: secs(payload.avgDurationMs) },
         { label: 'Baseline', value: secs(payload.baselineDurationMs) },
       ],
-      dedupeKey: `suite_slowed:${payload.suite}:${payload.day}`,
+      dedupeKey: `suite_slowed:${payload.projectId}:${payload.suite}:${payload.day}`,
     })
   })
 
