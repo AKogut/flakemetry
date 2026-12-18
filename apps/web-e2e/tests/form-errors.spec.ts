@@ -68,7 +68,7 @@ test('a policy value out of range names its field and keeps the other changes', 
   await expect(threshold).toHaveValue('1.5')
   await expect(page.getByLabel('Minimum samples')).toHaveValue('42')
   await expect(page.getByLabel('Auto-quarantine')).toHaveValue('on')
-  await expect(page.getByRole('row').filter({ hasText: '→ 42' })).toHaveCount(0)
+  await expect(page.getByRole('cell', { name: /→ 42$/ })).toHaveCount(0)
 })
 
 test('a repository that is not one comes back to the form', async ({ page, seeded }) => {
@@ -200,7 +200,15 @@ test('an error nobody can fix in the form shows a page with a way back', async (
 })
 
 test('an error outside a project shows the same page and can be tried again', async ({ page }) => {
-  await page.goto('/projects/not-a-project/runs')
+  await page.goto('/projects')
+  await page
+    .locator('input[name="orgId"]')
+    .first()
+    .evaluate((input: HTMLInputElement, id) => {
+      input.value = id
+    }, randomUUID())
+  await page.getByPlaceholder('New project name').first().fill('Not mine')
+  await page.getByRole('button', { name: 'Add project' }).first().click()
 
   await expect(page.getByRole('heading', { level: 1, name: 'Something went wrong' })).toBeVisible()
   await expect(page.getByRole('main')).toContainText('flakemetry')
