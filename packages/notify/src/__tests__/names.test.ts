@@ -71,7 +71,7 @@ describe('names in Slack', () => {
     (name) => {
       const { fields } = slackTexts(named(name))
 
-      expect(fields[0]?.text).toBe(`*Suite*\n\`${name.replace('>', '&gt;')}\``)
+      expect(fields[0]?.text).toBe(`*Suite*\n\`${name.replaceAll('>', '&gt;')}\``)
     },
   )
 
