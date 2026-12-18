@@ -4,7 +4,7 @@ import { MAX_SPANS_PER_TRACE } from '@flakemetry/contracts'
 import type { Prisma, PrismaClient } from '@prisma/client'
 
 import { IngestionQueue } from './queue'
-import { scrubStagedSpan } from './scrub'
+import { scrubStagedSpan, storable } from './scrub'
 
 export const OTLP_TRANSACTION_LIMITS = { timeout: 120_000, maxWait: 15_000 }
 
@@ -81,7 +81,8 @@ export class OtlpStaging {
     this.maxSpansPerTrace = options.maxSpansPerTrace ?? MAX_SPANS_PER_TRACE
   }
 
-  async receive(input: ReceiveInput): Promise<ReceiveOutcome> {
+  async receive(received: ReceiveInput): Promise<ReceiveOutcome> {
+    const input = storable(received)
     return this.prisma.$transaction(async (tx) => {
       const [row] = await tx.$queryRaw<TraceRow[]>`
         INSERT INTO otlp_trace (id, org_id, project_id, trace_id)

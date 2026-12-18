@@ -64,14 +64,19 @@ history is on the **Data** page.
 ## What is stored
 
 Credentials that a test prints in an error, such as tokens, keys, passwords and logins in URLs, are
-taken out before the message and the stack are stored. They are found by their shape, so a secret
-that looks like an ordinary word stays. Email addresses, IP addresses and user names in home
-paths are kept, because they often say why a test failed. Test titles and file paths are stored as they are.
-What a model is sent has all of these removed, as
+taken out before the message and the stack are stored. They are found by their shape, or by the name
+in front of them: one that ends in `SECRET`, `KEY`, `TOKEN` or `PASSWORD` and is followed by `=` or
+`:`. Names such as `primaryKey` and `cacheKey` do not count, unless they are in capitals. A secret
+that looks like an ordinary word and has no such name stays. Email addresses, IP addresses and user
+names in home paths are kept, because they often say why a test failed. Test titles and file paths
+are stored as they are. What a model is sent has all of these removed, as
 [AI root-cause analysis](/concepts/ai-rca#what-the-model-is-sent) describes.
 
 This applies to what arrives from release `v2026.12.16.2` on. Errors stored by an earlier release
 stay as they were until retention or a deletion removes them.
+
+Postgres cannot store a NUL character or half of a surrogate pair. Each of them is stored as `�`,
+in an error and in every other text of a run.
 
 ## Retention
 
