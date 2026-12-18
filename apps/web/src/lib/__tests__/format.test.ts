@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 
 import {
   formatExecutionDuration,
+  formatMoney,
   formatPercent,
+  formatRate,
   formatTestDuration,
   formatWhen,
   suiteName,
@@ -100,5 +102,28 @@ describe('formatTestDuration', () => {
   it('tells a measured instant from a missing duration', () => {
     expect(formatTestDuration(0)).toBe('<1ms')
     expect(formatTestDuration(null)).toBe('—')
+  })
+})
+
+describe('formatRate', () => {
+  it.each([
+    [0.008, '$0.008'],
+    [0.0125, '$0.0125'],
+    [0.00000025, '$0.00000025'],
+    [75, '$75.00'],
+    [62.5, '$62.50'],
+    [0, '$0.00'],
+  ])('shows every decimal of %d', (rate, shown) => {
+    expect(formatRate(rate)).toBe(shown)
+  })
+})
+
+describe('formatMoney', () => {
+  it.each([
+    [0.008, '$0.01'],
+    [12, '$12.00'],
+    [1234.567, '$1,234.57'],
+  ])('keeps two decimals of %d', (total, shown) => {
+    expect(formatMoney(total)).toBe(shown)
   })
 })

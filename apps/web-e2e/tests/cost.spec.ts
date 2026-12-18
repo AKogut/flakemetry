@@ -13,7 +13,9 @@ test('cost puts the price of retries on the test that needed them', async ({ pag
 
 test('cost says which rates it used and where to change them', async ({ page, seeded }) => {
   await page.goto(`${seeded.project}/cost`)
-  await expect(page.getByText('How this is worked out.')).toBeVisible()
+  const explanation = page.getByText('How this is worked out.').locator('..')
+  await expect(explanation).toContainText('$0.008 per CI minute')
+  await expect(explanation).toContainText('$75.00 per developer hour')
 
   await page.getByRole('link', { name: 'Change them in policy' }).click()
 

@@ -1,7 +1,9 @@
 import { getPrismaClient } from '@flakemetry/db'
 import { BADGE_VARIANTS, getBadgeMetrics, toBadge } from '@flakemetry/queries'
+import { headers } from 'next/headers'
 
 import { disableBadges, rotateBadgeToken } from '@/lib/actions/badges'
+import { publicApiUrl, publicDashboardUrl } from '@/lib/addresses'
 import { requireUser } from '@/lib/session'
 import { requireProjectAccess } from '@/lib/tenant'
 
@@ -26,10 +28,8 @@ export default async function BadgesPage({ params }: { params: Promise<{ project
   })
   const metrics = await getBadgeMetrics(prisma, projectId)
 
-  const apiBase = (process.env.FLAKEMETRY_PUBLIC_API_URL ?? 'http://localhost:4000').replace(
-    /\/$/,
-    '',
-  )
+  const apiBase = publicApiUrl(process.env)
+  const dashboardBase = publicDashboardUrl(process.env, await headers())
 
   return (
     <>
@@ -59,7 +59,7 @@ export default async function BadgesPage({ params }: { params: Promise<{ project
           {BADGE_VARIANTS.map((variant) => {
             const badge = toBadge(variant, metrics)
             const url = `${apiBase}/badge/${record.badgeToken}/${variant}.svg`
-            const markdown = `[![${badge.label}](${url})](${apiBase.replace(':4000', ':3000')}/projects/${projectId}/flaky)`
+            const markdown = `[![${badge.label}](${url})](${dashboardBase}/projects/${projectId}/flaky)`
             return (
               <div className="card" key={variant} style={{ marginBottom: '1rem' }}>
                 <div className="row-between">

@@ -80,3 +80,8 @@ a limit per address would ration every reader of every README together.
 Set `FLAKEMETRY_PUBLIC_API_URL` to the address a reader of your README would use. It defaults
 to `http://localhost:4000`, which is right for a local stack and wrong for anything a
 colleague opens.
+
+A click on a badge opens the flaky board. Set `FLAKEMETRY_DASHBOARD_URL` to the address of the
+dashboard, and the snippet links there. When it is not set, the snippet uses `AUTH_URL`, the
+address people sign in on. A snippet copied from a version before this one can link to the API
+instead: copy it again.

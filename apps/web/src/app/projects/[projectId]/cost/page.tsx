@@ -2,22 +2,12 @@ import { getPrismaClient } from '@flakemetry/db'
 import { getEffectiveProjectPolicy, getFlakinessCost } from '@flakemetry/queries'
 
 import { MiniTrend } from '@/components/mini-trend'
-import { suiteName } from '@/lib/format'
+import { formatMoney, formatRate, suiteName } from '@/lib/format'
 import { requireProjectViewer } from '@/lib/viewer'
 
 const prisma = getPrismaClient()
 
 const WINDOWS = [7, 14, 30]
-
-const money = (value: number): string =>
-  new Intl.NumberFormat('en', {
-    style: 'currency',
-    currency: 'USD',
-    maximumFractionDigits: 0,
-  }).format(value)
-
-const preciseMoney = (value: number): string =>
-  new Intl.NumberFormat('en', { style: 'currency', currency: 'USD' }).format(value)
 
 const hours = (ms: number): string => {
   const minutes = ms / 60_000
@@ -89,7 +79,7 @@ export default async function CostPage({
           <div className="kpi-grid">
             <div className="card kpi">
               <div className="muted">Total</div>
-              <div className="kpi-value">{money(cost.totals.totalSpend)}</div>
+              <div className="kpi-value">{formatMoney(cost.totals.totalSpend)}</div>
               <div className="muted" style={{ fontSize: '0.8rem' }}>
                 over {days} days
               </div>
@@ -99,19 +89,19 @@ export default async function CostPage({
               <div className="kpi-value">{hours(cost.totals.rerunMs)}</div>
               <div className="muted" style={{ fontSize: '0.8rem' }}>
                 {cost.totals.rerunCount} {cost.totals.rerunCount === 1 ? 'retry' : 'retries'} ·{' '}
-                {preciseMoney(cost.totals.ciSpend)}
+                {formatMoney(cost.totals.ciSpend)}
               </div>
             </div>
             <div className="card kpi">
               <div className="muted">Interruptions</div>
               <div className="kpi-value">{cost.totals.flakyOccurrences}</div>
               <div className="muted" style={{ fontSize: '0.8rem' }}>
-                {preciseMoney(cost.totals.peopleSpend)} of people&apos;s time
+                {formatMoney(cost.totals.peopleSpend)} of people&apos;s time
               </div>
             </div>
             <div className="card kpi">
               <div className="muted">Avoided by quarantine</div>
-              <div className="kpi-value">{money(cost.avoided.peopleSpend)}</div>
+              <div className="kpi-value">{formatMoney(cost.avoided.peopleSpend)}</div>
               <div className="muted" style={{ fontSize: '0.8rem' }}>
                 {cost.avoided.quarantinedTests} test
                 {cost.avoided.quarantinedTests === 1 ? '' : 's'} no longer blocking
@@ -123,10 +113,10 @@ export default async function CostPage({
             <strong>How this is worked out.</strong> The retry wall-clock is measured, and counts
             only attempts that followed a failed attempt of the same test. Everything in money is
             that measurement times these rates:{' '}
-            <span className="mono">{preciseMoney(rates.ciMinuteCost)}</span> per CI minute (
+            <span className="mono">{formatRate(rates.ciMinuteCost)}</span> per CI minute (
             {effective.ciMinuteCost.source}),{' '}
-            <span className="mono">{preciseMoney(rates.developerHourCost)}</span> per developer hour
-            ({effective.developerHourCost.source}), and{' '}
+            <span className="mono">{formatRate(rates.developerHourCost)}</span> per developer hour (
+            {effective.developerHourCost.source}), and{' '}
             <span className="mono">{rates.investigationMinutes} min</span> assumed per interruption
             ({effective.investigationMinutes.source}).{' '}
             {canChangeRates ? (
@@ -177,7 +167,7 @@ export default async function CostPage({
                       {hours(offender.rerunMs)}
                     </td>
                     <td data-label="Interruptions">{offender.flakyOccurrences}</td>
-                    <td data-label="Cost">{preciseMoney(offender.spend)}</td>
+                    <td data-label="Cost">{formatMoney(offender.spend)}</td>
                   </tr>
                 ))}
               </tbody>
