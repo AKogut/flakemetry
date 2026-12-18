@@ -25,10 +25,12 @@ A transparent Beta-Binomial model with exponential time-decay, fed by named sign
 - Ceiling on raw accuracy versus a trained model — accepted; ML-derived *signals* can feed the same transparent aggregation later without changing the surface.
 - Requires a stable test identity to attribute history correctly, making the identity engine a hard dependency.
 
-## Implementation status (`model_version` 0.5.0)
+## Implementation status (`model_version` 0.6.0)
 
 Score is a weighted blend of six signals: `same_sha_variance` 0.40 (strongest — different results on one commit), Bayesian `instability` 0.20 (Beta-Binomial with 14-day exponential decay), `flip_rate` 0.15, `entropy` 0.10, `pass_on_rerun_rate` 0.10, `fail_isolation` 0.05. `fail_isolation` distinguishes a test that fails **alone** (test-specific, more suspicious) from one failing alongside a broken run (environmental) using the count of failing tests per run.
 
 Failures that say nothing about one test are left out before the signals are computed: those of a run where most of the suite failed, and those many tests shared with one error while the test passed on the same commit elsewhere. Each is counted in a reason code of its own.
+
+A run that names no commit (`0000000`, or any other SHA of only zeros) shares its code with no other run, so the results of two such runs are never compared as one commit. The retries inside one of them still are.
 
 Reason codes are emitted for each triggered signal, with a `STABLE` floor so every score carries at least one explanation. Scoring runs over a bounded recent window (500 executions) so cost is constant per update rather than growing with total history; because re-processing a batch is idempotent, the window is recomputed from current state rather than folded incrementally.

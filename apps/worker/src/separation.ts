@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
-import type { IngestRunBatch } from '@flakemetry/contracts'
+import { type IngestRunBatch, isKnownCommit } from '@flakemetry/contracts'
 import {
   type ExistingIdentity,
   findAliasesOfOtherTests,
@@ -15,7 +15,6 @@ import type { RollupContext } from './rollups'
 
 type Transaction = Prisma.TransactionClient
 
-const UNKNOWN_COMMIT = '0000000'
 const SAME_CODE_RUNS = 1_000
 const DAYS_MOVED_BY_ONE_RUN = 25_000
 
@@ -26,7 +25,7 @@ export interface ReportedRun {
 
 const runsOfTheSameCode = ({ resource }: ReportedRun): Prisma.Sql | null => {
   const { ciProvider, ciRunId, commitSha, branch } = resource
-  if (ciProvider !== 'local' && commitSha !== UNKNOWN_COMMIT) {
+  if (ciProvider !== 'local' && isKnownCommit(commitSha)) {
     return Prisma.sql`r.commit_sha = ${commitSha} AND r.ci_provider <> 'local'`
   }
   if (!ciRunId) return null

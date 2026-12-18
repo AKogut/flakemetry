@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
+import { UNKNOWN_COMMIT } from '@flakemetry/contracts'
 import { createPrismaClient } from '@flakemetry/db'
 import { afterAll, describe, expect, it } from 'vitest'
 
@@ -313,6 +314,48 @@ describe.skipIf(!hasDb)('getFlakeBisect', () => {
     expect(bisect.suspects).toEqual([])
     expect(bisect.window?.lastGoodRun?.commitSha).toBe('nightly')
     expect(bisect.window?.firstBadRun.commitSha).toBe('nightly')
+  })
+
+  describe('with runs that name no commit', () => {
+    const known = (index: number, status: 'pass' | 'fail') => ({ sha: `commit${index}`, status })
+    const unknown = (status: 'pass' | 'fail') => ({ sha: UNKNOWN_COMMIT, status })
+    const greens = [0, 1, 2, 3, 4, 5].map((index) => known(index, 'pass'))
+
+    it('does not say the code stayed the same when no run names its commit', async () => {
+      const { projectId, identityId } = await seedHistory([
+        ...greens.map(() => unknown('pass')),
+        unknown('fail'),
+      ])
+
+      const bisect = await getFlakeBisect(prisma, projectId, identityId)
+
+      expect(bisect).toMatchObject({ verdict: 'inconclusive', window: null, suspects: [] })
+      expect(bisect.reason).toContain('no run of this test names its commit')
+    })
+
+    it('looks past them to the commits that are known', async () => {
+      const { projectId, identityId } = await seedHistory([
+        ...greens,
+        unknown('fail'),
+        unknown('pass'),
+        known(7, 'fail'),
+      ])
+
+      const bisect = await getFlakeBisect(prisma, projectId, identityId)
+
+      expect(bisect.verdict).toBe('identified')
+      expect(bisect.window?.lastGoodRun?.commitSha).toBe('commit5')
+      expect(bisect.suspects.map(({ commitSha }) => commitSha)).toEqual(['commit7'])
+    })
+
+    it('does not say a test never failed when it failed only in them', async () => {
+      const { projectId, identityId } = await seedHistory([...greens, unknown('fail')])
+
+      const bisect = await getFlakeBisect(prisma, projectId, identityId)
+
+      expect(bisect.verdict).toBe('inconclusive')
+      expect(bisect.reason).toContain('failed only in runs that name no commit')
+    })
   })
 
   it('names no onset when the only failure came in a mass failure', async () => {

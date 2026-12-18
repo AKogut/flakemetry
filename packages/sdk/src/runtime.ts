@@ -7,6 +7,7 @@ import {
   MAX_ARTIFACT_BYTES,
   type RunTrigger,
   type TestStatus,
+  UNKNOWN_COMMIT,
 } from '@flakemetry/contracts'
 
 import { uploadArtifacts } from './artifacts'
@@ -152,8 +153,6 @@ const shardFromEnv = (env: Env): ShardInfo | null => {
 
 const usableShard = (shard: ShardInfo | null | undefined): ShardInfo | null =>
   shard && shard.total > 1 && shard.current >= 1 && shard.current <= shard.total ? shard : null
-
-const UNKNOWN_COMMIT = '0000000'
 
 const resolveCommit = (...candidates: (string | undefined)[]): string => {
   const named = candidates.flatMap((candidate) => candidate?.trim() || [])

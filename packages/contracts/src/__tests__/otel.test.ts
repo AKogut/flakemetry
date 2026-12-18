@@ -189,6 +189,141 @@ describe('otlpToIngestBatch', () => {
     expect(batch.executions[1]?.retryOfIndex).toBe(0)
   })
 
+  describe('linking a retry to the attempt it repeats', () => {
+    interface Case {
+      test: string
+      from: number
+      to: number
+      status?: string
+      attempt?: number
+      index?: number
+      retryOf?: number | string
+    }
+
+    const linksOf = (cases: readonly Case[]) => {
+      const { resource, scopeSpans } = request().resourceSpans[0]!
+      const [run, template] = scopeSpans[0]!.spans
+      const attribute = (key: string, value: number | string | undefined) =>
+        value === undefined ? [] : [{ key, value: typeof value === 'number' ? i(value) : s(value) }]
+      const spans = [
+        run!,
+        ...cases.map((testCase, position) => ({
+          ...template!,
+          spanId: String(position).padStart(16, '0'),
+          startTimeUnixNano: nano(testCase.from),
+          endTimeUnixNano: nano(testCase.to),
+          attributes: [
+            ...attribute(SPAN_ATTR.fingerprint, testCase.test),
+            ...attribute(SPAN_ATTR.title, testCase.test),
+            ...attribute(SPAN_ATTR.filePath, 'a.spec.ts'),
+            ...attribute(SPAN_ATTR.status, testCase.status ?? 'pass'),
+            ...attribute(SPAN_ATTR.attempt, testCase.attempt),
+            ...attribute(SPAN_ATTR.index, testCase.index),
+            ...attribute(SPAN_ATTR.retryOf, testCase.retryOf),
+          ],
+        })),
+      ]
+      const { executions } = otlpToIngestBatch(
+        otlpTraceRequestSchema.parse({ resourceSpans: [{ resource, scopeSpans: [{ spans }] }] }),
+      )
+      return cases.map((_, position) => {
+        const retry = executions.find(({ spanId }) => Number(spanId) === position)
+        const target = executions[retry?.retryOfIndex ?? -1]
+        return target ? Number(target.spanId) : null
+      })
+    }
+
+    const quickAndSlow: Case[] = [
+      { test: 'quick', from: 50, to: 55, status: 'fail', attempt: 1 },
+      { test: 'slow', from: 10, to: 58, attempt: 1 },
+      { test: 'quick', from: 60, to: 64, attempt: 2, retryOf: 0 },
+    ]
+
+    it('never links it to another test, with or without the index of each case', () => {
+      const numbered = quickAndSlow.map((testCase, index) => ({ ...testCase, index }))
+
+      expect(linksOf(quickAndSlow)).toEqual([null, null, 0])
+      expect(linksOf(numbered)).toEqual([null, null, 0])
+    })
+
+    it('does not take another failed test for the attempt, even when the index names it', () => {
+      const cases: Case[] = [
+        { test: 'other', from: 5, to: 20, status: 'fail', attempt: 1 },
+        { test: 'quick', from: 50, to: 55, status: 'fail', attempt: 1 },
+        { test: 'quick', from: 60, to: 64, attempt: 2, retryOf: 0 },
+      ]
+
+      expect(linksOf(cases)).toEqual([null, null, 1])
+      expect(linksOf(cases.map((testCase, index) => ({ ...testCase, index })))).toEqual([
+        null,
+        null,
+        null,
+      ])
+    })
+
+    it('tells apart retries that all name the first attempt and retries that name the last', () => {
+      const attempts: Case[] = [
+        { test: 'a', from: 10, to: 20, status: 'fail', attempt: 1 },
+        { test: 'a', from: 30, to: 40, status: 'fail', attempt: 2 },
+        { test: 'a', from: 50, to: 60, attempt: 3 },
+      ]
+      const naming = (...retryOf: (number | undefined)[]) =>
+        linksOf(attempts.map((attempt, index) => ({ ...attempt, retryOf: retryOf[index] })))
+
+      expect(naming(undefined, 7, 7)).toEqual([null, 0, 0])
+      expect(naming(undefined, 7, 9)).toEqual([null, 0, 1])
+      expect(naming(undefined, undefined, undefined)).toEqual([null, 0, 1])
+    })
+
+    it('keeps the retries of one test that ran several times side by side apart', () => {
+      expect(
+        linksOf([
+          { test: 'a', from: 10, to: 70, status: 'fail', attempt: 1 },
+          { test: 'a', from: 11, to: 60, status: 'fail', attempt: 1 },
+          { test: 'a', from: 12, to: 50, status: 'pass', attempt: 1 },
+          { test: 'a', from: 80, to: 90, attempt: 2, retryOf: 2 },
+          { test: 'a', from: 81, to: 91, attempt: 2, retryOf: 1 },
+        ]),
+      ).toEqual([null, null, null, 0, 1])
+    })
+
+    it('leaves a numbered retry without a link when its first attempt never arrived', () => {
+      expect(
+        linksOf([
+          { test: 'a', from: 10, to: 20, status: 'fail', attempt: 1, index: 4 },
+          { test: 'a', from: 30, to: 40, attempt: 2, index: 5, retryOf: 3 },
+        ]),
+      ).toEqual([null, null])
+    })
+
+    it('reads an index without attempts, and one it cannot read as no index', () => {
+      const [first, second] = [
+        { test: 'a', from: 10, to: 20, status: 'fail' },
+        { test: 'a', from: 30, to: 40 },
+      ]
+
+      expect(linksOf([first!, { ...second!, retryOf: 0 }])).toEqual([null, 0])
+      expect(linksOf([first!, { ...second!, retryOf: 'first' }])).toEqual([null, null])
+      expect(linksOf([first!, { ...second!, attempt: 2, retryOf: 'first' }])).toEqual([null, 0])
+    })
+
+    it('puts the attempts of one test that share a start time in their order', () => {
+      const req = request()
+      const { spans } = req.resourceSpans[0]!.scopeSpans[0]!
+      const [, first, second] = spans
+      second!.startTimeUnixNano = first!.startTimeUnixNano
+      second!.endTimeUnixNano = nano(500)
+      spans.splice(1, 2, second!, first!)
+
+      const { executions } = otlpToIngestBatch(otlpTraceRequestSchema.parse(req))
+
+      expect(executions.map(({ attempt, retryOfIndex }) => [attempt, retryOfIndex])).toEqual([
+        [1, undefined],
+        [2, 0],
+      ])
+    })
+  })
+
   it('lifts the exception event into a structured error', () => {
     const batch = otlpToIngestBatch(otlpTraceRequestSchema.parse(request()))
     expect(batch.executions[0]?.error).toEqual({

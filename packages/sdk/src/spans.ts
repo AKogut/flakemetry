@@ -89,7 +89,7 @@ export const emitRunSpans = (
   let lastEnd = runStart.getTime()
   let emitted = 1
 
-  for (const test of recorded) {
+  for (const [index, test] of recorded.entries()) {
     emitted += 1
     const endTime = new Date(test.startedAt.getTime() + test.durationMs)
     lastEnd = Math.max(lastEnd, endTime.getTime())
@@ -105,6 +105,7 @@ export const emitRunSpans = (
           [SPAN_ATTR.filePath]: test.filePath,
           [SPAN_ATTR.status]: test.status,
           [SPAN_ATTR.attempt]: test.attempt ?? 1,
+          [SPAN_ATTR.index]: index,
           [SPAN_ATTR.durationMs]: test.durationMs,
           ...(test.paramsHash
             ? {
