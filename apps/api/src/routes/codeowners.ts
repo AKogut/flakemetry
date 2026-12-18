@@ -24,7 +24,13 @@ export const registerCodeownersRoute = (app: FastifyInstance, deps: RouteDeps): 
 
     const parsed = codeownersUploadSchema.safeParse(request.body)
     if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_payload' })
+      return reply.code(400).send({
+        error: 'invalid_payload',
+        issues: parsed.error.issues.map((issue) => ({
+          path: issue.path.join('.'),
+          message: issue.message,
+        })),
+      })
     }
 
     const content = parsed.data.content.trim()

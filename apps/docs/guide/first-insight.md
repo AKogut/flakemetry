@@ -50,9 +50,10 @@ current file path.
 
 ## 5. Root-cause on failures
 
-For genuinely new failure signatures, the [AI RCA](/concepts/ai-rca) panel offers a
+For each failure signature, the [AI RCA](/concepts/ai-rca) panel offers a
 structured "likely cause + suggested action". Failures are normalized and clustered first,
-so only new signatures reach the model — root-cause without a per-failure LLM bill.
+so only a signature without an analysis reaches the model — root-cause without a per-failure
+LLM bill.
 
 ## 6. Guard your pull requests
 

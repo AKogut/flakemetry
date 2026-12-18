@@ -66,7 +66,7 @@ survives file moves and renames, not to a report
   which detects GitHub Actions only ([pytest](/guide/reporters#pytest)). The sticky PR
   comment ships as a GitHub Action. The quality gate ships as a GitHub Action and, for any other
   CI, as [`flakemetry gate`](/guide/cli#flakemetry-gate).
-- **Beyond detection.** Root-cause analysis of new failure signatures by Claude, a local Ollama
+- **Beyond detection.** Root-cause analysis of each failure signature by Claude, a local Ollama
   model or any OpenAI-compatible server, within a daily token budget
   ([AI root-cause](/concepts/ai-rca)). The commit a test stopped being reliable at
   ([bisect](/guide/bisect)), the CI time retries cost ([cost](/guide/cost)), and tracker issues on

@@ -140,7 +140,7 @@ export const EXPORT_DATASETS: readonly ExportDataset[] = [
  */
 export const EXPORT_EXCLUDED: Readonly<Record<string, string>> = {
   ingestion_job:
-    'the ingestion work queue: its payloads are the runs and executions already exported, so including them would double the archive',
+    'the ingestion work queue: a payload stays until its run is stored, or for up to 30 days when that failed, and a stored run is already in the archive',
   data_request:
     'the export and erasure audit log itself, which is about the tenant rather than part of it',
 }
