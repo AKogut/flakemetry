@@ -37,6 +37,14 @@ const JWT_PART = atLeast(6, String.raw`[\w-]`)
 const JWT = String.raw`eyJ${JWT_PART}\.${JWT_PART}\.${JWT_PART}`
 const JWT_AHEAD = String.raw`(?:(?<![\w-])|(?<=\u001b\[[\d;]{0,12}m))(?=[\w-]+\.[\w-]{6})`
 
+const KEY_KIND = String.raw`(?:[A-Z0-9]+ ){0,3}PRIVATE KEY(?: BLOCK)?-----`
+const BETWEEN_MARKERS = String.raw`[^-]*(?:-(?!----)[^-]*){0,400}`
+const KEY_LINE_BREAK = String.raw`(?:\s|\\{1,3}[nr])`
+const KEY_LINE = String.raw`[A-Za-z0-9+/=]{16,}`
+const PRIVATE_KEY = `-----BEGIN ${KEY_KIND}(?:${BETWEEN_MARKERS}-----END ${KEY_KIND}|${KEY_LINE_BREAK}*${KEY_LINE}(?:${KEY_LINE_BREAK}+${KEY_LINE})*)`
+
+const holdsAKey = (block: string): boolean => /[A-Za-z0-9+/=]{16}/.test(block)
+
 const NOT_A_SCHEME_IN_PROSE = String.raw`(?!(?:auth|authentication|authorization|credentials)\b)`
 
 const isLogin = (encoded: string): boolean =>
@@ -111,6 +119,10 @@ const valuesNamed = (name: string, flags: string): Rule[] => {
 }
 
 const SECRET_RULES: Rule[] = [
+  {
+    pattern: new RegExp(PRIVATE_KEY, 'g'),
+    replace: (block) => (holdsAKey(block) ? '[REDACTED_PRIVATE_KEY]' : block),
+  },
   { pattern: /\/\/[^/\s:@"'<>]*:[^/\s"'<>]+@/g, replace: '//[REDACTED]@' },
   {
     pattern: new RegExp(String.raw`${WORD_START}(?:AKIA|ASIA)[0-9A-Z]{16}\b`, 'g'),
