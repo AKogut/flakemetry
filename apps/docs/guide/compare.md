@@ -62,8 +62,7 @@ survives file moves and renames, not to a report
   it ([GitHub Action](/guide/github-action#the-quality-gate)). The test still runs, and Flakemetry
   never changes the test command's exit code ([`flakemetry run`](/guide/cli#flakemetry-run-command)).
 - **CI.** Uploads work from any CI, and GitLab CI, CircleCI and Jenkins are detected without
-  configuration ([Integrating a project](/guide/integrate#_7-wire-it-into-ci)), except by the pytest plugin,
-  which detects GitHub Actions only ([pytest](/guide/reporters#pytest)). The sticky PR
+  configuration ([Integrating a project](/guide/integrate#_7-wire-it-into-ci)). The sticky PR
   comment ships as a GitHub Action. The quality gate ships as a GitHub Action and, for any other
   CI, as [`flakemetry gate`](/guide/cli#flakemetry-gate).
 - **Beyond detection.** Root-cause analysis of each failure signature by Claude, a local Ollama

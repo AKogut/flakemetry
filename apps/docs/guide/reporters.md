@@ -303,8 +303,8 @@ runs are not included.
 ## Sharded suites
 
 A suite split across parallel jobs sends one run per shard. In CI the key says which shard it is,
-and the Playwright, Vitest, Jest and WebdriverIO reporters end it with a digest of the results, as
-in `github_actions-9000001-1-shard2-3f9a1c0b7d42`. So two jobs with the same shard number, such as
+and every reporter ends it with a digest of the results, for example
+`github_actions-9000001-1-shard2-3f9a1c0b7d42`. So two jobs with the same shard number, such as
 shard 2 in Chromium and shard 2 in WebKit, send two runs, and each keeps its own attachments. A
 matrix without shards works the same way. There is nothing to set. A run with no tests has nothing
 to digest, so its key has no digest.
@@ -314,7 +314,7 @@ key, so a batch with different results is kept even when its key repeats, which 
 reporters published before this behaviour. With `FLAKEMETRY_IDEMPOTENCY_KEY` you choose the key
 yourself and it gets no digest. Give every job its own, because attachments are stored under it.
 
-The reporters work out the shard on their own, except the one for [pytest](#pytest):
+The reporters work out the shard on their own:
 
 | Runner | Where the shard comes from |
 | --- | --- |
@@ -322,6 +322,7 @@ The reporters work out the shard on their own, except the one for [pytest](#pyte
 | Vitest | `--shard=2/4` |
 | Jest | `--shard=2/4` |
 | WebdriverIO | `--shard=2/4` or `shard` in the config |
+| pytest | `--splits=4 --group=2` of `pytest-split`, or `--num-shards=4 --shard-id=1` of `pytest-shard` |
 | GitLab CI, CircleCI | the platform's parallel job variables, for any runner |
 
 When a suite is split some other way, for example a hand-built matrix that passes each job
