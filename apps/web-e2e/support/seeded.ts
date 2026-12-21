@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
+import type { HardProject } from './hard-names'
 import type { RunKind, SeededRun } from './runs'
 
 export const AUTH_DIR = join(import.meta.dirname, '..', '.auth')
@@ -73,6 +74,7 @@ export interface Seeded {
   browserTrace: { path: string }
   runsProject: string
   runs: Record<RunKind, SeededRun>
+  hard: HardProject
 }
 
 export const readSeeded = (): Seeded => JSON.parse(readFileSync(SEEDED_FILE, 'utf8')) as Seeded

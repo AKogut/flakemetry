@@ -69,7 +69,8 @@ Public**. Anyone with the link can then read its runs, flaky board, suite health
 test cases, cost, test pages and traces without signing in.
 
 That includes error messages, stack traces, commit ids, screenshots and anything else your tests
-report, so only do this when none of it is sensitive.
+report, so only do this when none of it is sensitive. When a run could not be processed, the runs
+page says so, and only owners and admins see the reason.
 
 Nothing else opens up. Settings, tokens, members, policy, the audit log, the export and every
 action still need a signed-in member with the right role, a visitor sees no controls, and other

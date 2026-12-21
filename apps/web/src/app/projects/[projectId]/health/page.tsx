@@ -6,6 +6,8 @@ import {
 } from '@flakemetry/queries'
 
 import { MiniTrend } from '@/components/mini-trend'
+import { WindowTabs } from '@/components/window-tabs'
+import { formatDay } from '@/lib/format'
 import { requireProjectViewer } from '@/lib/viewer'
 
 const prisma = getPrismaClient()
@@ -21,9 +23,6 @@ const duration = (ms: number | null): string => {
   if (ms >= HOUR_MS) return `${(ms / HOUR_MS).toFixed(1)}h`
   return `${Math.max(1, Math.round(ms / 60000))}m`
 }
-
-const weekLabel = (date: Date): string =>
-  date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
 
 const testCount = (count: number): string => `${count} ${count === 1 ? 'test' : 'tests'}`
 
@@ -82,23 +81,17 @@ export default async function TestHealthPage({
             .
           </p>
         </div>
-        <div className="filters">
-          {WINDOWS.map((window) => (
-            <a
-              key={window}
-              href={`?days=${window}${scopeQuery}`}
-              className="filter-tab"
-              data-active={window === days}
-            >
-              {window}d
-            </a>
-          ))}
-        </div>
+        <WindowTabs windows={WINDOWS} days={days} query={scopeQuery} />
       </div>
 
       {teams.length > 0 ? (
         <div className="filters" style={{ marginBottom: '1rem' }}>
-          <a href={`?days=${days}`} className="filter-tab" data-active={owner === null}>
+          <a
+            href={`?days=${days}`}
+            className="filter-tab"
+            data-active={owner === null}
+            aria-current={owner === null ? 'page' : undefined}
+          >
             All teams
           </a>
           {teams.map((team) => (
@@ -107,6 +100,7 @@ export default async function TestHealthPage({
               href={`?days=${days}&owner=${encodeURIComponent(team.owner)}`}
               className="filter-tab"
               data-active={team.owner === owner}
+              aria-current={team.owner === owner ? 'page' : undefined}
             >
               {team.owner}
             </a>
@@ -170,7 +164,7 @@ export default async function TestHealthPage({
                 </span>
               </div>
             </div>
-            <div className="trend-grid">
+            <div className="trend-grid" style={{ marginBottom: 0 }}>
               <div>
                 <div className="rca-label" style={{ marginBottom: '0.5rem' }}>
                   Passed on a retry
@@ -256,7 +250,7 @@ export default async function TestHealthPage({
                 <tbody>
                   {teams.map((team) => (
                     <tr key={team.owner}>
-                      <td className="mono">
+                      <td className="mono name">
                         <a href={`?days=${days}&owner=${encodeURIComponent(team.owner)}`}>
                           {team.owner}
                         </a>
@@ -306,7 +300,7 @@ export default async function TestHealthPage({
                     const weekNet = week.introduced - week.resolved
                     return (
                       <tr key={week.weekStart.toISOString()}>
-                        <td className="mono">{weekLabel(week.weekStart)}</td>
+                        <td className="mono nowrap">{formatDay(week.weekStart)}</td>
                         <td style={{ textAlign: 'right' }}>{week.passedOnRetry}</td>
                         <td style={{ textAlign: 'right', color: 'var(--flaky)' }}>
                           {week.introduced}

@@ -1,6 +1,6 @@
 import { KNOWN_ISSUE_MODEL, type RcaGetResult } from '@flakemetry/contracts'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { RcaPanel } from '../rca-panel'
 import { knownIssueHref } from '../rca-source'
@@ -42,6 +42,14 @@ const knownIssueReport: NonNullable<RcaGetResult> = {
 
 const knownIssuePanel = (ref: string | null): string =>
   renderToStaticMarkup(<RcaPanel report={knownIssueReport} knownIssue={{ ref }} />)
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: new Date('2026-11-21T00:00:00Z') })
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+})
 
 describe('RcaPanel', () => {
   it('says which failure the analysis was written for when it was another one', () => {

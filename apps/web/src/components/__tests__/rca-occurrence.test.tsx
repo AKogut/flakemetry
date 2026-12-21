@@ -1,6 +1,6 @@
 import type { RcaOccurrence, RetainedOccurrence } from '@flakemetry/queries'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { occurrenceHref, RcaOccurrenceNote } from '../rca-occurrence'
 
@@ -21,13 +21,26 @@ const writtenFor = (over: Partial<RetainedOccurrence> = {}): RetainedOccurrence 
 
 const shown = { testIdentityId: TEST, startedAt: new Date('2026-11-20T09:00:00Z') }
 
-const note = (occurrence: RcaOccurrence, shownFailure = shown): string =>
+const note = (occurrence: RcaOccurrence, shownFailure = shown, testParams?: string): string =>
   renderToStaticMarkup(
-    <RcaOccurrenceNote writtenFor={occurrence} shown={shownFailure} projectId={PROJECT} />,
+    <RcaOccurrenceNote
+      writtenFor={occurrence}
+      testParams={testParams}
+      shown={shownFailure}
+      projectId={PROJECT}
+    />,
   )
 
 const link = (testIdentityId: string): string =>
   `<a href="/projects/${PROJECT}/tests/${testIdentityId}?execution=${FIRST}">Nov 3, 14:30</a>`
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: new Date('2026-11-21T00:00:00Z') })
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+})
 
 describe('RcaOccurrenceNote', () => {
   it('says the analysis was written for an earlier failure, with its date and a link', () => {
@@ -52,6 +65,16 @@ describe('RcaOccurrenceNote', () => {
     expect(markup).toContain(
       `>Written for an earlier failure with the same error, on ${link(OTHER_TEST)}, in another test: logs in.</p>`,
     )
+  })
+
+  it('gives the parameters of that other test, which may share its title', () => {
+    const markup = note(
+      writtenFor({ testIdentityId: OTHER_TEST, testTitle: 'logs in' }),
+      shown,
+      'firefox',
+    )
+
+    expect(markup).toContain('in another test: logs in · firefox.</p>')
   })
 
   it('says the failure it was written for is no longer retained, with its date and no link', () => {

@@ -131,7 +131,9 @@ describe('renderOverview', () => {
     const page = text(await renderOverview(fakePrisma(), PROJECTS))
     expect(page).not.toContain('An outage is not a flake')
     expect(page).toContain('A partial outage is set aside too')
-    expect(page).toContain('On Aug 31 the hosted platform failed 22 of the 128 tests that ran')
+    expect(page).toContain(
+      'On Aug 31, 2026 the hosted platform failed 22 of the 128 tests that ran',
+    )
     expect(page).toContain('19 of them failed with the same error')
     expect(page).toContain('The other 3 failed in their own way and still count')
   })

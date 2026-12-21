@@ -1,5 +1,6 @@
 import { getPrismaClient } from '@flakemetry/db'
 import {
+  canManage,
   formatBytes,
   getEffectiveProjectPolicy,
   getProjectUsage,
@@ -9,21 +10,11 @@ import { projectArtifactPrefix, resolveObjectStore } from '@flakemetry/storage'
 
 import { ActionForm, FormInput } from '@/components/action-form'
 import { requestProjectErasure, requestWorkspaceErasure } from '@/lib/actions/erasure'
+import { formatWhen } from '@/lib/format'
 import { requireUser } from '@/lib/session'
 import { requireProjectAccess } from '@/lib/tenant'
 
 const prisma = getPrismaClient()
-
-const formatDate = (date: Date | null): string =>
-  date
-    ? new Intl.DateTimeFormat('en', {
-        month: 'short',
-        day: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-        timeZone: 'UTC',
-      }).format(date)
-    : '—'
 
 const capLabel = (used: number, cap: number, format: (value: number) => string) => {
   if (cap <= 0) return null
@@ -75,6 +66,7 @@ export default async function DataPage({
   const artifactCapMb = effective.effective.storageMaxArtifactMb.value
 
   const isOwner = project.role === 'owner'
+  const showReason = canManage(project.role)
   const pendingErasure = requests.some(
     (request) =>
       request.kind === 'erasure' && (request.status === 'pending' || request.status === 'running'),
@@ -162,7 +154,7 @@ export default async function DataPage({
             <tr>
               <td>Oldest execution (UTC)</td>
               <td className="muted">
-                {usage.oldestExecution ? formatDate(usage.oldestExecution) : '—'}
+                {usage.oldestExecution ? formatWhen(usage.oldestExecution) : '—'}
               </td>
             </tr>
           </tbody>
@@ -222,13 +214,13 @@ export default async function DataPage({
             <tbody>
               {requests.map((request) => (
                 <tr key={request.id}>
-                  <td className="muted">{formatDate(request.createdAt)}</td>
+                  <td className="muted nowrap">{formatWhen(request.createdAt)}</td>
                   <td>{request.kind}</td>
-                  <td className="muted">{request.actor}</td>
+                  <td className="muted name">{request.actor}</td>
                   <td>{request.status}</td>
-                  <td className="muted">
+                  <td className="muted name">
                     {request.status === 'failed'
-                      ? (request.error ?? 'failed')
+                      ? ((showReason ? request.error : null) ?? 'failed')
                       : `${request.rowCount ?? 0} rows, ${request.artifactCount ?? 0} artifacts`}
                   </td>
                 </tr>

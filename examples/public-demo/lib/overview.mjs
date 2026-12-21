@@ -20,9 +20,6 @@ const day = (date) =>
     timeZone: 'UTC',
   }).format(date)
 
-const shortDay = (date) =>
-  new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(date)
-
 const PARTIAL_OUTAGE_DAY = new Date('2026-08-31T00:00:00Z')
 
 const dateRange = (first, last) => {
@@ -225,7 +222,7 @@ const partialOutageOf = async (prisma, project) => {
 const outageParagraph = (project, outage) =>
   outage
     ? `<p>
-    A partial outage is set aside too. On ${shortDay(PARTIAL_OUTAGE_DAY)} the hosted platform failed
+    A partial outage is set aside too. On ${day(PARTIAL_OUTAGE_DAY)} the hosted platform failed
     ${number(outage.failed)} of the ${number(outage.ran)} tests that ran. ${number(outage.shared)} of them
     failed with the same error and passed on that commit on other nights, so those failures do not count
     against them. The other ${number(outage.failed - outage.shared)} failed in their own way and still
@@ -434,7 +431,7 @@ export const renderOverview = async (prisma, projects, analysed = []) => {
   <h2>A run that never started is not a flake</h2>
   <p>
     <a href="${restful.slug}/runs.html">${escapeHtml(restful.name)}</a> tests a hosted demo it does
-    not run. In late October that demo
+    not run. In late October 2026 that demo
     <a href="https://github.com/${restful.repo}/issues/162">started answering 500 on every per-id route</a>,
     and the suite's readiness gate stopped the run before any test started. Those runs appear as
     <em>no tests ran</em> rather than as gaps, and no test is marked down for them:

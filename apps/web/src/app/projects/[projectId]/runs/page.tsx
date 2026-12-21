@@ -1,6 +1,8 @@
 import { getPrismaClient } from '@flakemetry/db'
-import { getIngestionHealth, type IncompleteTrace, listRuns } from '@flakemetry/queries'
+import { canManage, getIngestionHealth, type IncompleteTrace, listRuns } from '@flakemetry/queries'
 
+import { ParamsChip } from '@/components/params-chip'
+import { RunCounts } from '@/components/run-counts'
 import { ESTIMATED_DURATION_HINT, formatRunDuration, formatWhen, runStatusDot } from '@/lib/format'
 import { requireProjectViewer } from '@/lib/viewer'
 
@@ -11,7 +13,10 @@ const RUNS_PER_PAGE = 20
 const count = (value: number, noun: string): string =>
   `${value.toLocaleString('en-US')} ${noun}${value === 1 ? '' : 's'}`
 
-const describeTrace = (trace: IncompleteTrace): string => {
+const inOneLine = (error: string | null): string =>
+  error?.replace(/\s+/g, ' ').trim() || 'no reason recorded'
+
+const describeTrace = (trace: IncompleteTrace, showReason: boolean): string => {
   const refused =
     trace.lateSpans > 0
       ? `, and ${count(trace.lateSpans, 'span')} sent after that were refused`
@@ -20,7 +25,7 @@ const describeTrace = (trace: IncompleteTrace): string => {
     return `its test.run span never arrived, so the ${count(trace.spans, 'span')} held for it were discarded${refused}`
   }
   if (trace.state === 'failed') {
-    return `could not be assembled: ${trace.lastError ?? 'no reason recorded'}${refused}`
+    return `could not be assembled${showReason ? `: ${inOneLine(trace.lastError)}` : ''}${refused}`
   }
   const missing: string[] = []
   if (trace.lateSpans > 0) {
@@ -46,7 +51,8 @@ export default async function RunsPage({
 }) {
   const { projectId } = await params
   const { cursor, branch } = await searchParams
-  await requireProjectViewer(projectId)
+  const { project, isMember } = await requireProjectViewer(projectId)
+  const showReason = isMember && canManage(project.role)
 
   const [{ items, nextCursor }, ingestion] = await Promise.all([
     listRuns(prisma, projectId, {
@@ -84,13 +90,13 @@ export default async function RunsPage({
           </strong>
           <p style={{ fontSize: '0.85rem', margin: '0.35rem 0 0.5rem' }}>
             These were accepted by the API but failed every retry, so they are missing from the list
-            below.
+            below.{showReason ? null : ' Owners and admins of the project see the reason here.'}
           </p>
           <ul style={{ fontSize: '0.8rem', margin: 0, paddingLeft: '1.1rem' }}>
             {ingestion.recent.map((job) => (
               <li key={job.id}>
-                <span className="mono">{job.idempotencyKey}</span> —{' '}
-                {job.lastError ?? 'no reason recorded'}{' '}
+                <span className="mono">{job.idempotencyKey}</span>
+                {showReason ? ` — ${inOneLine(job.lastError)}` : null}{' '}
                 <span className="muted">
                   ({job.attempts} attempt{job.attempts === 1 ? '' : 's'},{' '}
                   {formatWhen(job.updatedAt)})
@@ -112,7 +118,7 @@ export default async function RunsPage({
             {ingestion.recentTraces.map((trace) => (
               <li key={trace.id}>
                 <span className="mono">{trace.idempotencyKey ?? `trace ${trace.traceId}`}</span> —{' '}
-                {describeTrace(trace)}
+                {describeTrace(trace, showReason)}
                 {trace.settledAt ? (
                   <span className="muted"> ({formatWhen(trace.settledAt)})</span>
                 ) : null}
@@ -138,7 +144,7 @@ export default async function RunsPage({
                 <th>Status</th>
                 <th>Commit</th>
                 <th>Branch</th>
-                <th>Tests</th>
+                <th>Attempts</th>
                 <th>Duration</th>
                 <th>Started (UTC)</th>
               </tr>
@@ -152,35 +158,26 @@ export default async function RunsPage({
                       {run.status}
                     </span>
                   </td>
-                  <td className="mono">
+                  <td className="mono name">
                     <a href={`${base}/${run.id}`} className="run-link">
                       {run.commitSha.slice(0, 7)}
                     </a>
-                    {run.variant ? (
-                      <span className="pill" style={{ marginLeft: '0.4rem' }}>
-                        {run.variant}
-                      </span>
-                    ) : null}
+                    <ParamsChip label={run.variant} />
                   </td>
-                  <td className="stack-main">
+                  <td className="name stack-main">
                     <a href={`${base}?branch=${encodeURIComponent(run.branch)}`} className="mono">
                       {run.branch}
                     </a>
                     {run.prNumber ? <span className="muted"> #{run.prNumber}</span> : null}
                   </td>
-                  <td data-label="Tests">
+                  <td data-label="Attempts">
                     {run.counts.total === 0 && run.status === 'failed' ? (
                       <span className="muted">no tests ran</span>
                     ) : (
-                      <span className="counts">
-                        <span className="count-pass">{run.counts.passed}</span>
-                        <span className="count-fail">{run.counts.failed}</span>
-                        <span className="count-flaky">{run.counts.flaky}</span>
-                        <span className="count-skip">{run.counts.skipped}</span>
-                      </span>
+                      <RunCounts counts={run.counts} />
                     )}
                   </td>
-                  <td className="muted" data-label="Duration">
+                  <td className="muted nowrap" data-label="Duration">
                     {run.durationEstimated ? (
                       <span title={ESTIMATED_DURATION_HINT}>
                         ~{formatRunDuration(run.durationMs)}
@@ -189,7 +186,7 @@ export default async function RunsPage({
                       formatRunDuration(run.durationMs)
                     )}
                   </td>
-                  <td className="muted">{formatWhen(run.startedAt)}</td>
+                  <td className="muted nowrap">{formatWhen(run.startedAt)}</td>
                 </tr>
               ))}
             </tbody>

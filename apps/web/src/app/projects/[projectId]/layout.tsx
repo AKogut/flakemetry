@@ -1,11 +1,31 @@
 import { getPrismaClient } from '@flakemetry/db'
-import { hasTestCaseComparison } from '@flakemetry/queries'
+import { canManage, hasTestCaseComparison } from '@flakemetry/queries'
 import type { ReactNode } from 'react'
 
+import { ProjectNav, type ProjectSection } from '@/components/project-nav'
 import { SignOutButton } from '@/components/sign-out-button'
 import { requireProjectViewer } from '@/lib/viewer'
 
 const prisma = getPrismaClient()
+
+const READ_SECTIONS: ProjectSection[] = [
+  { path: 'runs', label: 'Runs' },
+  { path: 'flaky', label: 'Flaky board' },
+  { path: 'suite-health', label: 'Suite health' },
+  { path: 'health', label: 'Test health' },
+  { path: 'test-cases', label: 'Test cases' },
+  { path: 'cost', label: 'Cost' },
+]
+
+const MEMBER_SECTIONS: ProjectSection[] = [
+  { path: 'settings/policy', label: 'Policy' },
+  { path: 'settings/tokens', label: 'Ingest tokens' },
+  { path: 'settings/notifications', label: 'Notifications' },
+  { path: 'settings/badges', label: 'Badges' },
+  { path: 'settings/members', label: 'Members' },
+  { path: 'settings/teams', label: 'Teams' },
+  { path: 'settings/data', label: 'Data' },
+]
 
 export default async function ProjectLayout({
   children,
@@ -17,6 +37,13 @@ export default async function ProjectLayout({
   const { projectId } = await params
   const { project, user, isMember } = await requireProjectViewer(projectId)
   const showTestCases = await hasTestCaseComparison(prisma, projectId)
+  const sections: ProjectSection[] = [
+    ...READ_SECTIONS.filter(({ path }) => path !== 'test-cases' || showTestCases),
+    ...(isMember ? MEMBER_SECTIONS : []),
+    ...(isMember && canManage(project.orgRole)
+      ? [{ path: 'settings/audit', label: 'Audit log' }]
+      : []),
+  ]
 
   return (
     <div className="shell">
@@ -32,29 +59,11 @@ export default async function ProjectLayout({
           <div style={{ fontWeight: 600 }}>{project.name}</div>
         </div>
 
-        <nav className="nav">
-          {isMember ? <a href="/projects">Projects</a> : null}
-          <a href={`/projects/${projectId}/runs`}>Runs</a>
-          <a href={`/projects/${projectId}/flaky`}>Flaky board</a>
-          <a href={`/projects/${projectId}/suite-health`}>Suite health</a>
-          <a href={`/projects/${projectId}/health`}>Test health</a>
-          {showTestCases ? <a href={`/projects/${projectId}/test-cases`}>Test cases</a> : null}
-          <a href={`/projects/${projectId}/cost`}>Cost</a>
-          {isMember ? (
-            <>
-              <a href={`/projects/${projectId}/settings/policy`}>Policy</a>
-              <a href={`/projects/${projectId}/settings/tokens`}>Ingest tokens</a>
-              <a href={`/projects/${projectId}/settings/notifications`}>Notifications</a>
-              <a href={`/projects/${projectId}/settings/badges`}>Badges</a>
-              <a href={`/projects/${projectId}/settings/members`}>Members</a>
-              <a href={`/projects/${projectId}/settings/teams`}>Teams</a>
-              <a href={`/projects/${projectId}/settings/data`}>Data</a>
-              {project.orgRole === 'owner' || project.orgRole === 'admin' ? (
-                <a href={`/projects/${projectId}/settings/audit`}>Audit log</a>
-              ) : null}
-            </>
-          ) : null}
-        </nav>
+        <ProjectNav
+          project={`/projects/${projectId}`}
+          sections={sections}
+          linksToProjects={isMember}
+        />
 
         {user ? (
           <div className="user">

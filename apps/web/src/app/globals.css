@@ -55,6 +55,7 @@ a {
   display: flex;
   flex-direction: column;
   gap: 1.25rem;
+  overflow-wrap: anywhere;
 }
 
 .brand {
@@ -85,7 +86,7 @@ a {
   color: var(--text);
 }
 
-.nav a[data-active='true'] {
+.nav a[aria-current] {
   background: var(--surface-2);
   color: var(--text);
   font-weight: 600;
@@ -95,6 +96,15 @@ a {
   flex: 1;
   padding: 1.75rem 2rem;
   max-width: 1100px;
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.container {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 1.75rem 2rem;
+  overflow-wrap: break-word;
 }
 
 .page-title {
@@ -114,6 +124,21 @@ a {
   border: 1px solid var(--border);
   border-radius: 10px;
   padding: 1.1rem 1.25rem;
+  overflow-x: auto;
+}
+
+.main > .card + .card,
+.main > .card + .trend-grid {
+  margin-top: 1.25rem;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 table {
@@ -141,6 +166,16 @@ td {
 
 tbody tr:last-child td {
   border-bottom: none;
+}
+
+.name {
+  min-width: 6rem;
+  overflow-wrap: anywhere;
+}
+
+.nowrap,
+.run-link {
+  white-space: nowrap;
 }
 
 tbody tr:hover {
@@ -243,7 +278,8 @@ tbody tr:hover {
 }
 
 input,
-select {
+select,
+textarea {
   background: var(--surface-2);
   border: 1px solid var(--border);
   color: var(--text);
@@ -252,6 +288,11 @@ select {
   font-size: 0.9rem;
   font-family: inherit;
   width: 100%;
+}
+
+input[type='checkbox'] {
+  width: auto;
+  flex: none;
 }
 
 label {
@@ -299,6 +340,14 @@ label {
   justify-content: space-between;
   gap: 1rem;
   margin-bottom: 1.25rem;
+}
+
+.row-between > :first-child {
+  min-width: 0;
+}
+
+.row-between > .filters {
+  flex: none;
 }
 
 .pager {
@@ -353,6 +402,14 @@ label {
   font-size: 0.88rem;
 }
 
+.reasons li > * {
+  min-width: 0;
+}
+
+.reasons-of-names li {
+  flex-wrap: wrap;
+}
+
 .reason-code {
   flex-shrink: 0;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -374,7 +431,8 @@ label {
   font-size: 0.72rem;
   font-weight: 600;
   letter-spacing: 0.02em;
-  border-radius: 999px;
+  border-radius: 0.8rem;
+  max-width: 100%;
   padding: 0.15rem 0.55rem;
   border: 1px solid var(--border);
 }
@@ -389,14 +447,16 @@ label {
 
 .filters {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.4rem;
   margin-bottom: 1.1rem;
 }
 
 .filter-tab {
   font-size: 0.85rem;
+  max-width: 100%;
   padding: 0.35rem 0.7rem;
-  border-radius: 999px;
+  border-radius: 1.1rem;
   border: 1px solid var(--border);
   color: var(--muted);
 }
@@ -427,6 +487,10 @@ label {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: 0.9rem;
+}
+
+.rca-grid > * {
+  min-width: 0;
 }
 
 .error-box {
@@ -635,14 +699,14 @@ label {
 
 .board-grid {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
   margin-bottom: 1.25rem;
 }
 
 @media (min-width: 900px) {
   .board-grid {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -781,6 +845,7 @@ label {
 
 .run-test-title {
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .run-test-title:hover,
@@ -830,7 +895,7 @@ label {
   cursor: pointer;
 }
 
-.run-group-summary {
+.run-group summary > .run-group-title {
   display: inline;
 }
 
@@ -902,11 +967,14 @@ label {
     white-space: nowrap;
   }
 
+  .nav a[aria-current] {
+    scroll-initial-target: nearest;
+  }
+
   .main {
     width: 100%;
     max-width: none;
     padding: 1rem;
-    overflow-wrap: break-word;
   }
 
   .container {
@@ -914,27 +982,19 @@ label {
   }
 
   .row-between,
-  .filters,
   .pager,
   .reasons li,
   .card form {
     flex-wrap: wrap;
   }
 
-  .row-between > *,
-  .reasons li > * {
+  .row-between > * {
     min-width: 0;
     max-width: 100%;
   }
 
   .card {
-    overflow-x: auto;
     padding: 0.9rem 1rem;
-  }
-
-  .main > .card + .card,
-  .main > .card + .trend-grid {
-    margin-top: 1rem;
   }
 
   .card td form {
@@ -944,11 +1004,6 @@ label {
   td select {
     width: auto;
     min-width: 6rem;
-  }
-
-  input[type='checkbox'] {
-    width: auto;
-    flex: none;
   }
 
   .policy-field {

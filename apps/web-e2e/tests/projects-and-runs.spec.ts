@@ -1,4 +1,9 @@
+import { randomUUID } from 'node:crypto'
+
+import { createPrismaClient } from '@flakemetry/db'
+
 import { expect, test } from '../support/fixtures'
+import { DATABASE_ERROR } from '../support/hard-names'
 
 test('the projects page lists the workspace and opens a project on its runs', async ({
   page,
@@ -72,4 +77,85 @@ test('older runs are a page away', async ({ page, seeded }) => {
   await expect(page).toHaveURL(/cursor=/)
   await expect(page.getByRole('row').nth(1)).not.toHaveText(newest ?? '')
   await expect(page.getByRole('row').nth(1)).toBeVisible()
+})
+
+test('the runs page says that its numbers are attempts and names each of them', async ({
+  page,
+  seeded,
+}) => {
+  await page.goto(`${seeded.hard.path}/runs`)
+
+  await expect(page.getByRole('columnheader', { name: 'Attempts', exact: true })).toBeVisible()
+  await expect(
+    page.getByRole('cell', {
+      name: '123,456 passed 12,345 failed 2,345 flaky 34,567 skipped',
+      exact: true,
+    }),
+  ).toBeVisible()
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  const cell = page.locator('td[data-label="Attempts"]').first()
+  expect(await cell.evaluate((element) => getComputedStyle(element, '::before').content)).toContain(
+    'Attempts',
+  )
+})
+
+test('a reader of a public project sees that a run is missing, but not the error', async ({
+  page,
+  browser,
+  baseURL,
+  seeded,
+}) => {
+  const visitor = await browser.newContext({ baseURL, storageState: { cookies: [], origins: [] } })
+  const signedOut = await visitor.newPage()
+
+  for (const reader of [page, signedOut]) {
+    await reader.goto(`${seeded.hard.path}/runs`)
+    await expect(reader.getByText('1 run could not be processed')).toBeVisible()
+    await expect(reader.getByText('hard-names-job')).toBeVisible()
+    await expect(
+      reader.getByText('Owners and admins of the project see the reason here.'),
+    ).toBeVisible()
+    await expect(reader.getByText('could not be assembled')).toBeVisible()
+    expect(await reader.content()).not.toContain(DATABASE_ERROR)
+  }
+  await visitor.close()
+})
+
+test('only an owner or admin sees why a run could not be processed', async ({
+  page,
+  memberPage,
+  viewerPage,
+  seeded,
+}) => {
+  const idempotencyKey = `browser-tests-${randomUUID()}`
+  const lastError = `Invalid invocation:\n\n\n${idempotencyKey} hit a limit`
+  const prisma = createPrismaClient()
+  const projectId = seeded.project.split('/').at(-1) ?? ''
+  const { orgId } = await prisma.project.findUniqueOrThrow({
+    where: { id: projectId },
+    select: { orgId: true },
+  })
+  await prisma.ingestionJob.create({
+    data: { orgId, projectId, idempotencyKey, status: 'dead', attempts: 5, lastError },
+  })
+
+  try {
+    const address = `${seeded.project}/runs`
+    await page.goto(address)
+    await expect(page.getByRole('listitem').filter({ hasText: idempotencyKey })).toContainText(
+      `Invalid invocation: ${idempotencyKey} hit a limit`,
+    )
+
+    for (const readOnly of [memberPage, viewerPage]) {
+      await readOnly.goto(address)
+      await expect(
+        readOnly.getByRole('listitem').filter({ hasText: idempotencyKey }),
+      ).toContainText('5 attempts')
+      expect(await readOnly.content()).not.toContain('hit a limit')
+    }
+  } finally {
+    await prisma.ingestionJob.deleteMany({ where: { projectId, idempotencyKey } })
+    await prisma.$disconnect()
+  }
 })

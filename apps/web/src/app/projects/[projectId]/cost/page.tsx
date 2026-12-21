@@ -2,7 +2,10 @@ import { getPrismaClient } from '@flakemetry/db'
 import { getEffectiveProjectPolicy, getFlakinessCost } from '@flakemetry/queries'
 
 import { MiniTrend } from '@/components/mini-trend'
-import { formatMoney, formatRate, suiteName } from '@/lib/format'
+import { ParamsChip } from '@/components/params-chip'
+import { WindowTabs } from '@/components/window-tabs'
+import { formatDay, formatMoney, formatRate, suiteName } from '@/lib/format'
+import { paramLabels } from '@/lib/param-labels'
 import { requireProjectViewer } from '@/lib/viewer'
 
 const prisma = getPrismaClient()
@@ -11,12 +14,10 @@ const WINDOWS = [7, 14, 30]
 
 const hours = (ms: number): string => {
   const minutes = ms / 60_000
+  if (ms > 0 && minutes < 1) return '<1 min'
   if (minutes < 60) return `${minutes.toFixed(0)} min`
   return `${(minutes / 60).toFixed(1)} h`
 }
-
-const day = (date: Date): string =>
-  new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric' }).format(date)
 
 export default async function CostPage({
   params,
@@ -39,6 +40,10 @@ export default async function CostPage({
     investigationMinutes: effective.investigationMinutes.value,
   }
   const cost = await getFlakinessCost(prisma, projectId, days, rates)
+  const labels = await paramLabels(
+    projectId,
+    cost.offenders.map((offender) => offender.testIdentityId),
+  )
 
   const base = `/projects/${projectId}`
   const hasData = cost.totals.rerunCount > 0 || cost.totals.flakyOccurrences > 0
@@ -47,23 +52,14 @@ export default async function CostPage({
     <>
       <div className="row-between">
         <div>
-          <h1 className="page-title">Cost of flakiness</h1>
-          <p className="page-subtitle">
+          <h1 className="page-title" style={{ marginBottom: 0 }}>
+            Cost of flakiness
+          </h1>
+          <p className="page-subtitle" style={{ marginBottom: 0 }}>
             What re-running unreliable tests spent over the last {days} days.
           </p>
         </div>
-        <div className="pager">
-          {WINDOWS.map((window) => (
-            <a
-              key={window}
-              className={`btn ${window === days ? 'btn-primary' : 'btn-secondary'}`}
-              aria-current={window === days ? 'page' : undefined}
-              href={`${base}/cost?days=${window}`}
-            >
-              {window}d
-            </a>
-          ))}
-        </div>
+        <WindowTabs windows={WINDOWS} days={days} />
       </div>
 
       {!hasData ? (
@@ -136,7 +132,7 @@ export default async function CostPage({
               <div className="muted">Spend per day</div>
               <MiniTrend
                 values={cost.trend.map((entry) => entry.spend)}
-                label={`${day(cost.trend[0]!.day)} — ${day(cost.trend[cost.trend.length - 1]!.day)}`}
+                label={`${formatDay(cost.trend[0]!.day)} — ${formatDay(cost.trend[cost.trend.length - 1]!.day)}`}
               />
             </div>
           ) : null}
@@ -157,13 +153,14 @@ export default async function CostPage({
               <tbody>
                 {cost.offenders.map((offender) => (
                   <tr key={offender.testIdentityId}>
-                    <td className="stack-main">
+                    <td className="name stack-main">
                       <a href={`${base}/tests/${offender.testIdentityId}`}>{offender.title}</a>
+                      <ParamsChip label={labels.get(offender.testIdentityId)} />
                       {offender.quarantined ? <span className="muted"> 🔒</span> : null}
                     </td>
-                    <td className="muted stack-main">{suiteName(offender.suite)}</td>
+                    <td className="muted name stack-main">{suiteName(offender.suite)}</td>
                     <td data-label="Retries">{offender.rerunCount}</td>
-                    <td className="muted" data-label="CI time">
+                    <td className="muted nowrap" data-label="CI time">
                       {hours(offender.rerunMs)}
                     </td>
                     <td data-label="Interruptions">{offender.flakyOccurrences}</td>

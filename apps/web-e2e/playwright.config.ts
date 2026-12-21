@@ -29,6 +29,7 @@ const BROWSERS: Record<string, Project> = {
       'tests/policy.spec.ts',
       'tests/run.spec.ts',
       'tests/images.spec.ts',
+      'tests/menu.spec.ts',
     ],
   },
 }

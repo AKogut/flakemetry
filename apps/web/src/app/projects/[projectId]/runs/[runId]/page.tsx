@@ -5,6 +5,7 @@ import { getRun, inTestHistory, TEST_HISTORY_LIMIT } from '@flakemetry/queries'
 import { notFound } from 'next/navigation'
 import type { ReactNode } from 'react'
 
+import { ParamsChip } from '@/components/params-chip'
 import {
   ESTIMATED_DURATION_HINT,
   formatExecutionDuration,
@@ -14,6 +15,7 @@ import {
   testLocation,
 } from '@/lib/format'
 import { isId } from '@/lib/ids'
+import { paramLabels } from '@/lib/param-labels'
 import {
   type CountMeaning,
   describeCounts,
@@ -59,6 +61,7 @@ const COUNT_TONE: Record<CountMeaning['key'], string> = {
 }
 
 interface View {
+  labels: Map<string, string>
   testHref: (execution: ExecutionListItem) => string
   traceHref: (execution: ExecutionListItem) => string
   durationKnown: boolean
@@ -109,6 +112,7 @@ const Attempt = ({ execution, view }: { execution: ExecutionListItem; view: View
 }
 
 const TestRow = ({ test, view }: { test: RunTest; view: View }) => {
+  const label = view.labels.get(test.testIdentityId)
   const error = test.outcome === 'failed' ? errorHead(test.shown.errorMessage) : null
   const failedAttempts = test.attempts.filter((attempt) => attempt.status === 'fail').length
   return (
@@ -116,11 +120,15 @@ const TestRow = ({ test, view }: { test: RunTest; view: View }) => {
       <div className="run-test-line">
         <a href={view.testHref(test.shown)} className="run-test-title">
           {test.title}
+          <ParamsChip label={label} />
         </a>
         <span className="mono muted run-test-where">{testLocation(test.suite, test.filePath)}</span>
       </div>
       {test.outcome === 'flaky' ? (
-        <ol className="run-attempts" aria-label={`Attempts of ${test.title}`}>
+        <ol
+          className="run-attempts"
+          aria-label={`Attempts of ${[test.title, label].filter(Boolean).join(' ')}`}
+        >
           {test.attempts.map((attempt) => (
             <Attempt key={attempt.id} execution={attempt} view={view} />
           ))}
@@ -202,6 +210,9 @@ const Group = ({
   )
 }
 
+const withoutTheVariantOf = (run: RunDetail, labels: Map<string, string>): Map<string, string> =>
+  new Map([...labels].filter(([, label]) => label !== run.variant))
+
 const rendered = (groups: RunTest[][]): ExecutionListItem[] => [
   ...new Map(
     groups
@@ -228,15 +239,18 @@ export default async function RunPage({
   const verdict = explainVerdict(run, tests)
   const counts = describeCounts(run.counts, tests)
   const missing = missingExecutions(run.counts, tests)
-  const listed = await inTestHistory(
-    prisma,
-    projectId,
-    rendered([tests.failed, tests.flaky, tests.skipped, tests.passed]),
-    TEST_HISTORY_LIMIT,
-  )
+  const shown = rendered([tests.failed, tests.flaky, tests.skipped, tests.passed])
+  const [listed, labels] = await Promise.all([
+    inTestHistory(prisma, projectId, shown, TEST_HISTORY_LIMIT),
+    paramLabels(
+      projectId,
+      shown.map((execution) => execution.testIdentityId),
+    ),
+  ])
 
   const base = `/projects/${projectId}`
   const view: View = {
+    labels: withoutTheVariantOf(run, labels),
     testHref: (execution) =>
       `${base}/tests/${execution.testIdentityId}${listed.has(execution.id) ? `?execution=${execution.id}` : ''}`,
     traceHref: (execution) =>
@@ -260,14 +274,7 @@ export default async function RunPage({
       <div className="run-head">
         <h1 className="page-title">
           Run <span title={run.commitSha}>{run.commitSha.slice(0, 7)}</span>
-          {run.variant ? (
-            <>
-              {' '}
-              <span className="pill" style={{ verticalAlign: 'middle' }}>
-                {run.variant}
-              </span>
-            </>
-          ) : null}
+          <ParamsChip label={run.variant} />
         </h1>
         <p className="page-subtitle" style={{ marginBottom: 0 }}>
           <span className="mono">{run.branch}</span>

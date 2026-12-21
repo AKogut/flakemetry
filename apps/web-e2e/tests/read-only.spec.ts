@@ -45,6 +45,50 @@ test('a viewer reads the root-cause analysis without being asked for feedback', 
   await expect(viewerPage.getByRole('button', { name: 'Not helpful' })).toHaveCount(0)
 })
 
+test('only an owner or admin sees why a deletion failed', async ({
+  page,
+  memberPage,
+  viewerPage,
+  seeded,
+}) => {
+  const error = `Invalid invocation ${randomUUID()}`
+  const prisma = createPrismaClient()
+  const projectId = seeded.project.split('/').at(-1) ?? ''
+  const { orgId } = await prisma.project.findUniqueOrThrow({
+    where: { id: projectId },
+    select: { orgId: true },
+  })
+  const { id } = await prisma.dataRequest.create({
+    data: {
+      orgId,
+      projectId,
+      kind: 'erasure',
+      status: 'failed',
+      subject: 'web',
+      actor: 'Olena Owner',
+      artifactPrefix: '',
+      error,
+    },
+  })
+
+  try {
+    const address = `${seeded.project}/settings/data`
+    await page.goto(address)
+    await expect(page.getByRole('cell', { name: error })).toBeVisible()
+
+    for (const readOnly of [memberPage, viewerPage]) {
+      await readOnly.goto(address)
+      await expect(readOnly.getByRole('row').filter({ hasText: 'Olena Owner' })).toContainText(
+        'failed',
+      )
+      expect(await readOnly.content()).not.toContain(error)
+    }
+  } finally {
+    await prisma.dataRequest.delete({ where: { id } })
+    await prisma.$disconnect()
+  }
+})
+
 test('only an owner or admin sees the details of a channel', async ({
   page,
   memberPage,

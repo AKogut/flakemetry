@@ -128,7 +128,7 @@ export default async function TeamsPage({ params }: { params: Promise<{ projectI
                 <tbody>
                   {team.members.map((member) => (
                     <tr key={member.userId}>
-                      <td>
+                      <td className="name">
                         {member.name ?? member.email ?? 'unknown'}
                         {member.userId === user.id ? <span className="muted"> (you)</span> : null}
                       </td>

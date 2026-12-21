@@ -4,9 +4,11 @@ import { projectArtifactPrefix, resolveObjectStore } from '@flakemetry/storage'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 
+import { ParamsChip } from '@/components/params-chip'
 import { SharedSetupNote, TraceDurations } from '@/components/trace-duration'
 import { TraceWaterfall } from '@/components/trace-waterfall'
 import { isId } from '@/lib/ids'
+import { paramLabels } from '@/lib/param-labels'
 import { traceDuration } from '@/lib/trace-duration'
 import { requireProjectViewer } from '@/lib/viewer'
 
@@ -33,6 +35,7 @@ export default async function ExecutionTracePage({
   const signed = await signArtifacts(resolveObjectStore(process.env), trace.artifacts, {
     keyPrefix: projectArtifactPrefix(trace.orgId, projectId),
   })
+  const labels = await paramLabels(projectId, [testId])
   const testBase = `/projects/${projectId}/tests/${testId}`
   const duration = traceDuration(trace.durationMs, trace.spans)
 
@@ -44,6 +47,7 @@ export default async function ExecutionTracePage({
             <Link href={testBase} style={{ color: 'var(--accent)' }}>
               ← {trace.title}
             </Link>
+            <ParamsChip label={labels.get(testId)} />
           </p>
           <h1 className="page-title" style={{ marginBottom: 0 }}>
             Trace

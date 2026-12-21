@@ -35,7 +35,7 @@ export default async function UsagePage() {
   }
 
   return (
-    <div className="container">
+    <main className="container">
       <h1 className="page-title">Usage</h1>
       <p className="page-subtitle">
         What each project in the workspaces you administer is spending on AI analysis and storage,
@@ -68,7 +68,7 @@ export default async function UsagePage() {
             <tbody>
               {workspace.rows.map((row) => (
                 <tr key={row.projectId}>
-                  <td>
+                  <td className="name">
                     <a href={`/projects/${row.projectId}/settings/data`}>{row.projectName}</a>
                   </td>
                   <td
@@ -116,6 +116,6 @@ export default async function UsagePage() {
           </p>
         </div>
       ))}
-    </div>
+    </main>
   )
 }

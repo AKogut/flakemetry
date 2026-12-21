@@ -2,20 +2,11 @@ import { getPrismaClient } from '@flakemetry/db'
 import { canManage, listAuditEvents } from '@flakemetry/queries'
 import { redirect } from 'next/navigation'
 
+import { formatWhenExactly } from '@/lib/format'
 import { requireUser } from '@/lib/session'
 import { requireProjectAccess } from '@/lib/tenant'
 
 const prisma = getPrismaClient()
-
-const formatWhen = (date: Date): string =>
-  new Intl.DateTimeFormat('en', {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    timeZone: 'UTC',
-  }).format(date)
 
 const describeDetails = (details: unknown): string => {
   if (!details || typeof details !== 'object') return ''
@@ -62,18 +53,20 @@ export default async function AuditPage({ params }: { params: Promise<{ projectI
             <tbody>
               {events.map((event) => (
                 <tr key={event.id}>
-                  <td className="muted">{formatWhen(event.createdAt)}</td>
-                  <td>{event.actorName ?? (event.actorId ? 'former member' : 'system')}</td>
-                  <td className="mono">
+                  <td className="muted nowrap">{formatWhenExactly(event.createdAt)}</td>
+                  <td className="name">
+                    {event.actorName ?? (event.actorId ? 'former member' : 'system')}
+                  </td>
+                  <td className="mono name">
                     {event.action}
                     {event.target ? <span className="muted"> {event.target}</span> : null}
                   </td>
-                  <td className="muted">
+                  <td className="muted name">
                     {event.projectId
                       ? (projectNames.get(event.projectId) ?? 'deleted project')
                       : '—'}
                   </td>
-                  <td className="muted" style={{ fontSize: '0.8rem' }}>
+                  <td className="muted name" style={{ fontSize: '0.8rem' }}>
                     {describeDetails(event.details)}
                   </td>
                 </tr>
