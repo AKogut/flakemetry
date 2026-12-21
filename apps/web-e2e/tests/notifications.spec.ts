@@ -35,7 +35,7 @@ const test = base.extend<{ channels: Channels }>({
       await use({
         address: `${seeded.project}/settings/notifications`,
         async add(state = {}) {
-          const host = `${randomUUID().slice(0, 8)}.io`
+          const host = `${randomUUID().slice(0, 8)}.test`
           const { id } = await prisma.notificationChannel.create({
             data: { orgId, projectId, kind: 'slack', target: `https://${host}/a`, ...state },
             select: { id: true },
