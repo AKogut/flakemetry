@@ -369,7 +369,8 @@ Every `.xml` file under the directory becomes one run:
 - **Re-running is safe.** Idempotency keys are derived from each file's path and contents,
   so an interrupted import resumes and a repeated one changes nothing.
 - **Timestamps** come from the manifest, then the report's `timestamp` attribute, then the
-  file's modification time.
+  file's modification time. A date before the year 2000 or more than a day ahead of now is passed
+  over, and the next one is taken.
 
 Reports carry no commit or branch of their own. `--branch` names the branch for all of them, `main`
 by default. When you know more, pass a manifest. Each entry can set any of the three:

@@ -16,7 +16,13 @@ Flakemetry costs money in two places: model tokens for root-cause analysis, and 
 | Spans in one OpenTelemetry trace | 100,000 | The reporters and the CLI store a larger run in parts. From any other exporter the spans past the limit are refused |
 | Steps kept for one test | 500 | The rest are left out, the deepest first |
 | The name of a test, its suite and its file | 1,000 bytes each | A longer name is stored cut, with `…` and eight characters that tell it from others with the same start. The history of the test is not affected |
+| The branch and the id of the CI run | 1,000 bytes each | A longer one is stored cut in the same way. The shards of the run stay together, and a filter by the whole branch finds it |
 | The duration of a run or of one test | 2,147,483,647 ms, about 24.8 days | The server answers `400` and names the field. A reporter sends 0 ms for such a test, and for such a run the time of its tests together |
+| The start of a run or of one test | From the year 2000 to one day ahead of the server's clock | The server answers `400` and names the field. A clock that is a few hours wrong is accepted. The reporters send the start of the run or the current time instead, and a [JUnit](/guide/junit#how-cases-are-mapped) or Allure report with such a date counts as one without a date |
+| The end of a run | From the year 2000, and at most the longest duration after the start | The server answers `400` and names the field |
+| Objects and arrays inside each other in the parameters of a test or the attributes of a step | 200 levels | The server answers `400` and names the field |
+| The trace id and the span id of an OpenTelemetry span | 128 characters each | The server answers `400` and names the span. OpenTelemetry itself uses 32 and 16 |
+| One word in an error, when similar errors are grouped | 1,000 bytes | The word is compared cut in the same way as a name. The error itself is stored whole |
 | One artifact | 50 MB | The file is not uploaded, and the reporter says how many were not |
 | The name of an artifact in an upload request | 1,024 characters | The server answers `400` with the reason. The reporters, the CLI and the GitHub Action ask with a short form of a longer name, so the file is stored and the test keeps the whole name |
 
