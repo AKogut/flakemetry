@@ -124,7 +124,8 @@ tests of the pull request are code that somebody else wrote.
 The gate compares the PR run against the base branch and distinguishes _new_ failures this
 change introduced from tests that already flake on the base. It posts a sticky verdict
 comment, sets a `flakemetry/gate` commit status, and fails the step only on new failures
-(`strictness: new`) — flip to `any` to block known flakes too, or `off` for report-only. It
+(`strictness: new`) — flip to `any` to block known flakes too, or `off` for report-only. Any other
+word fails the step before anything is asked, so that a typo does not pass for a gate. The action
 needs `permissions: pull-requests: write` and `statuses: write`. When GitHub refuses the comment or
 the status, the log says why, and the verdict still decides whether the step fails.
 

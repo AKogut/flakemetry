@@ -155,8 +155,9 @@ export const runSummaryInputSchema = z.object({
 export const runGateInputSchema = runSummaryInputSchema.extend({
   baseBranch: z
     .string()
-    .regex(/^[\w./-]{1,255}$/)
-    .describe('The branch to compare with'),
+    .max(1000)
+    .regex(/^\P{Cc}+$/u)
+    .describe('The branch to compare with, up to 1,000 characters'),
   strictness: z
     .enum(['off', 'new', 'any'])
     .default('new')
