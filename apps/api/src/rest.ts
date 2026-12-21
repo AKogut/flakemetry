@@ -1,9 +1,12 @@
 import {
+  API_ERROR,
   flakyBoardInputSchema,
   rcaGetInputSchema,
   REST_ENDPOINTS,
   type RestAuth,
+  type RestBody,
   type RestEndpoint,
+  restJsonSchema,
   restParameters,
   restPathNames,
   runGetInputSchema,
@@ -28,7 +31,7 @@ import {
 } from '@flakemetry/queries'
 import { type ObjectStore, projectArtifactPrefix } from '@flakemetry/storage'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
-import { z } from 'zod'
+import type { z } from 'zod'
 
 import { type AuthenticatedProject, authenticateProject, hasScope } from './auth'
 import { explain } from './issues'
@@ -225,36 +228,57 @@ export const READ_ROUTES: ReadRoute[] = [
 type JsonSchema = Record<string, unknown>
 
 /**
- * zod emits `$defs` beside the schema for anything recursive, but the `$ref` it writes is
- * anchored at the document root. Left where they are, every reference dangles and a
- * generated client cannot resolve it — so the definitions are hoisted to
- * `components.schemas`, the only place OpenAPI has for them, and namespaced, since two
- * endpoints would otherwise both call theirs `__schema0`.
+ * zod emits `$defs` beside the schema for anything shared or recursive, but the `$ref` it
+ * writes is anchored at the document root. Left where they are, every reference dangles and
+ * a generated client cannot resolve it, so the definitions are hoisted to
+ * `components.schemas`, the only place OpenAPI has for them. A definition with a name of its
+ * own keeps it. The others are namespaced, since two endpoints would otherwise both call
+ * theirs `__schema0`.
  */
 const hoistDefs = (schema: JsonSchema, prefix: string, into: JsonSchema): JsonSchema => {
   const defs = schema.$defs as Record<string, unknown> | undefined
   if (!defs) return schema
 
+  const nameOf = (name: string): string => (name.startsWith('__') ? `${prefix}_${name}` : name)
   const rest = Object.fromEntries(Object.entries(schema).filter(([key]) => key !== '$defs'))
-  const namespaced = (value: unknown): unknown =>
+  const renamed = (value: unknown): JsonSchema =>
     JSON.parse(
-      JSON.stringify(value).replaceAll('"#/$defs/', `"#/components/schemas/${prefix}_`),
-    ) as unknown
+      JSON.stringify(value).replace(
+        /"#\/\$defs\/([^"]+)"/g,
+        (_, name: string) => `"#/components/schemas/${nameOf(name)}"`,
+      ),
+    ) as JsonSchema
 
   // The definitions are rewritten too, not only the schema quoting them: a recursive one
   // refers to itself, and copying it verbatim leaves that self-reference pointing at the
-  // old name — which is a dangling ref inside the thing meant to resolve them.
+  // old name, which is a dangling ref inside the thing meant to resolve them.
   for (const [name, definition] of Object.entries(defs)) {
-    into[`${prefix}_${name}`] = namespaced(definition)
+    define(nameOf(name), renamed(definition), into)
   }
 
-  return namespaced(rest) as JsonSchema
+  return renamed(rest)
+}
+
+const define = (name: string, { id: _, ...schema }: JsonSchema, into: JsonSchema): void => {
+  const known = into[name]
+  if (known && JSON.stringify(known) !== JSON.stringify(schema)) {
+    throw new Error(`two different schemas are both named ${name}`)
+  }
+  into[name] = schema
+}
+
+const bodySchema = ({ name, schema }: RestBody, into: JsonSchema): JsonSchema => {
+  const json = restJsonSchema(schema, 'output')
+  delete json.$schema
+  define(name, hoistDefs(json, name, into), into)
+  return { $ref: `#/components/schemas/${name}` }
 }
 
 const SCOPE_NOTE: Record<RestAuth, string | null> = {
   none: null,
   'ingest-token': 'Needs a token carrying the "ingest" scope.',
   'read-token': 'Needs a token carrying the "read" scope.',
+  'ingest-or-read-token': 'Needs a token carrying the "ingest" or the "read" scope.',
   'quarantine-token': 'Needs a token carrying the "quarantine" scope.',
   'any-token': 'Needs any project token, whatever its scopes.',
 }
@@ -298,33 +322,49 @@ export const openApiDocument = (version: string): Record<string, unknown> => {
 
     const alsoAccepts = endpoint.request?.alsoAccepts ?? []
     const bodyTypes = ['application/json', ...alsoAccepts.map((body) => body.contentType)]
-    const produces = route?.produces ? [route.produces] : alsoAccepts.length > 0 ? bodyTypes : []
+    const answerIn = (types: string[], body: RestBody | undefined): JsonSchema => ({
+      content: Object.fromEntries(
+        types.map((type) => [
+          type,
+          type === 'application/json' && body ? { schema: bodySchema(body, definitions) } : {},
+        ]),
+      ),
+    })
+    const errorAnswer = (description: string, types = bodyTypes): JsonSchema => ({
+      description,
+      ...answerIn(types, endpoint.errorAnswer ?? API_ERROR),
+    })
 
     const responses: Record<string, unknown> = {
       [successStatus(endpoint.response)]: {
         description: endpoint.response,
-        ...(produces.length > 0
-          ? { content: Object.fromEntries(produces.map((type) => [type, {}])) }
-          : {}),
+        ...answerIn(route?.produces ? [route.produces] : bodyTypes, endpoint.answer),
       },
     }
     if (endpoint.auth !== 'none') {
-      responses[401] = { description: 'Missing or invalid token' }
+      responses[401] = errorAnswer('Missing or invalid token')
       if (endpoint.auth !== 'any-token') {
-        responses[403] = { description: 'The token does not carry the required scope' }
+        responses[403] = errorAnswer('The token does not carry the required scope')
       }
-      responses[429] = { description: 'Rate limited', headers: RETRY_AFTER_HEADER }
+      responses[429] = { ...errorAnswer('Rate limited'), headers: RETRY_AFTER_HEADER }
+      responses[500] = errorAnswer('The server failed. Its log has the reason')
     }
-    if (alsoAccepts.length > 0) {
-      responses[415] = { description: `The body is not one of ${bodyTypes.join(', ')}` }
+    if (endpoint.request) {
+      responses[415] = errorAnswer(`The body is not ${bodyTypes.join(' or ')}`, [
+        'application/json',
+      ])
     }
     for (const [status, description] of Object.entries(endpoint.errors ?? {})) {
-      responses[status] = { description }
+      responses[status] = {
+        ...errorAnswer(description),
+        ...(status === '503' ? { headers: RETRY_AFTER_HEADER } : {}),
+      }
     }
 
     paths[path] = {
       ...paths[path],
       [endpoint.method.toLowerCase()]: {
+        operationId: endpoint.operationId,
         summary: endpoint.summary,
         ...(scopeNote ? { description: scopeNote } : {}),
         security: endpoint.auth === 'none' ? [] : [{ bearerAuth: [] }],
@@ -338,10 +378,7 @@ export const openApiDocument = (version: string): Record<string, unknown> => {
                     // Inlined rather than referenced: a $ref would point where OpenAPI
                     // does not look, and a generated client cannot resolve it.
                     schema: hoistDefs(
-                      z.toJSONSchema(endpoint.request.schema, {
-                        io: 'input',
-                        unrepresentable: 'any',
-                      }) as JsonSchema,
+                      restJsonSchema(endpoint.request.schema, 'input'),
                       endpoint.request.name,
                       definitions,
                     ),
@@ -366,9 +403,11 @@ export const openApiDocument = (version: string): Record<string, unknown> => {
     info: {
       title: 'Flakemetry API',
       version,
+      license: { name: 'MIT', identifier: 'MIT' },
       description:
         'Ingestion, read and quarantine for a single project. Scopes are separate on purpose: a credential handed to a script cannot forge test data, one that reads cannot silence a failing test, and the one in every CI job carries neither.',
     },
+    servers: [{ url: '/' }],
     components: {
       schemas: definitions,
       securitySchemes: {
@@ -425,8 +464,10 @@ export const registerReadApi = (app: FastifyInstance, deps: ReadApiDeps): void =
     })
   }
 
+  let description: Record<string, unknown> | undefined
   app.get('/openapi.json', async (_request, reply) => {
+    description ??= openApiDocument(process.env.npm_package_version ?? '0.1.0')
     reply.header('cache-control', 'public, max-age=300')
-    return openApiDocument(process.env.npm_package_version ?? '0.1.0')
+    return description
   })
 }

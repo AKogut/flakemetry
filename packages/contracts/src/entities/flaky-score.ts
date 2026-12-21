@@ -2,10 +2,12 @@ import { z } from 'zod'
 
 import { idSchema, semverSchema, timestampSchema } from '../common'
 
-export const reasonCodeSchema = z.object({
-  code: z.string().min(1),
-  message: z.string().min(1),
-})
+export const reasonCodeSchema = z
+  .object({
+    code: z.string().min(1),
+    message: z.string().min(1),
+  })
+  .meta({ id: 'ReasonCode' })
 
 export const flakyScoreSchema = z.object({
   testIdentityId: idSchema,

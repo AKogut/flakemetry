@@ -1,10 +1,10 @@
 import { randomInt, randomUUID } from 'node:crypto'
 
 import { buildApp } from '@flakemetry/api/app'
-import type { IngestRunBatch } from '@flakemetry/contracts'
+import type { IngestRunBatch, RunSummary } from '@flakemetry/contracts'
 import { MAX_STORED_NAME_BYTES } from '@flakemetry/core'
 import { createPrismaClient, generateToken, hashToken, IngestionQueue } from '@flakemetry/db'
-import { getPrGate, type RunSummary } from '@flakemetry/queries'
+import { getPrGate } from '@flakemetry/queries'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { createWorker, type Worker } from '../runner'

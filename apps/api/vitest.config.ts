@@ -12,6 +12,7 @@ export default defineConfig({
   test: {
     fileParallelism: false,
     globalSetup: ['./test/global-setup.ts'],
+    setupFiles: ['./src/__tests__/documented-answers.ts'],
     env: base ? { DATABASE_URL: withSchema(base) } : {},
     testTimeout: TEST_TIMEOUT_MS,
     coverage: coverage(),

@@ -100,13 +100,15 @@ export const artifactContentType = (contentType: string): string =>
 export const isAllowedArtifactContentType = (contentType: string): boolean =>
   (ALLOWED_ARTIFACT_CONTENT_TYPES as readonly string[]).includes(artifactContentType(contentType))
 
-export const artifactRefSchema = z.object({
-  name: z.string().min(1),
-  contentType: z.string().min(1),
-  path: z.string().min(1),
-  key: z.string().min(1).nullish(),
-  sizeBytes: z.number().int().nonnegative().max(MAX_ARTIFACT_BYTES).nullish(),
-})
+export const artifactRefSchema = z
+  .object({
+    name: z.string().min(1),
+    contentType: z.string().min(1),
+    path: z.string().min(1).describe('Where it was on the machine that ran the test'),
+    key: z.string().min(1).nullish().describe('Where it is in the object storage'),
+    sizeBytes: z.number().int().nonnegative().max(MAX_ARTIFACT_BYTES).nullish(),
+  })
+  .meta({ id: 'ArtifactRef' })
 
 const MAX_OBJECT_KEY_SEGMENT_LENGTH = 120
 const UNNAMED_OBJECT = 'artifact'
@@ -247,7 +249,10 @@ export const junitIngestSchema = z.object({
 export const ingestAckSchema = z.object({
   receiptId: z.string().min(1),
   acceptedExecutions: z.number().int().nonnegative(),
-  deduplicated: z.boolean().optional(),
+  deduplicated: z
+    .boolean()
+    .optional()
+    .describe('`true` when a run with this `idempotencyKey` was sent before'),
 })
 
 export const MAX_ARTIFACTS_PER_PRESIGN = 200
@@ -265,12 +270,14 @@ export const artifactPresignRequestSchema = z.object({
   artifacts: z.array(artifactPresignItemSchema).min(1).max(MAX_ARTIFACTS_PER_PRESIGN),
 })
 
-export const artifactPresignItemResultSchema = z.object({
-  executionIndex: z.number().int().nonnegative(),
-  name: z.string().min(1),
-  key: z.string().min(1),
-  uploadUrl: z.string().min(1),
-})
+export const artifactPresignItemResultSchema = z
+  .object({
+    executionIndex: z.number().int().nonnegative(),
+    name: z.string().min(1),
+    key: z.string().min(1),
+    uploadUrl: z.string().min(1),
+  })
+  .meta({ id: 'PresignedArtifact' })
 
 export const artifactPresignResponseSchema = z.object({
   items: z.array(artifactPresignItemResultSchema),

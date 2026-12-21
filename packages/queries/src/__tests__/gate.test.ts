@@ -1,7 +1,8 @@
+import type { PrGate } from '@flakemetry/contracts'
 import { createPrismaClient, type Prisma } from '@flakemetry/db'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 
-import { getPrGate, type PrGate, renderGateComment } from '../gate'
+import { getPrGate, renderGateComment } from '../gate'
 
 const hasDb = Boolean(process.env.DATABASE_URL)
 const prisma = createPrismaClient()

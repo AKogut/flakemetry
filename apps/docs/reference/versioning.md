@@ -58,8 +58,9 @@ not know.
 
 The [API reference](/reference/api) and `/openapi.json` are generated from one table, and a test
 fails when that table and the registered routes disagree. So an endpoint cannot appear or
-disappear without the reference saying so. No test compares the API with that of the previous
-release.
+disappear without the reference saying so. The API tests also compare every answer they get with
+the description, so a field the server sends is described and has the type the description says.
+No test compares the API with that of the previous release.
 
 The API runs at the version of your instance, not of your packages. For results sent as a run
 batch or over OTLP, the server ignores fields and attributes it does not know, so a newer

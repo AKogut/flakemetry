@@ -1,5 +1,6 @@
+import type { RunSummary } from '@flakemetry/contracts'
 import { createPrismaClient, generateToken, hashToken } from '@flakemetry/db'
-import { renderPrComment, type RunSummary } from '@flakemetry/queries'
+import { renderPrComment } from '@flakemetry/queries'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { buildApp } from '../app'

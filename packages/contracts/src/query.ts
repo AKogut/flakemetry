@@ -18,27 +18,35 @@ const testParamsSchema = jsonRecordSchema
   .nullable()
   .describe('The parameters that tell tests with one title apart, or null when it has none')
 
-export const runCountsSchema = z.object({
-  total: z.number().int().nonnegative(),
-  passed: z.number().int().nonnegative(),
-  failed: z.number().int().nonnegative(),
-  skipped: z.number().int().nonnegative(),
-  flaky: z.number().int().nonnegative(),
-})
+export const runCountsSchema = z
+  .object({
+    total: z.number().int().nonnegative(),
+    passed: z.number().int().nonnegative(),
+    failed: z.number().int().nonnegative(),
+    skipped: z.number().int().nonnegative(),
+    flaky: z.number().int().nonnegative().describe('Passed only after a retry'),
+  })
+  .meta({ id: 'RunCounts' })
 
-export const runListItemSchema = z.object({
-  id: idSchema,
-  branch: z.string(),
-  commitSha: commitShaSchema,
-  prNumber: z.number().int().positive().nullable(),
-  ciProvider: ciProviderSchema,
-  status: runStatusSchema,
-  variant: z.string().nullable(),
-  startedAt: timestampSchema,
-  durationMs: z.number().int().nonnegative().nullable(),
-  durationEstimated: z.boolean(),
-  counts: runCountsSchema,
-})
+export const runListItemSchema = z
+  .object({
+    id: idSchema,
+    branch: z.string(),
+    commitSha: commitShaSchema,
+    prNumber: z.number().int().positive().nullable(),
+    ciProvider: ciProviderSchema,
+    status: runStatusSchema,
+    variant: z.string().nullable().describe('Such as a browser, when one suite runs in several'),
+    startedAt: timestampSchema,
+    durationMs: z.number().int().nonnegative().nullable(),
+    durationEstimated: z
+      .boolean()
+      .describe(
+        '`true` when the report has no real times, so the durations of the tests are added up',
+      ),
+    counts: runCountsSchema,
+  })
+  .meta({ id: 'RunListItem' })
 
 export const failureSetAsideSchema = z
   .enum(['mass', 'shared'])
@@ -46,61 +54,73 @@ export const failureSetAsideSchema = z
     'Why a failure is left out of its test score: mass when most of the suite failed in the run, shared when many tests failed with the same error and this test passed on that commit in another run',
   )
 
-export const executionListItemSchema = z.object({
-  id: idSchema,
-  testIdentityId: idSchema,
-  filePath: z.string(),
-  suite: z.string(),
-  title: z.string(),
-  params: testParamsSchema,
-  status: testStatusSchema,
-  attempt: z.number().int().min(1),
-  startedAt: timestampSchema,
-  durationMs: z.number().int().nonnegative(),
-  errorMessage: z.string().nullable(),
-  hasRca: z.boolean(),
-  hasSpans: z.boolean(),
-  setAside: failureSetAsideSchema.nullable(),
-  artifacts: z.array(artifactRefSchema),
-})
+export const executionListItemSchema = z
+  .object({
+    id: idSchema,
+    testIdentityId: idSchema,
+    filePath: z.string(),
+    suite: z.string(),
+    title: z.string(),
+    params: testParamsSchema,
+    status: testStatusSchema,
+    attempt: z.number().int().min(1).describe('1 for the first try, 2 for the first retry'),
+    startedAt: timestampSchema,
+    durationMs: z.number().int().nonnegative(),
+    errorMessage: z.string().nullable(),
+    hasRca: z.boolean().describe('Whether `/v1/executions/:executionId/rca` has an analysis'),
+    hasSpans: z.boolean().describe('Whether its steps were recorded'),
+    setAside: failureSetAsideSchema.nullable(),
+    artifacts: z.array(artifactRefSchema),
+  })
+  .meta({ id: 'ExecutionListItem' })
 
 export const runDetailSchema = runListItemSchema.extend({
   trigger: z.string(),
   finishedAt: timestampSchema.nullable(),
   ciRunId: z.string().nullable(),
-  ciRunUrl: z.string().url().nullable(),
+  ciRunUrl: z
+    .string()
+    .url()
+    .nullable()
+    .describe('Known for GitHub Actions when the project has a repository'),
   shardIndex: z.number().int().min(1).nullable(),
   shardTotal: z.number().int().min(1).nullable(),
   executions: z.array(executionListItemSchema),
 })
 
-export const testHistoryPointSchema = z.object({
-  executionId: idSchema,
-  runId: idSchema,
-  commitSha: commitShaSchema,
-  branch: z.string(),
-  startedAt: timestampSchema,
-  status: testStatusSchema,
-  attempt: z.number().int().min(1),
-  durationMs: z.number().int().nonnegative(),
-  durationKnown: z.boolean(),
-  errorMessage: z.string().nullable(),
-  hasRca: z.boolean(),
-  hasSpans: z.boolean(),
-  hasArtifacts: z.boolean(),
-})
+export const testHistoryPointSchema = z
+  .object({
+    executionId: idSchema,
+    runId: idSchema,
+    commitSha: commitShaSchema,
+    branch: z.string(),
+    startedAt: timestampSchema,
+    status: testStatusSchema,
+    attempt: z.number().int().min(1).describe('1 for the first try, 2 for the first retry'),
+    durationMs: z.number().int().nonnegative(),
+    durationKnown: z.boolean().describe('`false` when the report had no times at all'),
+    errorMessage: z.string().nullable(),
+    hasRca: z.boolean().describe('Whether `/v1/executions/:executionId/rca` has an analysis'),
+    hasSpans: z.boolean(),
+    hasArtifacts: z.boolean(),
+  })
+  .meta({ id: 'TestHistoryPoint' })
 
-export const identityStitchSchema = z.object({
-  level: z.enum(['L2', 'L3', 'manual']),
-  fromFingerprint: z.string(),
-  fromFilePath: z.string().nullable(),
-  fromTitle: z.string().nullable(),
-  toFilePath: z.string(),
-  toTitle: z.string(),
-  confidence: z.number().min(0).max(1).nullable(),
-  createdAt: timestampSchema,
-  runStartedAt: timestampSchema.nullable(),
-})
+export const identityStitchSchema = z
+  .object({
+    level: z
+      .enum(['L2', 'L3', 'manual'])
+      .describe('`L2` when the test moved to another file, `L3` when it was renamed'),
+    fromFingerprint: z.string(),
+    fromFilePath: z.string().nullable(),
+    fromTitle: z.string().nullable(),
+    toFilePath: z.string(),
+    toTitle: z.string(),
+    confidence: z.number().min(0).max(1).nullable().describe('How much the two titles overlap'),
+    createdAt: timestampSchema,
+    runStartedAt: timestampSchema.nullable(),
+  })
+  .meta({ id: 'IdentityStitch' })
 
 export const testDetailSchema = z.object({
   id: idSchema,
@@ -117,31 +137,37 @@ export const testDetailSchema = z.object({
     .nullable()
     .describe('Set when a person decided; null means the scorer is in charge'),
   quarantineOverrideAt: timestampSchema.nullable(),
-  score: z.number().min(0).max(1).nullable(),
+  score: z.number().min(0).max(1).nullable().describe('The flaky score, null before the first'),
   reasonCodes: z.array(reasonCodeSchema),
-  aliases: z.array(z.string()),
+  aliases: z.array(z.string()).describe('The fingerprints it had before it moved or was renamed'),
   stitches: z.array(identityStitchSchema),
-  history: z.array(testHistoryPointSchema),
+  history: z.array(testHistoryPointSchema).describe('The latest executions, oldest first'),
 })
 
 export const flakyTrendSchema = z.enum(['rising', 'falling', 'stable'])
 
-export const flakyBoardItemSchema = z.object({
-  testIdentityId: idSchema,
-  filePath: z.string(),
-  suite: z.string(),
-  title: z.string(),
-  variant: z.string().nullable(),
-  params: testParamsSchema,
-  score: z.number().min(0).max(1),
-  flipRate: z.number().min(0).max(1),
-  passOnRerunRate: z.number().min(0).max(1),
-  trend: flakyTrendSchema,
-  lastFlakedAt: timestampSchema.nullable(),
-  quarantineCandidate: z.boolean(),
-  quarantined: z.boolean(),
-  owners: z.array(z.string()),
-})
+export const flakyBoardItemSchema = z
+  .object({
+    testIdentityId: idSchema,
+    filePath: z.string(),
+    suite: z.string(),
+    title: z.string(),
+    variant: z.string().nullable(),
+    params: testParamsSchema,
+    score: z.number().min(0).max(1),
+    flipRate: z
+      .number()
+      .min(0)
+      .max(1)
+      .describe('How often the verdict changes from one execution to the next'),
+    passOnRerunRate: z.number().min(0).max(1).describe('How often a retry passes'),
+    trend: flakyTrendSchema,
+    lastFlakedAt: timestampSchema.nullable(),
+    quarantineCandidate: z.boolean().describe('The score is above the limit of the project'),
+    quarantined: z.boolean(),
+    owners: z.array(z.string()).describe('From CODEOWNERS'),
+  })
+  .meta({ id: 'FlakyBoardItem' })
 
 export const runsListInputSchema = z.object({
   branch: storableTextSchema.min(1).optional().describe('Restrict to one branch'),
@@ -235,30 +261,38 @@ export const testHealthInputSchema = z.object({
   owner: storableTextSchema.min(1).optional().describe('Restrict to a CODEOWNERS owner'),
 })
 
-export const mttrSummarySchema = z.object({
-  resolvedCount: z.number().int().nonnegative(),
-  openCount: z.number().int().nonnegative(),
-  meanMs: z.number().nonnegative().nullable(),
-  medianMs: z.number().nonnegative().nullable(),
-})
+export const mttrSummarySchema = z
+  .object({
+    resolvedCount: z.number().int().nonnegative().describe('Tests that stopped being flaky'),
+    openCount: z.number().int().nonnegative().describe('Tests that are flaky now'),
+    meanMs: z.number().nonnegative().nullable().describe('How long a test stayed flaky'),
+    medianMs: z.number().nonnegative().nullable(),
+  })
+  .meta({ id: 'MttrSummary' })
 
-export const healthWeeklyPointSchema = z.object({
-  weekStart: timestampSchema,
-  introduced: z.number().int().nonnegative(),
-  resolved: z.number().int().nonnegative(),
-  passedOnRetry: z.number().int().nonnegative(),
-})
+export const healthWeeklyPointSchema = z
+  .object({
+    weekStart: timestampSchema,
+    introduced: z.number().int().nonnegative(),
+    resolved: z.number().int().nonnegative(),
+    passedOnRetry: z.number().int().nonnegative(),
+  })
+  .meta({ id: 'HealthWeeklyPoint' })
 
-export const quarantineTrendPointSchema = z.object({
-  day: timestampSchema,
-  count: z.number().int().nonnegative(),
-})
+export const quarantineTrendPointSchema = z
+  .object({
+    day: timestampSchema,
+    count: z.number().int().nonnegative(),
+  })
+  .meta({ id: 'QuarantineTrendPoint' })
 
-export const reliabilityPointSchema = z.object({
-  day: timestampSchema,
-  passRate: z.number().min(0).max(1),
-  total: z.number().int().nonnegative(),
-})
+export const reliabilityPointSchema = z
+  .object({
+    day: timestampSchema,
+    passRate: z.number().min(0).max(1),
+    total: z.number().int().nonnegative(),
+  })
+  .meta({ id: 'ReliabilityPoint' })
 
 export const testHealthResultSchema = z.object({
   rangeDays: z.number().int().positive(),

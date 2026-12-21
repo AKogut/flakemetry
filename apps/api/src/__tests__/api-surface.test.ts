@@ -87,6 +87,16 @@ describe('the machine-readable description covers the whole surface', () => {
     expect(missing).toEqual([])
   })
 
+  it('gives every operation a name of its own', () => {
+    const names = REST_ENDPOINTS.map((endpoint) => endpoint.operationId)
+    expect(new Set(names).size).toBe(names.length)
+  })
+
+  it('names the body of every JSON answer', () => {
+    const unnamed = REST_ENDPOINTS.filter((endpoint) => !endpoint.answer).map(({ path }) => path)
+    expect(unnamed).toEqual(['/v1/export'])
+  })
+
   it('describes the body of every endpoint that takes one', () => {
     for (const endpoint of REST_ENDPOINTS.filter((candidate) => candidate.request)) {
       const path = endpoint.path.replace(/:(\w+)/g, '{$1}')
@@ -171,7 +181,7 @@ describe('the machine-readable description covers the whole surface', () => {
       responses: Record<string, unknown>
     }
 
-    expect(Object.keys(token.responses)).toEqual(['200', '401', '429'])
+    expect(Object.keys(token.responses)).toEqual(['200', '401', '429', '500'])
   })
 
   it('gives each query parameter the type its contract has', () => {
@@ -237,7 +247,13 @@ describe('the document is one OpenAPI 3.1 allows', () => {
   }
 
   it('has no field at its root that OpenAPI does not name', () => {
-    expect(Object.keys(document).sort()).toEqual(['components', 'info', 'openapi', 'paths'])
+    expect(Object.keys(document).sort()).toEqual([
+      'components',
+      'info',
+      'openapi',
+      'paths',
+      'servers',
+    ])
   })
 
   it('keeps shared schemas in components, under names OpenAPI accepts', () => {
