@@ -3,16 +3,22 @@
 import { useActionState } from 'react'
 
 import { createIngestToken } from '@/lib/actions/tokens'
+import { SCOPE_MEANING, SCOPES } from '@/lib/token-scopes'
+
+import { FormCheckbox, FormInput, RefusableForm } from './action-form'
 
 export const NewTokenForm = ({ projectId }: { projectId: string }) => {
-  const [created, createToken] = useActionState(createIngestToken, null)
+  const [{ token, refusal }, createToken] = useActionState(createIngestToken, {
+    token: null,
+    refusal: null,
+  })
 
   return (
     <>
-      {created ? (
+      {token ? (
         <div className="card" style={{ marginBottom: '1.25rem', borderColor: 'var(--accent)' }}>
           <strong>Copy this token now — it is shown only once.</strong>
-          <div className="token-value mono">{created}</div>
+          <div className="token-value mono">{token}</div>
           <div className="muted" style={{ fontSize: '0.85rem' }}>
             Flakemetry stores only a hash, so it cannot be recovered later.
           </div>
@@ -20,21 +26,24 @@ export const NewTokenForm = ({ projectId }: { projectId: string }) => {
       ) : null}
 
       <div className="card" style={{ marginBottom: '1.25rem' }}>
-        <form action={createToken} style={{ display: 'flex', gap: '0.75rem' }}>
+        <RefusableForm action={createToken} refusal={refusal}>
           <input type="hidden" name="projectId" value={projectId} />
-          <input name="name" placeholder="Token name (e.g. github-actions)" />
-          <label style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
-            <input type="checkbox" name="scopes" value="ingest" defaultChecked />
-            ingest
-          </label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
-            <input type="checkbox" name="scopes" value="read" />
-            read
-          </label>
-          <button className="btn" type="submit" style={{ whiteSpace: 'nowrap' }}>
+          <FormInput name="name" placeholder="Token name (e.g. github-actions)" />
+          <fieldset className="scopes">
+            <legend>What it may do</legend>
+            {SCOPES.map((scope) => (
+              <label key={scope}>
+                <FormCheckbox name="scopes" value={scope} defaultChecked={scope === 'ingest'} />
+                <span>
+                  <strong>{scope}</strong> — {SCOPE_MEANING[scope]}
+                </span>
+              </label>
+            ))}
+          </fieldset>
+          <button className="btn" type="submit">
             Create token
           </button>
-        </form>
+        </RefusableForm>
       </div>
     </>
   )

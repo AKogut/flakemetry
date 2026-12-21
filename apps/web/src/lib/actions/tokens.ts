@@ -5,25 +5,35 @@ import { generateToken, getPrismaClient, hashToken } from '@flakemetry/db'
 import { canManage, recordAudit } from '@flakemetry/queries'
 import { revalidatePath } from 'next/cache'
 
+import { type Refusal, refuse } from '../form-state'
 import { requireUser } from '../session'
 import { requireProjectAccess } from '../tenant'
 
 const prisma = getPrismaClient()
 
+export interface NewToken {
+  token: string | null
+  refusal: Refusal | null
+}
+
 export const createIngestToken = async (
-  _previous: string | null,
+  previous: NewToken,
   formData: FormData,
-): Promise<string | null> => {
+): Promise<NewToken> => {
   const user = await requireUser()
   const projectId = String(formData.get('projectId') ?? '')
   const name = String(formData.get('name') ?? '').trim() || 'ci'
   const project = await requireProjectAccess(user.id, projectId)
   if (!canManage(project.role)) throw new Error('only owners and admins can manage ingest tokens')
 
-  // Default to ingest alone. A token created without a deliberate choice should be able to
-  // do the one thing tokens have always done, not everything the API offers.
   const requested = formData.getAll('scopes').map(String)
   const scopes = TOKEN_SCOPES.filter((scope) => requested.includes(scope))
+  if (scopes.length === 0) {
+    return {
+      token: previous.token,
+      refusal: refuse(formData, 'Choose at least one thing the token may do.'),
+    }
+  }
 
   const raw = generateToken()
   const token = await prisma.ingestToken.create({
@@ -32,7 +42,7 @@ export const createIngestToken = async (
       projectId: project.id,
       name,
       tokenHash: hashToken(raw),
-      scopes: scopes.length > 0 ? scopes : ['ingest'],
+      scopes,
     },
     select: { id: true, scopes: true },
   })
@@ -46,7 +56,7 @@ export const createIngestToken = async (
   })
 
   revalidatePath(`/projects/${projectId}/settings/tokens`)
-  return raw
+  return { token: raw, refusal: null }
 }
 
 export const revokeIngestToken = async (formData: FormData): Promise<void> => {

@@ -66,7 +66,8 @@ whoever sets the instance up becomes its owner.
 ## 4. Create your project and its token
 
 The demo project is called *Acme Web*. Add your own from **Projects → Add project**,
-then **Ingest tokens → New token** on the project it creates. The token is shown once.
+then **Ingest tokens → Create token** on the project it creates. The token is shown once. Leave
+**ingest** ticked: it is all a reporter needs.
 
 Each project keeps its own history, policy and tokens, so a token from one project
 cannot write into another.
