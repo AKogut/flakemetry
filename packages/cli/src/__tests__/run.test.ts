@@ -322,6 +322,22 @@ describe('fetchFlaky', () => {
     expect(outcome).toMatchObject({ ok: true })
   })
 
+  it('shows which parameters are flaky, also after a long title', () => {
+    const row = { testIdentityId: '1', suite: 's', filePath: 'f', score: 0.9, quarantined: false }
+
+    expect(
+      renderFlakyTable([
+        { ...row, title: 'a'.repeat(80), params: { browser: 'firefox' } },
+        { ...row, title: 'b', variant: 'webkit' },
+      ]),
+    ).toBe(
+      [
+        `0.90  ${'a'.repeat(60)} · browser="firefox"  f  1`,
+        `0.90  ${'b · webkit'.padEnd(80)}  f  1`,
+      ].join('\n'),
+    )
+  })
+
   it('explains a wrong scope instead of calling the token invalid', async () => {
     const fetchImpl = jsonResponse({ error: 'insufficient_scope' }, 403)
 

@@ -3,6 +3,7 @@ import { createPrismaClient, Prisma } from '@flakemetry/db'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { countTestsWithoutSignal, flakyBoard } from '../flaky'
+import { getPrGate } from '../gate'
 import { getRun, listRuns } from '../runs'
 import { getRunSummaryByCommit, renderPrComment } from '../summary'
 import { getTest } from '../tests'
@@ -710,6 +711,29 @@ describe.skipIf(!hasDb)('queries read paths', () => {
       const summary = await getRunSummaryByCommit(prisma, projectId, CI_COMMIT)
       expect(summary?.tests[0]?.variant).toBe('webkit')
       expect(renderPrComment(summary!)).toContain('webkit · webkit')
+    })
+
+    it('gives the parameters of a test wherever it names one', async () => {
+      const projectId = await seedJobs([
+        { key: 'login/1', startedAt: new Date(START.getTime() + 1000), status: 'fail' },
+      ])
+      const params = { browser: 'firefox', sizes: [1, 2] }
+      await prisma.testIdentity.updateMany({
+        where: { projectId },
+        data: { params, paramsHash: 'abc' },
+      })
+      const run = await prisma.run.findFirstOrThrow({ where: { projectId } })
+      const { id } = await prisma.testIdentity.findFirstOrThrow({ where: { projectId } })
+
+      const summary = await getRunSummaryByCommit(prisma, projectId, CI_COMMIT)
+      const gate = await getPrGate(prisma, projectId, CI_COMMIT, { baseBranch: 'main' })
+      const detail = await getRun(prisma, projectId, run.id)
+      const test = await getTest(prisma, projectId, id, 10)
+
+      expect(summary?.tests[0]).toMatchObject({ params, variant: null })
+      expect(gate?.tests[0]).toMatchObject({ params, variant: null })
+      expect(detail?.executions[0]).toMatchObject({ params })
+      expect(test).toMatchObject({ params, variant: null })
     })
 
     it('lets a later attempt of the CI run replace an earlier failure', async () => {

@@ -9,6 +9,7 @@ import {
   parseJunitXml,
   parseXcresultTests,
   recordedRunSchema,
+  testLabel,
   type XcresultTests,
 } from '@flakemetry/contracts'
 import { scrubText } from '@flakemetry/core'
@@ -101,9 +102,8 @@ const firstLineOf = (message: string): string => {
 }
 
 const nameOf = ({ suite, title, params }: Attempt): string => {
-  const name = [suite, title].filter(Boolean).join(' › ')
-  const variant = params?.variant
-  return oneLine(clean(typeof variant === 'string' ? `${name} · ${variant}` : name))
+  const name = [suite, testLabel({ title, params })].filter(Boolean).join(' › ')
+  return oneLine(clean(name))
 }
 
 const withoutClock = (run: JunitRun): Results => ({

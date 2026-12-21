@@ -1,4 +1,9 @@
-import type { FlakyBoardInput, FlakyBoardResult, FlakyTrend } from '@flakemetry/contracts'
+import type {
+  FlakyBoardInput,
+  FlakyBoardResult,
+  FlakyTrend,
+  JsonRecord,
+} from '@flakemetry/contracts'
 import { matchCodeowners, parseCodeowners } from '@flakemetry/core'
 import { Prisma, type PrismaClient } from '@flakemetry/db'
 
@@ -143,6 +148,7 @@ export const flakyBoard = async (
     suite: score.identity.suite,
     title: score.identity.title,
     variant: variantOf(score.identity.params),
+    params: score.identity.params as JsonRecord | null,
     score: score.score,
     flipRate: score.flipRate,
     passOnRerunRate: score.passOnRerunRate,

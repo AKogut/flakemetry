@@ -124,6 +124,20 @@ describe('the last attempt', () => {
     expect(read(files, '.').suites[0]).toMatchObject({ passed: 1, failed: 0, flaky: 3 })
   })
 
+  it('names the parameters of a test', () => {
+    const content = batch(
+      'failed',
+      failing('logs in', 'boom', { params: { browser: 'firefox' } }),
+      failing('logs in', 'boom', { params: { variant: 'webkit' } }),
+    )
+    const [failure] = read({ 'run.json': content }, 'run.json').failures
+
+    expect(failure?.tests.map(({ name }) => name)).toEqual([
+      'cart › logs in · browser="firefox"',
+      'cart › logs in · webkit',
+    ])
+  })
+
   it('does not let a pass in one browser hide a failure in another', () => {
     const files = {
       'chromium/run.json': batch('failed', failing('pays')),

@@ -16,6 +16,7 @@ const blocking: Gate = {
       filePath: 'e2e/login.spec.ts',
       title: 'logs in',
       variant: null,
+      params: { browser: 'firefox' },
       status: 'fail',
       score: null,
       quarantined: false,
@@ -459,7 +460,7 @@ describe('renderGate', () => {
   it('labels a new failure, a known flake and a quarantined test', () => {
     const lines = [
       'flakemetry: gate blocked against main — 1 new failure(s), 2 known flake(s)',
-      '  new failure   n/a  logs in  e2e/login.spec.ts',
+      '  new failure   n/a  logs in · browser="firefox"  e2e/login.spec.ts',
       '  known flake  0.62  adds to cart · chromium  e2e/cart.spec.ts',
       '  quarantined  0.91  pays  e2e/pay.spec.ts',
     ]

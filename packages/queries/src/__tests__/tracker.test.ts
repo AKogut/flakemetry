@@ -17,6 +17,7 @@ const daysAgo = (days: number): Date => new Date(NOW.getTime() - days * 24 * 60 
 const candidate = (over: Partial<TrackerCandidate> = {}): TrackerCandidate => ({
   testIdentityId: 'test-1',
   title: 'logs in',
+  params: null,
   suite: 'auth',
   filePath: 'e2e/login.spec.ts',
   score: 0.86,
@@ -325,6 +326,12 @@ describe('renderTrackerIssue', () => {
     expect(body).toContain('@acme/web')
     expect(body).toContain('0.86')
     expect(body).toContain(evidence.dashboardUrl)
+  })
+
+  it('says which parameters are flaky', () => {
+    const body = renderTrackerIssue(candidate({ params: { browser: 'firefox' } }), evidence)
+
+    expect(body).toContain('**`logs in · browser="firefox"`** in `e2e/login.spec.ts`')
   })
 
   it('shows the names and the error of a test as they are written', () => {

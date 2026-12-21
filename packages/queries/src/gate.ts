@@ -1,10 +1,11 @@
+import { testLabel } from '@flakemetry/contracts'
 import { storedName } from '@flakemetry/core'
 import type { PrismaClient, RunStatus } from '@flakemetry/db'
 
 import { fitComment } from './comment'
 import type { CommitProgress } from './commit-progress'
 import { codeCell, inlineCode } from './markdown'
-import { getRunSummaryByCommit, incompleteNote, type RunSummaryTest, testLabel } from './summary'
+import { getRunSummaryByCommit, incompleteNote, type RunSummaryTest } from './summary'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 

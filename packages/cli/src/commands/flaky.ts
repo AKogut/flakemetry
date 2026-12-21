@@ -1,3 +1,4 @@
+import { type JsonRecord, testLabel } from '@flakemetry/contracts'
 import { describeAnswer } from '@flakemetry/sdk'
 
 import type { CommandModule } from '../registry'
@@ -5,6 +6,8 @@ import type { CommandModule } from '../registry'
 export interface FlakyRow {
   testIdentityId: string
   title: string
+  variant?: string | null
+  params?: JsonRecord | null
   suite: string
   filePath: string
   score: number
@@ -67,12 +70,13 @@ export const fetchFlaky = async (query: FlakyQuery): Promise<FlakyOutcome> => {
 
 export const renderFlakyTable = (rows: readonly FlakyRow[], quarantinedOnly = false): string => {
   if (rows.length === 0) return quarantinedOnly ? 'No quarantined tests.' : 'No flaky tests.'
-  const width = Math.min(60, Math.max(...rows.map((row) => row.title.length)))
+  const labels = rows.map((row) => testLabel({ ...row, title: row.title.slice(0, 60) }))
+  const width = Math.max(...labels.map((label) => label.length))
   return rows
-    .map((row) => {
+    .map((row, index) => {
       const score = row.score.toFixed(2)
       const mark = row.quarantined ? ' [quarantined]' : ''
-      const title = row.title.slice(0, width).padEnd(width)
+      const title = labels[index]!.padEnd(width)
       return `${score}  ${title}  ${row.filePath}${mark}  ${row.testIdentityId}`
     })
     .join('\n')

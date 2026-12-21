@@ -1,4 +1,4 @@
-import type { ReasonCode, TestDetail } from '@flakemetry/contracts'
+import type { JsonRecord, ReasonCode, TestDetail } from '@flakemetry/contracts'
 import type { PrismaClient } from '@flakemetry/db'
 
 import { TEST_HISTORY_ORDER } from './history'
@@ -105,6 +105,7 @@ export const getTest = async (
     suite: identity.suite,
     title: identity.title,
     variant: variantOf(identity.params),
+    params: identity.params as JsonRecord | null,
     quarantined: identity.quarantined,
     quarantineReason: identity.quarantineReason,
     quarantineOverride: identity.quarantineOverride,

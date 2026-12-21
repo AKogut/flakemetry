@@ -1,3 +1,4 @@
+import { type LabeledTest, testLabel } from '@flakemetry/contracts'
 import {
   asCode,
   type Channel,
@@ -59,8 +60,8 @@ export const logNotifyError = (error: unknown): void => {
   process.stderr.write(`notify: ${error instanceof Error ? error.message : String(error)}\n`)
 }
 
-const testName = (test: { suite: string; title: string }): string =>
-  asCode(test.suite ? `${test.suite} › ${test.title}` : test.title)
+const testName = (test: LabeledTest & { suite: string }): string =>
+  asCode([test.suite, testLabel(test)].filter(Boolean).join(' › '))
 
 export const startNotifications = (
   events: EventBus,

@@ -1,3 +1,5 @@
+import type { JsonRecord } from '@flakemetry/contracts'
+
 export interface DomainEventMap {
   'run.processed': {
     runId: string
@@ -26,6 +28,7 @@ export interface DomainEventMap {
     testIdentityId: string
     projectId: string
     title: string
+    params: JsonRecord | null
     suite: string
     filePath: string
     score: number
@@ -34,6 +37,7 @@ export interface DomainEventMap {
     testIdentityId: string
     projectId: string
     title: string
+    params: JsonRecord | null
     suite: string
     quarantined: boolean
     reason: string | null

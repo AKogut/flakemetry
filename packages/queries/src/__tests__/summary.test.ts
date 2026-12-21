@@ -24,6 +24,7 @@ const summary = (title: string, filePath: string): RunSummary => ({
       suite: 's',
       title,
       variant: null,
+      params: null,
       status: 'fail',
       errorMessage: null,
       score: 0.4,
@@ -55,6 +56,21 @@ describe('renderPrComment', () => {
     expect(md.split('\n').find((line) => line.startsWith('| `'))).toBe(
       `| \`ab.spec.ts\` › ${code} | failed | 0.40 |`,
     )
+  })
+
+  it('tells the cases of a parametrised test apart', () => {
+    const run = summary('test_login', 'test_login.py')
+    const [test] = run.tests
+    run.tests = ['firefox', 'webkit'].map((browser) => ({ ...test!, params: { browser } }))
+
+    expect(
+      renderPrComment(run)
+        .split('\n')
+        .filter((line) => line.startsWith('| `')),
+    ).toEqual([
+      '| `test_login.py` › `test_login · browser="firefox"` | failed | 0.40 |',
+      '| `test_login.py` › `test_login · browser="webkit"` | failed | 0.40 |',
+    ])
   })
 
   it('keeps a branch in one piece', () => {
@@ -115,7 +131,7 @@ describe('renderPrComment of an outage', () => {
 
   it('leaves out only the test whose name is too long', () => {
     const three = outage(3)
-    three.tests[1]!.variant = 'x'.repeat(100_000)
+    three.tests[1]!.title = 'x'.repeat(100_000)
     const comment = renderPrComment(three)
 
     expect(rowsOf(comment)).toHaveLength(2)

@@ -1,3 +1,4 @@
+import { type JsonRecord, testLabel } from '@flakemetry/contracts'
 import { describeAnswer, detectCi } from '@flakemetry/sdk'
 
 import type { CommandModule } from '../registry'
@@ -15,6 +16,7 @@ export interface GateTest {
   filePath: string
   title: string
   variant?: string | null
+  params?: JsonRecord | null
   status: 'fail' | 'flaky'
   score: number | null
   quarantined: boolean
@@ -173,8 +175,7 @@ export const renderGate = (gate: Gate): string => {
   const summary = `flakemetry: gate ${verdict} against ${gate.baseBranch} — ${counts}`
   const rows = gate.tests.map((test) => {
     const score = typeof test.score === 'number' ? test.score.toFixed(2) : ' n/a'
-    const title = test.variant ? `${test.title} · ${test.variant}` : test.title
-    return `  ${labelOf(test)}  ${score}  ${title}  ${test.filePath}`
+    return `  ${labelOf(test)}  ${score}  ${testLabel(test)}  ${test.filePath}`
   })
   return [summary, ...rows].join('\n')
 }

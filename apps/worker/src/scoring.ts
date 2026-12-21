@@ -1,4 +1,4 @@
-import type { HealthEventKind } from '@flakemetry/contracts'
+import type { HealthEventKind, JsonRecord } from '@flakemetry/contracts'
 import type { Prisma, PrismaClient } from '@flakemetry/db'
 import type { ScoredIdentity } from '@flakemetry/queries'
 
@@ -223,6 +223,7 @@ export const applyScores = async (
         testIdentityId: identityId,
         projectId: ctx.projectId,
         title: identity.title,
+        params: identity.params as JsonRecord | null,
         suite: identity.suite,
         filePath: identity.filePath,
         score: result.score,
@@ -234,6 +235,7 @@ export const applyScores = async (
         testIdentityId: identityId,
         projectId: ctx.projectId,
         title: identity.title,
+        params: identity.params as JsonRecord | null,
         suite: identity.suite,
         quarantined: transition === 'quarantined',
         reason: transition === 'quarantined' ? QUARANTINE_REASON : null,

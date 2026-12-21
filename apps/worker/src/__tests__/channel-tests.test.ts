@@ -329,6 +329,7 @@ describe.skipIf(!hasDb)('the state a real event leaves on a channel', () => {
       testIdentityId: 't1',
       projectId: tenant.projectId,
       title: 'logs in',
+      params: null,
       suite: 'auth',
       filePath: 'e2e/login.spec.ts',
       score: 0.82,

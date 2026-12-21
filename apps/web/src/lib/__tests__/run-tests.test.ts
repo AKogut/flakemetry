@@ -27,6 +27,7 @@ const attempt = (
     filePath: `src/tests/${test}.spec.ts`,
     suite: 'Authentication',
     title: `${test} title`,
+    params: null,
     status,
     attempt: number,
     startedAt: new Date(START.getTime() + sequence * 1000),
