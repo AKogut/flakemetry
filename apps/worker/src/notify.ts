@@ -56,7 +56,7 @@ export const dashboardFrom = (env: Record<string, string | undefined>): string |
   (env.FLAKEMETRY_DASHBOARD_URL ?? '').replace(/\/+$/, '') || null
 
 export const logNotifyError = (error: unknown): void => {
-  process.stderr.write(`notify: ${String(error)}\n`)
+  process.stderr.write(`notify: ${error instanceof Error ? error.message : String(error)}\n`)
 }
 
 const testName = (test: { suite: string; title: string }): string =>
