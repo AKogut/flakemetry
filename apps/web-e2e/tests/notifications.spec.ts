@@ -80,32 +80,37 @@ const test = base.extend<{ channels: Channels }>({
 const sendTestIn = (row: Locator): Promise<void> =>
   row.getByRole('button', { name: 'Send test' }).click()
 
-test('an owner sends a test and the page shows by itself how it went', async ({
-  page,
-  channels,
-}) => {
-  const { id, rowOn } = await channels.add()
-  const row = rowOn(page)
-  await page.goto(channels.address)
-  await expect(row).toContainText('Nothing sent yet')
+for (const [source, from] of [
+  ['dashboard', 'the page'],
+  ['config', 'flakemetry.yml'],
+] as const) {
+  test(`an owner tests a channel of ${from} and the page shows by itself how it went`, async ({
+    page,
+    channels,
+  }) => {
+    const { id, rowOn } = await channels.add({ source })
+    const row = rowOn(page)
+    await page.goto(channels.address)
+    await expect(row).toContainText('Nothing sent yet')
 
-  await sendTestIn(row)
-  await expect(row).toContainText('Sending a test…')
-  await channels.take(id)
-  await channels.answer(id, REASON)
-  await expect(row).toContainText('Failed')
-  await expect(row).toContainText(REASON)
-  await expect(row).toContainText('Never delivered')
+    await sendTestIn(row)
+    await expect(row).toContainText('Sending a test…')
+    await channels.take(id)
+    await channels.answer(id, REASON)
+    await expect(row).toContainText('Failed')
+    await expect(row).toContainText(REASON)
+    await expect(row).toContainText('Never delivered')
 
-  await sendTestIn(row)
-  await expect(row.getByRole('alert')).toHaveText('Wait 10 seconds between two tests.')
-  expect((await channels.read(id)).testState).toBeNull()
+    await sendTestIn(row)
+    await expect(row.getByRole('alert')).toHaveText('Wait 10 seconds between two tests.')
+    expect((await channels.read(id)).testState).toBeNull()
 
-  await channels.answer(id, null)
-  await page.reload()
-  await expect(row).toContainText('Delivered')
-  await expect(row).not.toContainText(REASON)
-})
+    await channels.answer(id, null)
+    await page.reload()
+    await expect(row).toContainText('Delivered')
+    await expect(row).not.toContainText(REASON)
+  })
+}
 
 test('the page keeps its place and its document while it waits for a test', async ({
   page,
@@ -167,6 +172,24 @@ test('a test that nobody took or answered does not stay "sending"', async ({ pag
   await expect(taken.rowOn(page)).toContainText('did not say how it went')
   for (const { rowOn } of [waiting, taken]) {
     await expect(rowOn(page)).not.toContainText('Sending')
+  }
+})
+
+test('the page names every kind of channel, and its small buttons do not look like the main one', async ({
+  page,
+  channels,
+}) => {
+  const { rowOn } = await channels.add()
+  await page.goto(channels.address)
+  await expect(page.locator('.page-subtitle')).toContainText(
+    'Slack, Discord, Microsoft Teams, email, or a signed webhook',
+  )
+
+  const colorOf = (button: Locator) =>
+    button.evaluate((element) => getComputedStyle(element).backgroundColor)
+  const main = await colorOf(page.getByRole('button', { name: 'Add channel' }))
+  for (const name of ['Send test', 'Remove']) {
+    expect(await colorOf(rowOn(page).getByRole('button', { name })), name).not.toBe(main)
   }
 })
 

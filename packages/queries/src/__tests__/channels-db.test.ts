@@ -50,6 +50,18 @@ describe.skipIf(!hasDb)('the state of a notification channel', () => {
     await prisma.$disconnect()
   })
 
+  it('is empty for a channel that an older version stores', async () => {
+    await prisma.$executeRaw`
+      INSERT INTO notification_channel (id, org_id, project_id, kind, target, events, enabled, source)
+      VALUES (gen_random_uuid(), ${tenant.orgId}::uuid, ${tenant.projectId}::uuid, 'slack',
+        'https://hooks.test/x', '{}', true, 'dashboard')
+    `
+
+    expect(await listChannels(prisma, tenant.projectId)).toMatchObject([
+      { lastDeliveredAt: null, lastAttemptAt: null, lastFailure: null, test: null },
+    ])
+  })
+
   describe('asking for a test', () => {
     it('takes one test in ten seconds', async () => {
       const { id } = await add()
@@ -112,6 +124,18 @@ describe.skipIf(!hasDb)('the state of a notification channel', () => {
         },
       ])
       expect(await claimChannelTests(prisma)).toEqual([])
+    })
+
+    it('passes over a test that another worker is taking at this moment', async () => {
+      await request((await add()).id)
+
+      const [first, second] = await prisma.$transaction(async (tx) => [
+        await claimChannelTests(tx),
+        await claimChannelTests(prisma),
+      ])
+
+      expect(first).toHaveLength(1)
+      expect(second).toEqual([])
     })
 
     it('leaves a test that is too old, and one that a worker took and never finished', async () => {

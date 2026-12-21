@@ -34,7 +34,7 @@ export interface ClaimedChannelTest {
   requestedAt: Date
 }
 
-export const claimChannelTests = (prisma: PrismaClient, limit = 20) =>
+export const claimChannelTests = (prisma: Prisma.TransactionClient, limit = 20) =>
   prisma.$queryRaw<ClaimedChannelTest[]>`
     UPDATE notification_channel AS channel
     SET test_state = 'sending'
