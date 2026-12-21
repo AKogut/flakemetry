@@ -68,6 +68,19 @@ test('a branch filters the runs to that branch and can be cleared', async ({ pag
   await expect(runs.getByRole('link', { name: /^feat\// }).first()).toBeVisible()
 })
 
+for (const query of ['cursor=foo', 'cursor=a&cursor=b', 'branch=a&branch=b', 'branch=%00']) {
+  test(`the runs page shows the newest runs when the address has ${query}`, async ({
+    page,
+    seeded,
+  }) => {
+    const answer = await page.goto(`${seeded.project}/runs?${query}`)
+
+    expect(answer?.status()).toBe(200)
+    await expect(page.getByRole('row').nth(1)).toBeVisible()
+    await expect(page.getByText('Filtered to')).toHaveCount(0)
+  })
+}
+
 test('older runs are a page away', async ({ page, seeded }) => {
   await page.goto(`${seeded.project}/runs`)
   const newest = await page.getByRole('row').nth(1).textContent()

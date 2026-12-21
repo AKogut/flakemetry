@@ -5,6 +5,7 @@ import {
   commitShaSchema,
   idSchema,
   runStatusSchema,
+  storableTextSchema,
   testStatusSchema,
   timestampSchema,
 } from './common'
@@ -135,7 +136,7 @@ export const flakyBoardItemSchema = z.object({
 })
 
 export const runsListInputSchema = z.object({
-  branch: z.string().min(1).optional().describe('Restrict to one branch'),
+  branch: storableTextSchema.min(1).optional().describe('Restrict to one branch'),
   status: runStatusSchema.optional().describe('Restrict to one status'),
   since: timestampSchema.optional().describe('ISO timestamp lower bound'),
   until: timestampSchema.optional().describe('ISO timestamp upper bound'),
@@ -195,7 +196,7 @@ export const flakyBoardInputSchema = z.object({
     .boolean()
     .optional()
     .describe('`true` returns only quarantined tests (default `false`)'),
-  owner: z.string().min(1).optional().describe('Restrict to a CODEOWNERS owner'),
+  owner: storableTextSchema.min(1).optional().describe('Restrict to a CODEOWNERS owner'),
 })
 
 export const flakyBoardResultSchema = z.object({
@@ -217,7 +218,7 @@ export const healthEventKindSchema = z.enum([
 
 export const testHealthInputSchema = z.object({
   days: z.number().int().min(1).max(365).default(90).describe('Window in days, 1-365 (default 90)'),
-  owner: z.string().min(1).optional().describe('Restrict to a CODEOWNERS owner'),
+  owner: storableTextSchema.min(1).optional().describe('Restrict to a CODEOWNERS owner'),
 })
 
 export const mttrSummarySchema = z.object({

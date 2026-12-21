@@ -9,14 +9,16 @@ import {
 } from '@flakemetry/contracts'
 import { IngestionQueue, OtlpStaging, type PrismaClient } from '@flakemetry/db'
 import type { ObjectStore } from '@flakemetry/storage'
-import { fastifyTRPCPlugin } from '@trpc/server/adapters/fastify'
+import { fastifyTRPCPlugin, type FastifyTRPCPluginOptions } from '@trpc/server/adapters/fastify'
 import Fastify, {
+  type FastifyError,
   type FastifyInstance,
   type FastifyReply,
   type FastifyRequest,
   type FastifyServerOptions,
 } from 'fastify'
 
+import { seeTheLog } from './issues'
 import { type AddressRefusal, createAcceptTraces } from './otlp-ingest'
 import { createRateLimiter, retryAfterSeconds } from './rate-limit'
 import { registerReadApi } from './rest'
@@ -32,7 +34,7 @@ import { registerRunRoutes } from './routes/runs'
 import { registerTokenRoute } from './routes/token'
 import { apiMetrics } from './telemetry'
 import { createContextFactory } from './trpc/context'
-import { appRouter } from './trpc/router'
+import { type AppRouter, appRouter } from './trpc/router'
 import type { TrustProxy } from './trust-proxy'
 
 export interface AppOptions {
@@ -78,6 +80,9 @@ const contentEncodingOf = (request: FastifyRequest): string => {
   const encoding = (Array.isArray(header) ? header.join(',') : (header ?? '')).trim().toLowerCase()
   return encoding === '' ? 'identity' : encoding
 }
+
+const logFailure = (request: FastifyRequest, error: unknown): void =>
+  request.log.error({ err: error }, 'the request failed')
 
 export const buildApp = (options: AppOptions): FastifyInstance => {
   const { prisma } = options
@@ -185,6 +190,12 @@ export const buildApp = (options: AppOptions): FastifyInstance => {
     })
     payload.pipe(gunzip).pipe(cap)
     return cap
+  })
+
+  app.setErrorHandler<FastifyError>((error, request, reply) => {
+    if ((error.statusCode ?? 500) < 500) return reply.send(error)
+    logFailure(request, error)
+    return reply.code(500).send({ error: 'internal_error', message: seeTheLog(request.id) })
   })
 
   app.addHook('onResponse', async (request, reply) => {
@@ -306,7 +317,13 @@ export const buildApp = (options: AppOptions): FastifyInstance => {
 
   void app.register(fastifyTRPCPlugin, {
     prefix: '/trpc',
-    trpcOptions: { router: appRouter, createContext: createContextFactory(prisma, rateLimited) },
+    trpcOptions: {
+      router: appRouter,
+      createContext: createContextFactory(prisma, rateLimited),
+      onError: ({ error, req }) => {
+        if (error.code === 'INTERNAL_SERVER_ERROR') logFailure(req, error.cause ?? error)
+      },
+    } satisfies FastifyTRPCPluginOptions<AppRouter>['trpcOptions'],
   })
 
   registerIngestRoutes(app, deps)

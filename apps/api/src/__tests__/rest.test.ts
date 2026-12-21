@@ -330,6 +330,20 @@ describe.skipIf(!hasDb)('read API', () => {
     expect(response.json().error).toBe('invalid_query')
   })
 
+  it('says in words which parameter is wrong', async () => {
+    const { raw } = await seed(['read'])
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/v1/runs?branch=%00&cursor=nope',
+      headers: bearer(raw),
+    })
+
+    expect(response.json().message).toBe(
+      'branch: cannot hold a NUL character; cursor: Invalid UUID',
+    )
+  })
+
   const ID_ENDPOINTS = REST_ENDPOINTS.filter((endpoint) => /:\w+Id\b/.test(endpoint.path))
 
   it('knows the endpoints that take an id', () => {
