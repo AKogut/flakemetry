@@ -1,3 +1,4 @@
+import { type JsonRecord, testLabel } from '@flakemetry/contracts'
 import type { Prisma, PrismaClient } from '@flakemetry/db'
 
 import { insideCell } from './markdown'
@@ -25,6 +26,7 @@ export interface TrackerIssueState {
 export interface TrackerCandidate {
   testIdentityId: string
   title: string
+  params: JsonRecord | null
   suite: string
   filePath: string
   score: number
@@ -235,7 +237,7 @@ export const renderTrackerIssue = (
   const lines = [
     TRACKER_MARKER,
     trackerTestMarker(candidate.testIdentityId),
-    `**${inlineCode(candidate.title)}** in ${inlineCode(candidate.filePath)} has been flaky since ${candidate.flakySince?.toISOString().slice(0, 10) ?? 'recently'}.`,
+    `**${inlineCode(testLabel(candidate))}** in ${inlineCode(candidate.filePath)} has been flaky since ${candidate.flakySince?.toISOString().slice(0, 10) ?? 'recently'}.`,
     '',
     `| | |`,
     `|---|---|`,
@@ -332,6 +334,7 @@ export const whileOnlyTrackerSweep = async <T>(
 const TRACKED_TEST = {
   id: true,
   title: true,
+  params: true,
   suite: true,
   filePath: true,
   flakyScore: { select: { score: true, quarantineCandidate: true } },
@@ -414,6 +417,7 @@ export const collectTrackerCandidates = async (
     return {
       testIdentityId: test.id,
       title: test.title,
+      params: test.params as JsonRecord | null,
       suite: test.suite,
       filePath: test.filePath,
       score: test.flakyScore?.score ?? 0,

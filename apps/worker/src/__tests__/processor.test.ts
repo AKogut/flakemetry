@@ -245,13 +245,17 @@ describe.skipIf(!hasDb)('processJob', () => {
       quarantineEnabled: true,
       events,
     }
-    await processJob(prisma, batch(), ctx)
+    const params = { browser: 'firefox' }
+    const executions = batch().executions.map((execution) => ({ ...execution, params }))
+    await processJob(prisma, batch({ executions }), ctx)
 
     expect(flaky).toHaveLength(1)
     expect(flaky[0]?.title).toBe('logs in')
+    expect(flaky[0]?.params).toEqual(params)
     expect(flaky[0]?.suite).toBe('auth')
     expect(quarantine).toHaveLength(1)
     expect(quarantine[0]?.quarantined).toBe(true)
+    expect(quarantine[0]?.params).toEqual(params)
 
     const healthEvents = await prisma.testHealthEvent.findMany({
       where: { projectId: ctx.projectId },

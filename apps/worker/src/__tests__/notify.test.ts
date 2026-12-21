@@ -33,6 +33,7 @@ describe('startNotifications', () => {
       testIdentityId: 't1',
       projectId: 'p1',
       title: 'logs in',
+      params: { browser: 'firefox' },
       suite: 'auth',
       filePath: 'e2e/login.spec.ts',
       score: 0.82,
@@ -41,7 +42,7 @@ describe('startNotifications', () => {
 
     expect(calls[0]?.url).toBe(SLACK)
     const json = JSON.stringify(calls[0]?.body)
-    expect(json).toContain('logs in')
+    expect(json).toContain(JSON.stringify('`auth › logs in · browser="firefox"`').slice(1, -1))
     expect(json).toContain('https://flakemetry.example.com/projects/p1/tests/t1')
   })
 
@@ -91,6 +92,7 @@ describe('startNotifications', () => {
       testIdentityId: 't1',
       projectId: 'p1',
       title: 'x',
+      params: null,
       suite: 's',
       filePath: 'f',
       score: 0.8,
@@ -99,6 +101,7 @@ describe('startNotifications', () => {
       testIdentityId: 't1',
       projectId: 'p1',
       title: 'x',
+      params: null,
       suite: 's',
       quarantined: true,
       reason: 'auto',
@@ -126,6 +129,7 @@ describe('startNotifications', () => {
       projectId: 'p1',
       suite: '',
       title: 'user can add a product to cart',
+      params: null,
       filePath: 'smoke/add-product-to-cart.spec.ts',
       score: 0.9,
     })
@@ -192,7 +196,7 @@ describe('startNotifications', () => {
     }) as unknown as typeof fetch
     const events = createEventBus()
     startNotifications(events, { FLAKEMETRY_SLACK_WEBHOOK: SLACK })
-    const test = { testIdentityId: 't1', projectId: 'p1', suite: '<!channel>' }
+    const test = { testIdentityId: 't1', projectId: 'p1', suite: '<!channel>', params: null }
     const alert = { projectId: 'p1', suite: 'a`<!channel>', day: '2026-12-18', total: 40 }
 
     events.emit('flaky.detected', {

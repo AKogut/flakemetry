@@ -259,8 +259,10 @@ FLAKEMETRY_VARIANT=api-35 npx @flakemetry/cli junit results.xml
 npx @flakemetry/cli import ./archive --variant api-35
 ```
 
-The variant is a parameter called `variant`, so it appears in the variants table on the test page,
-and the board and the PR comment show it next to the title.
+The variant is a parameter called `variant`, so it appears in the variants table on the test page.
+All the parameters of a test stand next to its title, on the board as well as in the PR comment, the
+gate, the messages and the issue of the [tracker](/guide/tracker): `logs in · webkit`, or
+`test_login · browser="firefox"`.
 
 Adding a variant to a test that had none starts a new identity, because the evidence really is
 different. The old history stays on the old identity.

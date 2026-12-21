@@ -1,5 +1,6 @@
 import type {
   ArtifactRef,
+  JsonRecord,
   RunCounts,
   RunDetail,
   RunsListInput,
@@ -226,7 +227,7 @@ export const getRun = async (
         errorMessage: true,
         errorSignatureId: true,
         artifactsRef: true,
-        identity: { select: { filePath: true, suite: true, title: true } },
+        identity: { select: { filePath: true, suite: true, title: true, params: true } },
         rcaReport: { select: { id: true } },
       },
     }),
@@ -261,6 +262,7 @@ export const getRun = async (
       filePath: execution.identity.filePath,
       suite: execution.identity.suite,
       title: execution.identity.title,
+      params: execution.identity.params as JsonRecord | null,
       status: execution.status,
       attempt: execution.attempt,
       startedAt: execution.startedAt,

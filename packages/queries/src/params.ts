@@ -1,4 +1,4 @@
-import type { JsonRecord } from '@flakemetry/contracts'
+import { type JsonRecord, paramsText } from '@flakemetry/contracts'
 import type { PrismaClient } from '@flakemetry/db'
 
 export interface ParamBucket {
@@ -35,16 +35,8 @@ export const variantOf = (params: unknown): string | null => {
   return typeof variant === 'string' && variant.length > 0 ? variant : null
 }
 
-export const describeParams = (params: JsonRecord | null, paramsHash: string): string => {
-  if (!params) return paramsHash.slice(0, 8)
-  const entries = Object.entries(params)
-  if (entries.length === 0) return paramsHash.slice(0, 8)
-  return entries
-    .map(([key, value]) =>
-      key === 'variant' && typeof value === 'string' ? value : `${key}=${JSON.stringify(value)}`,
-    )
-    .join(', ')
-}
+export const describeParams = (params: JsonRecord | null, paramsHash: string): string =>
+  paramsText(params) ?? paramsHash.slice(0, 8)
 
 export const getParamBuckets = async (
   prisma: PrismaClient,

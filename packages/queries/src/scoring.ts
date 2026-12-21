@@ -41,6 +41,7 @@ export interface ScoredIdentity {
   executions: ScoredExecution[]
   identity: {
     title: string
+    params: Prisma.JsonValue
     suite: string
     filePath: string
     quarantined: boolean
@@ -219,6 +220,7 @@ export async function* scoreInChunks(
       select: {
         id: true,
         title: true,
+        params: true,
         suite: true,
         filePath: true,
         quarantined: true,

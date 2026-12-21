@@ -4,6 +4,7 @@ import {
   ciProviderSchema,
   commitShaSchema,
   idSchema,
+  jsonRecordSchema,
   runStatusSchema,
   storableTextSchema,
   testStatusSchema,
@@ -12,6 +13,10 @@ import {
 import { reasonCodeSchema } from './entities/flaky-score'
 import { rcaReportSchema } from './entities/rca-report'
 import { artifactRefSchema } from './ingestion'
+
+const testParamsSchema = jsonRecordSchema
+  .nullable()
+  .describe('The parameters that tell tests with one title apart, or null when it has none')
 
 export const runCountsSchema = z.object({
   total: z.number().int().nonnegative(),
@@ -47,6 +52,7 @@ export const executionListItemSchema = z.object({
   filePath: z.string(),
   suite: z.string(),
   title: z.string(),
+  params: testParamsSchema,
   status: testStatusSchema,
   attempt: z.number().int().min(1),
   startedAt: timestampSchema,
@@ -103,6 +109,7 @@ export const testDetailSchema = z.object({
   suite: z.string(),
   title: z.string(),
   variant: z.string().nullable(),
+  params: testParamsSchema,
   quarantined: z.boolean(),
   quarantineReason: z.string().nullable(),
   quarantineOverride: z
@@ -125,6 +132,7 @@ export const flakyBoardItemSchema = z.object({
   suite: z.string(),
   title: z.string(),
   variant: z.string().nullable(),
+  params: testParamsSchema,
   score: z.number().min(0).max(1),
   flipRate: z.number().min(0).max(1),
   passOnRerunRate: z.number().min(0).max(1),

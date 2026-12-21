@@ -1,4 +1,4 @@
-import type { ReasonCode } from '@flakemetry/contracts'
+import { type JsonRecord, type ReasonCode, testLabel } from '@flakemetry/contracts'
 import type { CiProvider, PrismaClient, RunStatus } from '@flakemetry/db'
 
 import { fitComment } from './comment'
@@ -18,6 +18,7 @@ export interface RunSummaryTest {
   suite: string
   title: string
   variant: string | null
+  params: JsonRecord | null
   status: 'fail' | 'flaky'
   errorMessage: string | null
   score: number | null
@@ -43,7 +44,7 @@ interface IdentityRollup {
   filePath: string
   suite: string
   title: string
-  variant: string | null
+  params: JsonRecord | null
   quarantined: boolean
   lastStatus: string
   hasFlaky: boolean
@@ -156,7 +157,7 @@ export const getRunSummaryByCommit = async (
         filePath: execution.identity.filePath,
         suite: execution.identity.suite,
         title: execution.identity.title,
-        variant: variantOf(execution.identity.params),
+        params: execution.identity.params as JsonRecord | null,
         quarantined: execution.identity.quarantined,
         lastStatus: execution.status,
         hasFlaky: execution.status === 'flaky',
@@ -194,7 +195,8 @@ export const getRunSummaryByCommit = async (
       filePath: rollup.filePath,
       suite: rollup.suite,
       title: rollup.title,
-      variant: rollup.variant,
+      variant: variantOf(rollup.params),
+      params: rollup.params,
       status,
       errorMessage: rollup.errorMessage,
       score: score?.score ?? null,
@@ -222,9 +224,6 @@ export const getRunSummaryByCommit = async (
     progress: progressOf(unreported, { latest: run, runs: jobs }),
   }
 }
-
-export const testLabel = (test: { title: string; variant: string | null }): string =>
-  test.variant ? `${test.title} · ${test.variant}` : test.title
 
 const shortSha = (sha: string): string => sha.slice(0, 7)
 

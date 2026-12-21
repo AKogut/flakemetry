@@ -1,3 +1,4 @@
+import { testLabel } from '@flakemetry/contracts'
 import { matchCodeowners, parseCodeowners } from '@flakemetry/core'
 import type { PrismaClient } from '@flakemetry/db'
 import {
@@ -98,7 +99,7 @@ const gatherEvidence = async (
 }
 
 const titleOf = (candidate: TrackerCandidate): string =>
-  `Flaky test: ${candidate.title}${candidate.suite ? ` (${candidate.suite})` : ''}`
+  `Flaky test: ${testLabel(candidate)}${candidate.suite ? ` (${candidate.suite})` : ''}`
 
 const ISSUE_LABEL = 'flaky-test'
 

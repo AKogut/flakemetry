@@ -233,6 +233,20 @@ describe.skipIf(!hasDb)('tracker sync', () => {
     await prisma.$disconnect()
   })
 
+  it('names the parameters of the test in the title of its issue', async () => {
+    const { projectId, identityId } = await seed({ flaky: true, flakedDaysAgo: 5 })
+    await prisma.testIdentity.update({
+      where: { id: identityId },
+      data: { params: { browser: 'firefox' }, paramsHash: 'abc' },
+    })
+    const { provider, log } = fakeProvider()
+
+    await syncProjectTracker(prisma, projectId, { provider, env: ENV, now: NOW })
+
+    expect(log.created[0]?.title).toBe('Flaky test: logs in · browser="firefox" (auth)')
+    expect(log.created[0]?.body).toContain('**`logs in · browser="firefox"`**')
+  })
+
   it('files one issue for a persistent flake and records it', async () => {
     const { projectId, identityId } = await seed({ flaky: true, flakedDaysAgo: 5 })
     const { provider, log } = fakeProvider()

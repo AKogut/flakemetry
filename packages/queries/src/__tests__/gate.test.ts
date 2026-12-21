@@ -146,6 +146,7 @@ const baseGate = (overrides: Partial<PrGate> = {}): PrGate => ({
       suite: 'auth',
       title: 'logs in',
       variant: null,
+      params: null,
       status: 'fail',
       errorMessage: null,
       topReason: null,
@@ -162,6 +163,7 @@ const baseGate = (overrides: Partial<PrGate> = {}): PrGate => ({
       suite: 'shop',
       title: 'adds to cart',
       variant: null,
+      params: null,
       status: 'flaky',
       errorMessage: null,
       topReason: null,
@@ -193,6 +195,15 @@ describe('renderGateComment', () => {
     const md = renderGateComment(gate)
     expect(md).toContain('🔒 quarantined')
     expect(md).not.toContain('🟡 known flake')
+  })
+
+  it('says which parameters failed', () => {
+    const gate = baseGate()
+    gate.tests[0]!.params = { browser: 'firefox' }
+
+    expect(renderGateComment(gate)).toContain(
+      '| `e2e/login.spec.ts` › `logs in · browser="firefox"` | failed |',
+    )
   })
 
   it('renders a clean pass when nothing failed', () => {
@@ -240,6 +251,7 @@ describe('renderGateComment', () => {
             suite: 's',
             title: 'boom` | ` <img src=x>',
             variant: null,
+            params: null,
             status: 'fail',
             errorMessage: null,
             topReason: null,
