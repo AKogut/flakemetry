@@ -128,6 +128,9 @@ comment, sets a `flakemetry/gate` commit status, and fails the step only on new 
 needs `permissions: pull-requests: write` and `statuses: write`. When GitHub refuses the comment or
 the status, the log says why, and the verdict still decides whether the step fails.
 
+A comment on GitHub can hold 65,536 characters. When more tests failed than fit, the comment of the
+gate lists the new failures first, and both comments say how many tests they leave out.
+
 ## Sharded suites
 
 Run the comment and the gate once, in a job of their own after all the shards. `always()` lets the

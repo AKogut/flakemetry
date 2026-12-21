@@ -203,6 +203,31 @@ describe('renderGateComment', () => {
     expect(md).not.toContain('| Test |')
   })
 
+  it('counts what it blocks on when known flakes block too', () => {
+    const md = renderGateComment(baseGate({ strictness: 'any', newFailures: 0, knownFlakes: 2 }))
+
+    expect(md).toContain('🚫 **Blocked** — 0 new failure(s), 2 known flake(s)')
+  })
+
+  it('names the new failures when it only reports', () => {
+    const md = renderGateComment(baseGate({ strictness: 'off', verdict: 'pass', newFailures: 3 }))
+
+    expect(md).toContain('**Report only** — 3 new failure(s), 1 known flake(s)')
+    expect(md).not.toContain('no new failures')
+    expect(md).not.toContain('Passed')
+  })
+
+  it('fits in one comment and lists the new failures before the known flakes', () => {
+    const [broken, flake] = baseGate().tests
+    const flakes = Array.from({ length: 1500 }, () => ({ ...flake!, title: 'x'.repeat(60) }))
+    const md = renderGateComment(baseGate({ knownFlakes: 1500, tests: [...flakes, broken!] }))
+    const rows = md.split('\n').filter((line) => line.startsWith('| `'))
+
+    expect(md.length).toBeLessThanOrEqual(65_536)
+    expect(rows[0]).toContain('🔴 new failure')
+    expect(md).toContain(`**${1501 - rows.length} more tests are not listed**`)
+  })
+
   it('neutralises markdown injection from branch and test fields', () => {
     const md = renderGateComment(
       baseGate({

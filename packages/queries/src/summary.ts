@@ -1,6 +1,7 @@
 import type { ReasonCode } from '@flakemetry/contracts'
 import type { CiProvider, PrismaClient, RunStatus } from '@flakemetry/db'
 
+import { fitComment } from './comment'
 import {
   type CommitProgress,
   findUnreportedBatches,
@@ -238,40 +239,38 @@ const escapeCell = (value: string): string =>
 const displayPath = (filePath: string): string => filePath.replaceAll('\\', '/')
 
 export const renderPrComment = (summary: RunSummary): string => {
-  const lines: string[] = [PR_COMMENT_MARKER, '', '### Flakemetry — test report', '']
+  const head: string[] = [PR_COMMENT_MARKER, '', '### Flakemetry — test report', '']
   const { progress } = summary
-  if (!progress.complete) lines.push(incompleteNote(progress), '')
+  if (!progress.complete) head.push(incompleteNote(progress), '')
 
   if (summary.tests.length === 0) {
-    lines.push(
+    head.push(
       `No flaky or failing tests${progress.complete ? '' : ' so far'} in \`${shortSha(summary.commitSha)}\` on ${inlineCode(summary.branch)}.`,
     )
-    return lines.join('\n')
+    return head.join('\n')
   }
 
   const parts: string[] = []
   if (summary.failed > 0) parts.push(`**${summary.failed} failed**`)
   if (summary.flaky > 0) parts.push(`${summary.flaky} flaky`)
-  lines.push(
+  head.push(
     `\`${shortSha(summary.commitSha)}\` on ${inlineCode(summary.branch)} — ${parts.join(' · ')}`,
     '',
     '| Test | In this run | Flaky score |',
     '| --- | --- | --- |',
   )
 
-  for (const test of summary.tests) {
+  const rows = summary.tests.map((test) => {
     const label = `${codeCell(displayPath(test.filePath))} › ${codeCell(testLabel(test))}`
     const state = test.status === 'fail' ? 'failed' : 'flaked'
     const score =
       test.score === null ? '—' : `${test.score.toFixed(2)}${test.quarantined ? ' 🔒' : ''}`
     const known = test.knownIssueRef ? ` · known issue ${escapeCell(test.knownIssueRef)}` : ''
-    lines.push(`| ${label} | ${state}${known} | ${score} |`)
-  }
+    return `| ${label} | ${state}${known} | ${score} |`
+  })
 
   const reasoned = summary.tests.find((test) => test.topReason)
-  if (reasoned?.topReason) {
-    lines.push('', `<sub>Why: ${escapeCell(reasoned.topReason)}</sub>`)
-  }
+  const foot = reasoned?.topReason ? ['', `<sub>Why: ${escapeCell(reasoned.topReason)}</sub>`] : []
 
-  return lines.join('\n')
+  return fitComment({ head, rows, foot })
 }
