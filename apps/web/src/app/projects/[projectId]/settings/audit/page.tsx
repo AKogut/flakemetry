@@ -1,3 +1,4 @@
+import { idSchema } from '@flakemetry/contracts'
 import { getPrismaClient } from '@flakemetry/db'
 import { canManage, listAuditEvents } from '@flakemetry/queries'
 import { redirect } from 'next/navigation'
@@ -8,21 +9,34 @@ import { requireProjectAccess } from '@/lib/tenant'
 
 const prisma = getPrismaClient()
 
-const describeDetails = (details: unknown): string => {
+const EVENTS_PER_PAGE = 100
+
+const describeDetails = (details: unknown, alreadyShown: string | null): string => {
   if (!details || typeof details !== 'object') return ''
   return Object.entries(details as Record<string, unknown>)
+    .filter(([key, value]) => value !== null && value !== alreadyShown && key !== 'teamId')
     .map(([key, value]) => `${key}: ${Array.isArray(value) ? value.join(', ') : String(value)}`)
     .join(' · ')
 }
 
-export default async function AuditPage({ params }: { params: Promise<{ projectId: string }> }) {
+export default async function AuditPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ projectId: string }>
+  searchParams: Promise<{ cursor?: string }>
+}) {
   const { projectId } = await params
+  const cursor = idSchema.safeParse((await searchParams).cursor).data
   const user = await requireUser()
   const project = await requireProjectAccess(user.id, projectId)
   if (!canManage(project.orgRole)) redirect(`/projects/${projectId}/runs`)
 
-  const [events, projects] = await Promise.all([
-    listAuditEvents(prisma, project.orgId, { limit: 200 }),
+  const [{ items: events, nextCursor }, projects] = await Promise.all([
+    listAuditEvents(prisma, project.orgId, {
+      limit: EVENTS_PER_PAGE,
+      ...(cursor ? { cursor } : {}),
+    }),
     prisma.project.findMany({ where: { orgId: project.orgId }, select: { id: true, name: true } }),
   ])
   const projectNames = new Map(projects.map((entry) => [entry.id, entry.name]))
@@ -59,7 +73,12 @@ export default async function AuditPage({ params }: { params: Promise<{ projectI
                   </td>
                   <td className="mono name">
                     {event.action}
-                    {event.target ? <span className="muted"> {event.target}</span> : null}
+                    {event.target ? (
+                      <span className="muted" title={event.target}>
+                        {' '}
+                        {event.targetName ?? event.target}
+                      </span>
+                    ) : null}
                   </td>
                   <td className="muted name">
                     {event.projectId
@@ -67,7 +86,7 @@ export default async function AuditPage({ params }: { params: Promise<{ projectI
                       : '—'}
                   </td>
                   <td className="muted name" style={{ fontSize: '0.8rem' }}>
-                    {describeDetails(event.details)}
+                    {describeDetails(event.details, event.targetName ?? event.target)}
                   </td>
                 </tr>
               ))}
@@ -75,6 +94,14 @@ export default async function AuditPage({ params }: { params: Promise<{ projectI
           </table>
         )}
       </div>
+
+      {nextCursor ? (
+        <div className="pager">
+          <a className="btn btn-secondary" href={`?cursor=${nextCursor}`}>
+            Older entries
+          </a>
+        </div>
+      ) : null}
     </>
   )
 }
