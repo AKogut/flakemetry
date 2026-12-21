@@ -103,7 +103,7 @@ export default async function MembersPage({ params }: { params: Promise<{ projec
           <tbody>
             {members.map((member) => (
               <tr key={member.userId}>
-                <td>
+                <td className="name">
                   {member.name ?? member.email ?? 'unknown'}
                   {member.userId === user.id ? <span className="muted"> (you)</span> : null}
                 </td>
@@ -134,7 +134,7 @@ export default async function MembersPage({ params }: { params: Promise<{ projec
                     member.role
                   )}
                 </td>
-                <td className="muted">{formatDate(member.joinedAt)}</td>
+                <td className="muted nowrap">{formatDate(member.joinedAt)}</td>
                 {canManage ? (
                   <td style={{ textAlign: 'right' }}>
                     {canRemove(member.role) ? (
@@ -199,7 +199,7 @@ export default async function MembersPage({ params }: { params: Promise<{ projec
                   const granted = grantByTeam.get(team.id)
                   return (
                     <tr key={team.id}>
-                      <td>
+                      <td className="name">
                         {team.name}
                         {team.handle ? <span className="muted mono"> {team.handle}</span> : null}
                       </td>
@@ -258,7 +258,7 @@ export default async function MembersPage({ params }: { params: Promise<{ projec
                   const granted = grantByUser.get(member.userId)
                   return (
                     <tr key={member.userId}>
-                      <td>{member.name ?? member.email ?? 'unknown'}</td>
+                      <td className="name">{member.name ?? member.email ?? 'unknown'}</td>
                       <td className="muted">{member.role}</td>
                       <td>
                         <ActionForm
@@ -324,9 +324,9 @@ export default async function MembersPage({ params }: { params: Promise<{ projec
               <tbody>
                 {pending.map((invitation) => (
                   <tr key={invitation.id}>
-                    <td>{invitation.email}</td>
+                    <td className="name">{invitation.email}</td>
                     <td>{invitation.role}</td>
-                    <td className="muted">{formatDate(invitation.expiresAt)}</td>
+                    <td className="muted nowrap">{formatDate(invitation.expiresAt)}</td>
                     <td style={{ textAlign: 'right' }}>
                       <form action={cancelInvitation}>
                         <input type="hidden" name="projectId" value={projectId} />

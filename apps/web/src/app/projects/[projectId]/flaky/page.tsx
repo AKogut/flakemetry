@@ -1,8 +1,10 @@
 import { getPrismaClient } from '@flakemetry/db'
 import { countTestsWithoutSignal, flakyBoard, getEffectiveProjectPolicy } from '@flakemetry/queries'
 
+import { ParamsChip } from '@/components/params-chip'
 import { ScoreBadge, TrendArrow } from '@/components/score'
 import { formatPercent, formatWhen, testLocation } from '@/lib/format'
+import { paramLabels } from '@/lib/param-labels'
 import { requireProjectViewer } from '@/lib/viewer'
 
 const prisma = getPrismaClient()
@@ -41,6 +43,11 @@ export default async function FlakyBoardPage({
     if (filter === 'rising') return item.trend === 'rising'
     return true
   })
+
+  const labels = await paramLabels(
+    projectId,
+    items.map((item) => item.testIdentityId),
+  )
 
   const showOwner = items.some((item) => item.owners.length > 0)
   const showStatus = items.some((item) => item.quarantined || item.quarantineCandidate)
@@ -128,15 +135,11 @@ export default async function FlakyBoardPage({
                       <TrendArrow trend={item.trend} />
                     </span>
                   </td>
-                  <td className="stack-main">
+                  <td className="name stack-main">
                     <a href={`/projects/${projectId}/tests/${item.testIdentityId}`}>
                       <div style={{ fontWeight: 600 }}>
                         {item.title}
-                        {item.variant ? (
-                          <span className="pill" style={{ marginLeft: '0.4rem' }}>
-                            {item.variant}
-                          </span>
-                        ) : null}
+                        <ParamsChip label={labels.get(item.testIdentityId)} />
                       </div>
                       <div className="muted mono" style={{ fontSize: '0.8rem' }}>
                         {testLocation(item.suite, item.filePath)}
@@ -144,7 +147,7 @@ export default async function FlakyBoardPage({
                     </a>
                   </td>
                   {showOwner ? (
-                    <td className="muted stack-optional" data-label="Owner">
+                    <td className="muted name stack-optional" data-label="Owner">
                       {item.owners.length === 0 ? (
                         <span className="muted">—</span>
                       ) : (
@@ -167,7 +170,7 @@ export default async function FlakyBoardPage({
                   <td className="muted" data-label="Pass on rerun">
                     {formatPercent(item.passOnRerunRate)}
                   </td>
-                  <td className="muted" data-label="Last flaked (UTC)">
+                  <td className="muted nowrap" data-label="Last flaked (UTC)">
                     {item.lastFlakedAt ? formatWhen(item.lastFlakedAt) : '—'}
                   </td>
                   {showStatus ? (

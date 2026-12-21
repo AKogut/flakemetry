@@ -161,4 +161,5 @@ elsewhere, [set the commit and the branch](/guide/reporters#pytest) yourself.
 | `docker compose up` stops with `set AUTH_SECRET in .env` | Step 2 generates it: the last line adds `AUTH_SECRET` to `.env` |
 | Runs never appear | Token belongs to a different project, or `FLAKEMETRY_ENDPOINT` is unset — the reporter stays silent by design rather than failing your suite |
 | Dashboard is empty after a restart | Someone ran `pnpm demo`, which resets to the demo dataset on purpose |
+| **Runs** says that a run could not be processed | The worker gave up after its retries. Owners and admins see the reason next to the run, other readers see only that it is missing |
 | Board shows no scores yet | Fewer runs than the policy's minimum sample size; import history (step 6) or lower it in **Policy** |

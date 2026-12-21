@@ -45,16 +45,25 @@ export const runStatusDot = (status: string): string => RUN_STATUS_DOT[status] ?
 export const ESTIMATED_DURATION_HINT =
   'Sum of the test durations. The report does not say how long the run took.'
 
-const UTC_DATE_TIME = new Intl.DateTimeFormat('en', {
-  month: 'short',
-  day: 'numeric',
-  hour: '2-digit',
-  minute: '2-digit',
-  hour12: false,
-  timeZone: 'UTC',
-})
+const DAY = { month: 'short', day: 'numeric' } as const
+const TIME = { hour: '2-digit', minute: '2-digit', hour12: false } as const
 
-export const formatWhen = (date: Date): string => UTC_DATE_TIME.format(date)
+const utcFormatter = (options: Intl.DateTimeFormatOptions) => {
+  const thisYear = new Intl.DateTimeFormat('en', { ...options, timeZone: 'UTC' })
+  const anotherYear = new Intl.DateTimeFormat('en', {
+    ...options,
+    year: 'numeric',
+    timeZone: 'UTC',
+  })
+  return (date: Date, now: Date = new Date()): string =>
+    (date.getUTCFullYear() === now.getUTCFullYear() ? thisYear : anotherYear).format(date)
+}
+
+export const formatDay = utcFormatter(DAY)
+
+export const formatWhen = utcFormatter({ ...DAY, ...TIME })
+
+export const formatWhenExactly = utcFormatter({ ...DAY, ...TIME, second: '2-digit' })
 
 export const NO_SUITE_LABEL = 'No suite'
 

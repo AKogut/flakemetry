@@ -5,8 +5,9 @@ raw runs to a decision.
 
 ## 1. A run, test by test
 
-Each row of **Runs** opens the run. Its counts read as they do in the list, passed, failed,
-flaky and skipped, and each is an attempt, so a test retried twice counts three times. A
+Each row of **Runs** opens the run. The four numbers under **Attempts** in the list are passed,
+failed, flaky and skipped, and the run page repeats them with their names. Each counts attempts,
+not tests, so a test retried twice counts three times. A
 green row with failures in it is a run whose failed attempts all passed on a retry: the
 page says so, lists those tests with every attempt, and puts the tests that failed for good
 first, each with the start of its error. A failure that scoring sets aside, because most of

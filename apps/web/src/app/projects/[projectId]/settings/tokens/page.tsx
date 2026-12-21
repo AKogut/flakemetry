@@ -60,9 +60,9 @@ export default async function TokensPage({ params }: { params: Promise<{ project
             <tbody>
               {tokens.map((token) => (
                 <tr key={token.id}>
-                  <td>{token.name}</td>
-                  <td className="muted">{formatDate(token.createdAt)}</td>
-                  <td className="muted">{formatDate(token.lastUsedAt)}</td>
+                  <td className="name">{token.name}</td>
+                  <td className="muted nowrap">{formatDate(token.createdAt)}</td>
+                  <td className="muted nowrap">{formatDate(token.lastUsedAt)}</td>
                   <td>
                     {token.revokedAt ? (
                       <span className="muted">revoked</span>

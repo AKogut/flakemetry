@@ -10,6 +10,7 @@ import {
 } from '@flakemetry/db'
 import type { FullConfig } from '@playwright/test'
 
+import { addProjectWithHardNames, type HardProject } from './support/hard-names'
 import { SCREENSHOT, startObjectStore } from './support/object-store'
 import {
   LARGE_CI_RUN,
@@ -252,7 +253,7 @@ type Outcome = { test: number; status: 'pass' | 'fail' | 'flaky' | 'skip'; attem
 
 const addRunsOfEveryKind = async (
   prisma: PrismaClient,
-): Promise<{ projectPath: string; runs: Record<RunKind, SeededRun> }> => {
+): Promise<{ projectPath: string; runs: Record<RunKind, SeededRun>; hard: HardProject }> => {
   const org = await prisma.org.upsert({
     where: { slug: RUNS_ORG.slug },
     create: RUNS_ORG,
@@ -391,7 +392,9 @@ const addRunsOfEveryKind = async (
     },
   )
 
-  return { projectPath, runs: { rescued, mass, outage, empty, large } }
+  const hard = await addProjectWithHardNames(prisma, org.id)
+
+  return { projectPath, runs: { rescued, mass, outage, empty, large }, hard }
 }
 
 export default async function globalSetup(config: FullConfig): Promise<() => Promise<void>> {
@@ -447,6 +450,7 @@ export default async function globalSetup(config: FullConfig): Promise<() => Pro
       browserTrace: { path: `${added.once.path}/executions/${onceExecutionId}` },
       runsProject: runKinds.projectPath,
       runs: runKinds.runs,
+      hard: runKinds.hard,
     }
     writeFileSync(SEEDED_FILE, JSON.stringify(seeded, null, 2))
   } finally {

@@ -9,6 +9,7 @@ export interface ShownFailure {
 
 export interface RcaOccurrenceContext {
   writtenFor: RcaOccurrence
+  testParams?: string
   shown: ShownFailure
   projectId: string
 }
@@ -31,7 +32,12 @@ const prunedNote = (writtenFor: PrunedOccurrence, shown: ShownFailure): string =
 
 const NOTE_STYLE = { fontSize: '0.85rem', marginBottom: '0.75rem' }
 
-export const RcaOccurrenceNote = ({ writtenFor, shown, projectId }: RcaOccurrenceContext) => {
+export const RcaOccurrenceNote = ({
+  writtenFor,
+  testParams,
+  shown,
+  projectId,
+}: RcaOccurrenceContext) => {
   if (!writtenFor.retained) {
     return (
       <p className="muted rca-occurrence" style={NOTE_STYLE}>
@@ -45,7 +51,7 @@ export const RcaOccurrenceNote = ({ writtenFor, shown, projectId }: RcaOccurrenc
   const rest =
     writtenFor.testIdentityId === shown.testIdentityId
       ? '.'
-      : `, in another test: ${writtenFor.testTitle}.`
+      : `, in another test: ${[writtenFor.testTitle, testParams].filter(Boolean).join(' · ')}.`
   const href = occurrenceHref(projectId, writtenFor)
   return (
     <p className="muted rca-occurrence" style={NOTE_STYLE}>

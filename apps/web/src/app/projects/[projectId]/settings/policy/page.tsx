@@ -4,20 +4,12 @@ import { getEffectiveProjectPolicy, listPolicyChanges } from '@flakemetry/querie
 
 import { ActionForm, FormInput, FormSelect } from '@/components/action-form'
 import { updateProjectPolicy, updateProjectRepository } from '@/lib/actions/policy'
+import { formatWhen } from '@/lib/format'
 import { POLICY_LABELS } from '@/lib/policy-form'
 import { requireUser } from '@/lib/session'
 import { requireProjectAccess } from '@/lib/tenant'
 
 const prisma = getPrismaClient()
-
-const formatDateTime = (date: Date): string =>
-  new Intl.DateTimeFormat('en', {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZone: 'UTC',
-  }).format(date)
 
 const sourceLabel = (source: PolicySource): string =>
   source === 'ui' ? 'UI' : source === 'env' ? 'env' : 'default'
@@ -516,12 +508,12 @@ export default async function PolicyPage({
             <tbody>
               {changes.map((change) => (
                 <tr key={change.id}>
-                  <td className="muted">{formatDateTime(change.createdAt)}</td>
+                  <td className="muted nowrap">{formatWhen(change.createdAt)}</td>
                   <td>{POLICY_LABELS[change.field as PolicyField] ?? change.field}</td>
-                  <td className="mono">
+                  <td className="mono name">
                     {change.oldValue ?? 'default'} → {change.newValue ?? 'default'}
                   </td>
-                  <td className="muted">{change.actor ?? '—'}</td>
+                  <td className="muted name">{change.actor ?? '—'}</td>
                 </tr>
               ))}
             </tbody>

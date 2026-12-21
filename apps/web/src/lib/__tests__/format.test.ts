@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  formatDay,
   formatExecutionDuration,
   formatMoney,
   formatPercent,
   formatRate,
   formatTestDuration,
   formatWhen,
+  formatWhenExactly,
   suiteName,
   testLocation,
 } from '../format'
@@ -37,10 +39,35 @@ describe('formatExecutionDuration', () => {
   })
 })
 
-describe('formatWhen', () => {
-  it('prints UTC whatever the server time zone is', () => {
-    expect(formatWhen(new Date('2026-11-04T23:30:00Z'))).toBe('Nov 4, 23:30')
-    expect(formatWhen(new Date('2026-11-05T00:05:00+02:00'))).toBe('Nov 4, 22:05')
+describe('dates', () => {
+  const now = new Date('2026-12-21T10:00:00Z')
+
+  it('are in UTC whatever the server time zone is', () => {
+    expect(formatWhen(new Date('2026-11-04T23:30:00Z'), now)).toBe('Nov 4, 23:30')
+    expect(formatWhen(new Date('2026-11-05T00:05:00+02:00'), now)).toBe('Nov 4, 22:05')
+  })
+
+  it('name a year that is not the current one', () => {
+    const date = new Date('2025-11-04T23:30:05Z')
+
+    expect(formatWhen(date, now)).toBe('Nov 4, 2025, 23:30')
+    expect(formatWhenExactly(date, now)).toBe('Nov 4, 2025, 23:30:05')
+    expect(formatDay(date, now)).toBe('Nov 4, 2025')
+  })
+
+  it('leave the current year out', () => {
+    const date = new Date('2026-01-01T00:00:00Z')
+
+    expect(formatWhen(date, now)).toBe('Jan 1, 00:00')
+    expect(formatWhenExactly(date, now)).toBe('Jan 1, 00:00:00')
+    expect(formatDay(date, now)).toBe('Jan 1')
+  })
+
+  it('compare the years in UTC too', () => {
+    const newYear = new Date('2027-01-01T00:30:00Z')
+
+    expect(formatDay(new Date('2026-12-31T23:59:00Z'), newYear)).toBe('Dec 31, 2026')
+    expect(formatDay(newYear, new Date('2027-01-01T01:30:00+02:00'))).toBe('Jan 1, 2027')
   })
 })
 

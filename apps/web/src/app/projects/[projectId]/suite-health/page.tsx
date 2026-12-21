@@ -10,7 +10,10 @@ import {
 } from '@flakemetry/queries'
 
 import { MiniTrend } from '@/components/mini-trend'
+import { ParamsChip } from '@/components/params-chip'
+import { WindowTabs } from '@/components/window-tabs'
 import { formatPercent, formatTestDuration, suiteName, testLocation } from '@/lib/format'
+import { paramLabels } from '@/lib/param-labels'
 import { requireProjectViewer } from '@/lib/viewer'
 
 const prisma = getPrismaClient()
@@ -38,6 +41,11 @@ export default async function SuiteHealthPage({
     getFlakyTrend(prisma, projectId, days),
   ])
 
+  const labels = await paramLabels(
+    projectId,
+    [...leaderboards.slowest, ...leaderboards.mostFailing].map((test) => test.testIdentityId),
+  )
+
   const base = `/projects/${projectId}`
   const testHref = (id: string) => `${base}/tests/${id}`
 
@@ -52,19 +60,7 @@ export default async function SuiteHealthPage({
             Is the suite getting slower or flakier? Last {days} days.
           </p>
         </div>
-        <div className="filters">
-          {WINDOWS.map((window) => (
-            <a
-              key={window}
-              href={`?days=${window}`}
-              className="filter-tab"
-              data-active={window === days}
-              aria-current={window === days ? 'page' : undefined}
-            >
-              {window}d
-            </a>
-          ))}
-        </div>
+        <WindowTabs windows={WINDOWS} days={days} />
       </div>
 
       {kpis.totalExecutions === 0 ? (
@@ -147,13 +143,9 @@ export default async function SuiteHealthPage({
                   <tbody>
                     {leaderboards.slowest.map((test) => (
                       <tr key={test.testIdentityId}>
-                        <td>
+                        <td className="name">
                           <a href={testHref(test.testIdentityId)}>{test.title}</a>
-                          {test.variant ? (
-                            <span className="pill" style={{ marginLeft: '0.4rem' }}>
-                              {test.variant}
-                            </span>
-                          ) : null}
+                          <ParamsChip label={labels.get(test.testIdentityId)} />
                           <div className="mono muted" style={{ fontSize: '0.72rem' }}>
                             {testLocation(test.suite, test.filePath)}
                           </div>
@@ -182,18 +174,17 @@ export default async function SuiteHealthPage({
                   <tbody>
                     {leaderboards.mostFailing.map((test) => (
                       <tr key={test.testIdentityId}>
-                        <td>
+                        <td className="name">
                           <a href={testHref(test.testIdentityId)}>{test.title}</a>
-                          {test.variant ? (
-                            <span className="pill" style={{ marginLeft: '0.4rem' }}>
-                              {test.variant}
-                            </span>
-                          ) : null}
+                          <ParamsChip label={labels.get(test.testIdentityId)} />
                           <div className="mono muted" style={{ fontSize: '0.72rem' }}>
                             {testLocation(test.suite, test.filePath)}
                           </div>
                         </td>
-                        <td style={{ textAlign: 'right', fontWeight: 600, color: 'var(--fail)' }}>
+                        <td
+                          className="nowrap"
+                          style={{ textAlign: 'right', fontWeight: 600, color: 'var(--fail)' }}
+                        >
                           {formatPercent(test.failRate)}
                           <div className="muted" style={{ fontSize: '0.72rem', fontWeight: 400 }}>
                             {test.failedRuns} of {test.runs}
@@ -234,7 +225,7 @@ export default async function SuiteHealthPage({
                 <tbody>
                   {suites.map((suite) => (
                     <tr key={suite.suite}>
-                      <td className="mono stack-main">
+                      <td className="mono name stack-main">
                         {suiteName(suite.suite)}
                         {isSuiteRegressed(suite.days) ? (
                           <span className="pill pill-candidate" style={{ marginLeft: '0.5rem' }}>

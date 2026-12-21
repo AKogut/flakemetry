@@ -19,6 +19,7 @@ import { notFound } from 'next/navigation'
 
 import { ActionForm, FormSelect } from '@/components/action-form'
 import { FailurePanel } from '@/components/failure-panel'
+import { ParamsChip } from '@/components/params-chip'
 import { RcaPanel } from '@/components/rca-panel'
 import { ReasonCodes, ScoreBadge } from '@/components/score'
 import { Sparkline } from '@/components/sparkline'
@@ -27,6 +28,7 @@ import { setTestQuarantine } from '@/lib/actions/quarantine'
 import { updateClusterKnownIssue } from '@/lib/actions/rca'
 import { formatExecutionDuration, formatPercent, formatWhen, testLocation } from '@/lib/format'
 import { isId } from '@/lib/ids'
+import { paramLabels } from '@/lib/param-labels'
 import { describeRelatedFailures } from '@/lib/related-failures'
 import { requireProjectViewer } from '@/lib/viewer'
 
@@ -86,14 +88,6 @@ export default async function TestDetailPage({
     ? await getExecutionRca(prisma, projectId, selected.executionId, TEST_HISTORY_LIMIT)
     : null
   const rcaReport = rca?.report ?? null
-  const rcaOccurrence =
-    rca?.writtenFor && selected
-      ? {
-          writtenFor: rca.writtenFor,
-          shown: { testIdentityId: testId, startedAt: selected.startedAt },
-          projectId,
-        }
-      : null
   const rcaFeedback =
     rcaReport && user && isMember && canContribute(access.role)
       ? await getRcaFeedback(prisma, rcaReport.id, user.id).then((existing) => ({
@@ -109,6 +103,25 @@ export default async function TestDetailPage({
     ? await getExecutionCluster(prisma, projectId, selected.executionId)
     : null
 
+  const labels = await paramLabels(projectId, [
+    testId,
+    ...mergeCandidates.map((candidate) => candidate.id),
+    ...(cluster?.tests.map((related) => related.testIdentityId) ?? []),
+    ...(rca?.writtenFor?.retained ? [rca.writtenFor.testIdentityId] : []),
+  ])
+
+  const rcaOccurrence =
+    rca?.writtenFor && selected
+      ? {
+          writtenFor: rca.writtenFor,
+          testParams: rca.writtenFor.retained
+            ? labels.get(rca.writtenFor.testIdentityId)
+            : undefined,
+          shown: { testIdentityId: testId, startedAt: selected.startedAt },
+          projectId,
+        }
+      : null
+
   const base = `/projects/${projectId}/tests/${testId}`
 
   return (
@@ -117,11 +130,7 @@ export default async function TestDetailPage({
         <div>
           <h1 className="page-title">
             {test.title}
-            {test.variant ? (
-              <span className="pill" style={{ marginLeft: '0.5rem', verticalAlign: 'middle' }}>
-                {test.variant}
-              </span>
-            ) : null}
+            <ParamsChip label={labels.get(testId)} />
           </h1>
           <p className="page-subtitle" style={{ marginBottom: 0 }}>
             <span className="mono">{testLocation(test.suite, test.filePath)}</span>
@@ -259,7 +268,7 @@ export default async function TestDetailPage({
             <tbody>
               {pluginSignals.map((signal) => (
                 <tr key={`${signal.plugin}:${signal.code}`}>
-                  <td>
+                  <td className="name">
                     <span
                       className="mono"
                       style={{
@@ -269,8 +278,8 @@ export default async function TestDetailPage({
                       {signal.code}
                     </span>
                   </td>
-                  <td>{signal.message}</td>
-                  <td className="muted">
+                  <td className="name">{signal.message}</td>
+                  <td className="muted name">
                     {signal.plugin} · {formatWhen(signal.updatedAt)}
                   </td>
                 </tr>
@@ -311,7 +320,7 @@ export default async function TestDetailPage({
             <tbody>
               {paramBuckets.buckets.map((bucket) => (
                 <tr key={bucket.id}>
-                  <td className="mono" style={{ fontSize: '0.74rem' }}>
+                  <td className="mono name" style={{ fontSize: '0.74rem' }}>
                     {bucket.id === testId ? (
                       <strong>{bucket.label}</strong>
                     ) : (
@@ -446,7 +455,9 @@ export default async function TestDetailPage({
               <tbody>
                 {test.stitches.map((stitch, index) => (
                   <tr key={index}>
-                    <td className="muted">{formatWhen(stitch.runStartedAt ?? stitch.createdAt)}</td>
+                    <td className="muted nowrap">
+                      {formatWhen(stitch.runStartedAt ?? stitch.createdAt)}
+                    </td>
                     <td>
                       <span className={stitch.level === 'L3' ? 'pill pill-candidate' : 'pill'}>
                         {stitch.level === 'L3'
@@ -456,7 +467,7 @@ export default async function TestDetailPage({
                             : 'moved'}
                       </span>
                     </td>
-                    <td className="mono" style={{ fontSize: '0.74rem' }}>
+                    <td className="mono name" style={{ fontSize: '0.74rem' }}>
                       {stitch.level !== 'L2' && stitch.fromTitle
                         ? `${stitch.fromTitle} → ${stitch.toTitle}`
                         : `${stitch.fromFilePath ?? '—'} → ${stitch.toFilePath}`}
@@ -541,12 +552,13 @@ export default async function TestDetailPage({
                   name="sourceId"
                   required
                   aria-label="Test to fold in"
-                  style={{ flex: 1 }}
+                  style={{ flex: 1, minWidth: 0 }}
                 >
                   <option value="">Choose the test to fold in…</option>
                   {mergeCandidates.map((candidate) => (
                     <option key={candidate.id} value={candidate.id}>
-                      {candidate.title} — {candidate.filePath}
+                      {[candidate.title, labels.get(candidate.id)].filter(Boolean).join(' · ')} —{' '}
+                      {candidate.filePath}
                     </option>
                   ))}
                 </FormSelect>
@@ -620,11 +632,12 @@ export default async function TestDetailPage({
           <p className="muted" style={{ marginBottom: '0.6rem' }}>
             {describeRelatedFailures(cluster)}
           </p>
-          <ul className="reasons">
+          <ul className="reasons reasons-of-names">
             {cluster.tests.map((related) => (
               <li key={related.testIdentityId}>
                 <a href={`/projects/${projectId}/tests/${related.testIdentityId}`}>
                   {related.title}
+                  <ParamsChip label={labels.get(related.testIdentityId)} />
                 </a>
                 <span className="mono muted" style={{ fontSize: '0.8rem' }}>
                   {' '}
@@ -677,10 +690,10 @@ export default async function TestDetailPage({
                       {point.commitSha.slice(0, 7)}
                     </a>
                   </td>
-                  <td className="mono muted">{point.branch}</td>
-                  <td className="muted">{formatExecutionDuration(point)}</td>
-                  <td className="muted">{formatWhen(point.startedAt)}</td>
-                  <td style={{ textAlign: 'right' }}>
+                  <td className="mono muted name">{point.branch}</td>
+                  <td className="muted nowrap">{formatExecutionDuration(point)}</td>
+                  <td className="muted nowrap">{formatWhen(point.startedAt)}</td>
+                  <td className="nowrap" style={{ textAlign: 'right' }}>
                     {point.status === 'fail' ? (
                       <a
                         href={`${base}?execution=${point.executionId}`}

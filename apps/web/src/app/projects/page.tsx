@@ -45,7 +45,7 @@ export default async function ProjectsPage() {
             </span>
           </div>
 
-          <ul className="reasons">
+          <ul className="reasons reasons-of-names">
             {workspace.projects.map((project) => (
               <li key={project.id}>
                 <a href={`/projects/${project.id}/runs`}>{project.name}</a>
@@ -53,7 +53,7 @@ export default async function ProjectsPage() {
                   {' '}
                   · {project.slug}
                 </span>
-                <span style={{ float: 'right' }}>
+                <span style={{ marginLeft: 'auto' }}>
                   <a
                     className="mono muted"
                     style={{ fontSize: '0.8rem' }}

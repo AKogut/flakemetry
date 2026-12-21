@@ -32,3 +32,11 @@ test('cost switches to a shorter window', async ({ page, seeded }) => {
   await expect(page.getByText('over the last 7 days')).toBeVisible()
   await expect(page.getByRole('link', { name: '7d' })).toHaveAttribute('aria-current', 'page')
 })
+
+test('cost does not round a short retry down to no time', async ({ page, seeded }) => {
+  await page.goto(`${seeded.hard.path}/cost`)
+
+  const offenders = page.getByRole('table').getByRole('row').filter({ hasText: 'test_login' })
+  await expect(offenders).toHaveCount(2)
+  await expect(offenders.first().getByRole('cell', { name: '<1 min', exact: true })).toBeVisible()
+})
