@@ -1,4 +1,5 @@
 import type { JsonRecord, TestStatus } from './common'
+import { isRealDate } from './ingestion'
 import type { JunitExecution, JunitRun } from './junit'
 
 export interface AllureResult {
@@ -43,6 +44,9 @@ const statusOf = (result: AllureResult, failedBefore: boolean): TestStatus => {
   return 'skip'
 }
 
+const isRealTime = (time: number | null | undefined): time is number =>
+  time != null && isRealDate(new Date(time))
+
 const identityOf = (result: AllureResult): string =>
   result.historyId || result.testCaseId || result.fullName || result.name || ''
 
@@ -74,7 +78,7 @@ export const parseAllureResults = (results: readonly AllureResult[]): JunitRun =
         status,
         attempt: index + 1,
         retryOfIndex: index > 0 ? firstIndex : null,
-        startedAt: result.start == null ? null : new Date(result.start).toISOString(),
+        startedAt: isRealTime(result.start) ? new Date(result.start).toISOString() : null,
         durationMs:
           result.start != null && result.stop != null
             ? Math.max(0, Math.round(result.stop - result.start))
@@ -91,11 +95,14 @@ export const parseAllureResults = (results: readonly AllureResult[]): JunitRun =
     })
   }
 
-  const firstStart = ordered.find((result) => result.start != null)?.start
-  const lastStop = ordered.reduce((latest, { stop }) => Math.max(latest, stop ?? 0), 0)
+  const firstStart = ordered.map(({ start }) => start).find(isRealTime)
+  const lastStop = ordered.reduce(
+    (latest, { stop }) => (isRealTime(stop) ? Math.max(latest, stop) : latest),
+    0,
+  )
   return {
-    startedAt: firstStart == null ? null : new Date(firstStart).toISOString(),
-    durationMs: firstStart == null ? null : Math.max(0, lastStop - firstStart),
+    startedAt: firstStart === undefined ? null : new Date(firstStart).toISOString(),
+    durationMs: firstStart === undefined ? null : Math.max(0, lastStop - firstStart),
     executions,
   }
 }

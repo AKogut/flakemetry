@@ -1,6 +1,6 @@
 import { z, type ZodObject, type ZodTypeAny } from 'zod'
 
-import { idSchema } from './common'
+import { idSchema, MAX_NESTING } from './common'
 import {
   artifactPresignRequestSchema,
   codeownersUploadSchema,
@@ -98,7 +98,7 @@ export const restParameters = (
 const INVALID_QUERY = '`invalid_query` when a query parameter does not match its type'
 const UNKNOWN_RUN = 'No run of this project has this id, or it is not a UUID'
 const UNKNOWN_TEST = 'No test of this project has this id, or it is not a UUID'
-const INVALID_RUN = `\`invalid_payload\` with the list of \`issues\`, each with the \`path\` of the field and a \`message\`, when the run cannot be stored. A run or a test can last at most ${MAX_DURATION_MS} ms, about 24.8 days, \`attempt\`, \`prNumber\`, \`shardIndex\` and \`shardTotal\` can be at most ${MAX_STORED_INTEGER}, and a date has to be between the years 1 and 9999`
+const INVALID_RUN = `\`invalid_payload\` with the list of \`issues\`, each with the \`path\` of the field and a \`message\`, when the run cannot be stored. A run or a test can last at most ${MAX_DURATION_MS} ms, about 24.8 days, \`attempt\`, \`prNumber\`, \`shardIndex\` and \`shardTotal\` can be at most ${MAX_STORED_INTEGER}, a run and its tests cannot start before the year 2000 or more than one day ahead of now, and \`params\` and \`attributes\` can hold at most ${MAX_NESTING} levels of objects and arrays. A \`branch\` or a \`ciRunId\` of more than 1,000 bytes is stored cut, and a filter by the whole branch finds it`
 
 export const REST_ENDPOINTS: readonly RestEndpoint[] = [
   {

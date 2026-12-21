@@ -1,8 +1,9 @@
-import { randomUUID } from 'node:crypto'
+import { randomInt, randomUUID } from 'node:crypto'
 
 import { buildApp } from '@flakemetry/api/app'
 import {
   type IngestRunBatch,
+  type JsonRecord,
   otlpTraceRequestSchema,
   RESOURCE_ATTR,
   SPAN_ATTR,
@@ -19,7 +20,14 @@ const prisma = createPrismaClient()
 
 const LONGEST_MS = 2 ** 31 - 1
 const START = Date.parse('2026-11-20T09:00:00.000Z')
+const DAY_MS = 24 * 60 * 60 * 1000
 const nano = (ms: number): string => (BigInt(ms) * 1_000_000n).toString()
+
+const noise = (length: number): string =>
+  Array.from({ length }, () => String.fromCharCode(97 + randomInt(26))).join('')
+
+const nested = (levels: number): JsonRecord =>
+  levels === 1 ? { value: 1 } : { value: nested(levels - 1) }
 
 const recorded = (): IngestRunBatch => {
   const recorder = new TestRunRecorder({
@@ -47,18 +55,26 @@ interface Trace {
   test: number
   step?: number
   stepName?: string
+  start?: number
   resource?: Record<string, string>
 }
 
-const trace = ({ run, test, step = 1, stepName = 'click', resource = {} }: Trace) => {
+const trace = ({
+  run,
+  test,
+  step = 1,
+  stepName = 'click',
+  start = START,
+  resource = {},
+}: Trace) => {
   const attribute = (key: string, value: string) => ({ key, value: { stringValue: value } })
   const key = randomUUID().replaceAll('-', '')
   const span = (id: string, name: string, lastedMs: number, attributes: object[] = []) => ({
     traceId: key,
     spanId: id.repeat(16),
     name,
-    startTimeUnixNano: nano(START),
-    endTimeUnixNano: nano(START + lastedMs),
+    startTimeUnixNano: nano(start),
+    endTimeUnixNano: nano(start + lastedMs),
     attributes,
   })
   return otlpTraceRequestSchema.parse({
@@ -213,19 +229,26 @@ describe.skipIf(!hasDb)('a run the API has accepted', () => {
       what: 'the first day of a run',
       path: 'run.startedAt',
       most: ({ run }) => {
-        run.startedAt = new Date('0001-01-01T00:00:00.000Z')
+        run.startedAt = new Date('2000-01-01T00:00:00.000Z')
         run.finishedAt = undefined
       },
       over: ({ run }) => {
-        run.startedAt = new Date('0000-12-31T23:59:59.999Z')
+        run.startedAt = new Date('1999-12-31T23:59:59.999Z')
         run.finishedAt = undefined
       },
     },
     {
       what: 'the last day of a test',
       path: 'executions.0.startedAt',
-      most: ({ executions }) => (executions[0]!.startedAt = new Date('9999-12-31T23:59:59.999Z')),
-      over: ({ executions }) => (executions[0]!.startedAt = new Date('+010000-01-01T00:00:00Z')),
+      most: ({ executions }) => (executions[0]!.startedAt = new Date(Date.now() + DAY_MS)),
+      over: ({ executions }) =>
+        (executions[0]!.startedAt = new Date(Date.now() + DAY_MS + 60 * 1000)),
+    },
+    {
+      what: 'the depth of a parameter',
+      path: 'executions.0.params',
+      most: ({ executions }) => (executions[0]!.params = nested(200)),
+      over: ({ executions }) => (executions[0]!.params = nested(201)),
     },
   ]
 
@@ -240,7 +263,7 @@ describe.skipIf(!hasDb)('a run the API has accepted', () => {
       expect(refused.status).toBe(400)
       expect(refused.body).toEqual({
         error: 'invalid_payload',
-        issues: [{ path: limit.path, message: expect.stringMatching(/at most|between the years/) }],
+        issues: [{ path: limit.path, message: expect.stringContaining('at most') }],
       })
     },
   )
@@ -273,6 +296,11 @@ describe.skipIf(!hasDb)('a run the API has accepted', () => {
       what: 'a run that took too long',
       sent: { run: LONGEST_MS + 1, test: 1200 },
       names: /test\.run span a+: finishedAt: .*at most/,
+    },
+    {
+      what: 'a run in a year that cannot be real',
+      sent: { run: 5000, test: 1200, start: Date.parse('0001-01-01T00:00:00Z') },
+      names: /test\.(run|case) span [ab]+: startedAt: .*2000 or later/,
     },
     {
       what: 'a number over the limit',
@@ -342,6 +370,67 @@ describe.skipIf(!hasDb)('a run the API has accepted', () => {
       body: { error: 'invalid_plugin_output', issues: [{ path: 'executions.0.durationMs' }] },
     })
   })
+
+  it('is stored when its dates were accepted by an API with another clock or an older version', async () => {
+    const slug = `storable-${randomUUID().slice(0, 8)}`
+    const org = await prisma.org.create({ data: { name: slug, slug } })
+    const project = await prisma.project.create({ data: { orgId: org.id, name: slug, slug } })
+    const ahead = new Date(Date.now() + DAY_MS + 60 * 60 * 1000)
+    const batch = changed(({ run, executions }) => {
+      run.startedAt = ahead
+      run.finishedAt = undefined
+      executions[0]!.startedAt = new Date('1970-01-01T00:00:07.000Z')
+    })
+    await new IngestionQueue(prisma).enqueue({
+      orgId: org.id,
+      projectId: project.id,
+      idempotencyKey: batch.idempotencyKey,
+      payload: batch,
+    })
+    for (let tick = 0; tick < 5; tick += 1) await worker.tick()
+
+    expect(
+      await prisma.run.findFirst({
+        where: { projectId: project.id },
+        select: { startedAt: true, executions: { select: { startedAt: true } } },
+      }),
+    ).toEqual({ startedAt: ahead, executions: [{ startedAt: new Date(7000) }] })
+  })
+
+  it.each([
+    { what: 'a word', message: noise(5000) },
+    { what: 'several megabytes of hexadecimal digits', message: 'deadbeef'.repeat(900_000) },
+  ])('is stored when its error has $what without a space', async ({ message }) => {
+    const accepted = await post(
+      '/v1/ingest',
+      changed(({ executions }) => {
+        Object.assign(executions[0]!, { status: 'fail', error: { message } })
+      }),
+    )
+    expect(accepted.status).toBe(202)
+    const [execution] = (await accepted.stored()).executions
+    expect(execution?.errorSignatureId).not.toBeNull()
+  })
+
+  it.each(['0001-01-01T00:00:00', '1970-01-01T00:00:00', '2090-01-01T00:00:00Z'])(
+    'dates a JUnit report of %s by its upload',
+    async (timestamp) => {
+      const before = Date.now()
+      const accepted = await post('/v1/ingest/junit', {
+        idempotencyKey: `storable-${randomUUID()}`,
+        resource: recorded().resource,
+        xml: `<testsuite name="s" timestamp="${timestamp}">
+          <testcase classname="a" name="one" time="1.5"/>
+        </testsuite>`,
+      })
+
+      expect(accepted.status).toBe(202)
+      const run = await accepted.stored()
+      expect(run.startedAt.getTime()).toBeGreaterThanOrEqual(before)
+      expect(run.executions[0]?.startedAt).toEqual(run.startedAt)
+      expect(await prisma.suiteDaily.count({ where: { projectId: run.projectId } })).toBe(1)
+    },
+  )
 
   it('takes the duration of an old JUnit report from its tests', async () => {
     const accepted = await post('/v1/ingest/junit', {

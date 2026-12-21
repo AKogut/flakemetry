@@ -4,6 +4,7 @@ import { join } from 'node:path'
 
 import {
   type IngestResource,
+  isRealDate,
   junitToIngestBatch,
   parseJunitXml,
   recordedRunSchema,
@@ -70,7 +71,7 @@ export const importIdempotencyKey = (
 const parseTimestamp = (value: string | undefined): Date | null => {
   if (!value) return null
   const parsed = new Date(value)
-  return Number.isNaN(parsed.getTime()) ? null : parsed
+  return isRealDate(parsed) ? parsed : null
 }
 
 export const planHistoricalImport = (
@@ -99,7 +100,7 @@ export const planHistoricalImport = (
     const startedAt =
       parseTimestamp(entry.startedAt) ??
       parseTimestamp(parsed.startedAt ?? undefined) ??
-      file.modifiedAt
+      (isRealDate(file.modifiedAt) ? file.modifiedAt : new Date())
 
     runs.push({
       path: file.path,

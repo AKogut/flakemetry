@@ -4,7 +4,7 @@ import type { JsonRecord, TestStatus } from './common'
 import {
   type IngestResource,
   type IngestRunBatch,
-  isStorableDate,
+  isRealDate,
   MAX_DURATION_MS,
   totalDurationMs,
 } from './ingestion'
@@ -105,8 +105,8 @@ const collectSuites = (doc: XmlNode): Suite[] => {
   ])
 }
 
-const isReadableTime = (timestamp: string | undefined): timestamp is string =>
-  timestamp !== undefined && isStorableDate(new Date(timestamp))
+const isRealTime = (timestamp: string | undefined): timestamp is string =>
+  timestamp !== undefined && isRealDate(new Date(timestamp))
 
 const durationOf = (node: XmlNode): number => {
   const durationMs = Math.round(Number(attr(node, 'time') ?? '0') * 1000)
@@ -126,7 +126,7 @@ const runDurationOf = (doc: XmlNode, startedAt: string | null): number => {
   const outermost = [...suites, ...roots.flatMap((root) => childrenOf(root, 'testsuite'))]
   const lastEnd = outermost.reduce((latest, suite) => {
     const timestamp = attr(suite, 'timestamp')
-    const end = isReadableTime(timestamp) ? Date.parse(timestamp) + timeSpentIn(suite) : Number.NaN
+    const end = isRealTime(timestamp) ? Date.parse(timestamp) + timeSpentIn(suite) : Number.NaN
     return Math.max(latest, end)
   }, -Infinity)
   const elapsed = lastEnd - Date.parse(startedAt)
@@ -247,7 +247,7 @@ export const parseJunitXml = (xml: string, { folders = [] }: JunitOptions = {}):
   const doc = parser.parse(xml.replaceAll(NUL, '')) as XmlNode
   if (folders.length > 0) makePathsLocal(doc, folders)
   const suites = collectSuites(doc)
-  const startedAt = suites.map(({ node }) => attr(node, 'timestamp')).find(isReadableTime) ?? null
+  const startedAt = suites.map(({ node }) => attr(node, 'timestamp')).find(isRealTime) ?? null
   const executions: JunitExecution[] = []
 
   for (const suite of suites) {
@@ -304,8 +304,14 @@ export interface JunitBatchParams {
   variant?: string | null
 }
 
+const timeOr = (time: string | null | undefined, fallback: Date): Date => {
+  if (!time) return fallback
+  const date = new Date(time)
+  return isRealDate(date) || Number.isNaN(date.getTime()) ? date : fallback
+}
+
 export const junitToIngestBatch = (run: JunitRun, params: JunitBatchParams): IngestRunBatch => {
-  const startedAt = params.startedAt ?? (run.startedAt ? new Date(run.startedAt) : new Date())
+  const startedAt = params.startedAt ?? timeOr(run.startedAt, new Date())
   const failed = runHasFailure(run.executions)
 
   return {
@@ -332,7 +338,7 @@ export const junitToIngestBatch = (run: JunitRun, params: JunitBatchParams): Ing
       status: execution.status,
       attempt: execution.attempt ?? 1,
       retryOfIndex: execution.retryOfIndex ?? undefined,
-      startedAt: execution.startedAt ? new Date(execution.startedAt) : startedAt,
+      startedAt: timeOr(execution.startedAt, startedAt),
       durationMs: execution.durationMs,
       error: execution.error ?? null,
     })),

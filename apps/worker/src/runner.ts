@@ -1,5 +1,5 @@
 import { type LlmProvider, resolveProvider } from '@flakemetry/ai'
-import { type FlakemetryPlugin, ingestRunBatchSchema } from '@flakemetry/contracts'
+import { acceptedRunBatchSchema, type FlakemetryPlugin } from '@flakemetry/contracts'
 import { type IngestionQueue, OtlpStaging, type PrismaClient } from '@flakemetry/db'
 
 import { ASSEMBLY_DEFAULTS, type AssemblyOptions, settleStagedTraces } from './assembly'
@@ -70,7 +70,7 @@ export const createWorker = (
       const pickedUpAt = Date.now()
       workerMetrics.processingLag.record(Math.max(0, pickedUpAt - job.createdAt.getTime()))
       try {
-        const batch = ingestRunBatchSchema.parse(job.payload)
+        const batch = acceptedRunBatchSchema.parse(job.payload)
         let policy = policyCache.get(job.projectId)
         if (!policy) {
           policy = await loadScoringPolicy(prisma, job.projectId)

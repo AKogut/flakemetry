@@ -231,6 +231,27 @@ describe.skipIf(!hasDb)('OTLP over gRPC with a token', () => {
     expect(richStatusFrom(answer.trailers)?.details).toEqual([])
   })
 
+  it('refuses a test whose date cannot be real, and names the span and the reason', async () => {
+    const stack = await startStack()
+    const { raw } = await seedProject()
+    const early = runSpans().map((span) =>
+      span.name === SPAN_NAMES.case
+        ? Object.assign(Object.create(Object.getPrototypeOf(span) as object) as ReadableSpan, {
+            ...span,
+            startTime: [7, 0],
+            endTime: [8, 0],
+          })
+        : span,
+    )
+    const answer = await exportOverGrpc(stack.grpcPort, asProtobuf(early), bearer(raw))
+
+    expect(answer).toMatchObject({
+      code: status.INVALID_ARGUMENT,
+      details: expect.stringMatching(/^test\.case span \w+: startedAt: .*2000 or later/),
+    })
+    expect(await prisma.ingestionJob.count()).toBe(0)
+  })
+
   it('counts gRPC and HTTP against one per-project limit and says when to retry', async () => {
     const stack = await startStack({ rateLimit: { max: 1, windowMs: 60_000 } })
     const { raw } = await seedProject()

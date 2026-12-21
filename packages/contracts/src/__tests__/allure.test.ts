@@ -188,6 +188,30 @@ describe('parseAllureResults', () => {
     expect(lasted([0, 60], [5_000_000, 5_000_030])).toBe(90_000)
   })
 
+  it.each([
+    ['1970', 0],
+    ['2090', Date.parse('2090-01-01T00:00:00Z')],
+    ['no date at all', 1e20],
+  ])('takes a time of %s for no time and keeps the duration', (_, start) => {
+    const real = Date.parse('2026-03-01T10:00:00Z')
+    const unreal = result({ historyId: 'unreal', start, stop: start + 1500 })
+
+    const alone = parseAllureResults([unreal])
+    expect(alone).toMatchObject({ startedAt: null, durationMs: null })
+    expect(alone.executions[0]?.startedAt).toBeNull()
+
+    const mixed = parseAllureResults([unreal, result({ start: real, stop: real + 4000 })])
+    expect(mixed).toMatchObject({ startedAt: new Date(real).toISOString(), durationMs: 4000 })
+    expect(mixed.executions.map(({ startedAt }) => startedAt).filter(Boolean)).toEqual([
+      new Date(real).toISOString(),
+    ])
+  })
+
+  it('keeps the duration of a test whose clock never had a date', () => {
+    const [execution] = parseAllureResults([result({ start: 7000, stop: 8500 })]).executions
+    expect(execution).toMatchObject({ startedAt: null, durationMs: 1500 })
+  })
+
   it('ignores a result with no name rather than inventing a test', () => {
     expect(parseAllureResults([result({ name: undefined })]).executions).toEqual([])
   })
