@@ -7,8 +7,8 @@ const CONTROL = /[\u0000-\u001f\u007f]/
  * protocol-relative URLs by browsers, which would turn the sign-in page into an open
  * redirect that arrives wearing our domain.
  */
-export const safeNextPath = (value: string | null | undefined, fallback = '/'): string => {
-  if (!value) return fallback
+export const safeNextPath = (value: unknown, fallback = '/'): string => {
+  if (typeof value !== 'string') return fallback
   if (!value.startsWith('/')) return fallback
   if (value.startsWith('//') || value.startsWith('/\\')) return fallback
   if (CONTROL.test(value)) return fallback

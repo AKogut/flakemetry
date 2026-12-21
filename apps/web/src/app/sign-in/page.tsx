@@ -8,7 +8,7 @@ import { resolveSsoProvider } from '@/lib/sso'
 export default async function SignInPage({
   searchParams,
 }: {
-  searchParams: Promise<{ next?: string; error?: string | string[] }>
+  searchParams: Promise<{ next?: string | string[]; error?: string | string[] }>
 }) {
   const { next, error } = await searchParams
   const destination = safeNextPath(next)

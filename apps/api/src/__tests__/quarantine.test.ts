@@ -120,6 +120,23 @@ describe.skipIf(!hasDb)('quarantine endpoint', () => {
     expect(untouched.quarantined).toBe(false)
   })
 
+  it('says why it does not take a reason that cannot be stored', async () => {
+    const { raw, testId } = await seed(['quarantine'])
+
+    const response = await app.inject({
+      method: 'POST',
+      url: `/v1/tests/${testId}/quarantine`,
+      headers: bearer(raw),
+      payload: { decision: 'quarantined', reason: 'a\0b' },
+    })
+
+    expect(response.statusCode).toBe(400)
+    expect(response.json()).toEqual({
+      error: 'invalid_payload',
+      message: 'reason: cannot hold a NUL character',
+    })
+  })
+
   it('rejects a decision it does not know', async () => {
     const { raw, testId } = await seed(['quarantine'])
 

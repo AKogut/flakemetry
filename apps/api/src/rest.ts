@@ -31,6 +31,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 
 import { type AuthenticatedProject, authenticateProject, hasScope } from './auth'
+import { explain } from './issues'
 import type { RouteDeps } from './routes/deps'
 
 export interface ReadApiDeps {
@@ -91,14 +92,11 @@ const readInput = <Input extends z.ZodObject>(
     }
     const value = query[name]
     if (value === undefined || value === '') continue
-    if (typeof value === 'string' && value.includes('\u0000')) {
-      throw new InvalidQuery(`${name} cannot hold a NUL character`)
-    }
     raw[name] = asDeclared(declared, value)
   }
 
   const parsed = schema.safeParse(raw)
-  if (!parsed.success) throw new InvalidQuery(parsed.error.message)
+  if (!parsed.success) throw new InvalidQuery(explain(parsed.error))
   return parsed.data
 }
 

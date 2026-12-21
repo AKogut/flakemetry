@@ -25,6 +25,10 @@ describe('safeNextPath', () => {
     expect(safeNextPath('/ok\u0000')).toBe('/')
   })
 
+  it('falls back when the address names more than one path', () => {
+    expect(safeNextPath(['/usage', '/projects'])).toBe('/')
+  })
+
   it('falls back when there is nothing to go on', () => {
     expect(safeNextPath(null)).toBe('/')
     expect(safeNextPath(undefined)).toBe('/')

@@ -1,5 +1,7 @@
 import { z } from 'zod'
 
+import { storableTextSchema } from './common'
+
 export const NOTIFICATION_EVENTS = [
   'flaky_detected',
   'quarantine_changed',
@@ -12,7 +14,7 @@ export const NOTIFICATION_EVENTS = [
 export const notificationChannelConfigSchema = z
   .object({
     kind: z.enum(['slack', 'discord', 'teams', 'email']),
-    target: z.string().min(1),
+    target: storableTextSchema.min(1),
     events: z.array(z.enum(NOTIFICATION_EVENTS)).default([]),
   })
   .strict()

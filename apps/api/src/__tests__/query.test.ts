@@ -177,6 +177,7 @@ const seed = async () => {
 const caller = (project: TrpcContext['project']) =>
   appRouter.createCaller({
     prisma,
+    requestId: 'req-test',
     project,
     rateLimited: (projectId) => !testLimiter.check(projectId).allowed,
   })

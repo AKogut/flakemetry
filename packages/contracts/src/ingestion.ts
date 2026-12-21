@@ -7,6 +7,7 @@ import {
   runStatusSchema,
   runTriggerSchema,
   semverSchema,
+  storableTextSchema,
   testStatusSchema,
   timestampSchema,
 } from './common'
@@ -290,7 +291,7 @@ export const quarantineSetSchema = z.object({
     .describe(
       'quarantined and released are a person deciding; auto returns the test to the scorer',
     ),
-  reason: z.string().max(200).optional().describe('Why, shown beside the test'),
+  reason: storableTextSchema.max(200).optional().describe('Why, shown beside the test'),
 })
 
 export type JunitIngestRequest = z.infer<typeof junitIngestSchema>

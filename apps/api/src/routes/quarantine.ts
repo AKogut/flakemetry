@@ -3,6 +3,7 @@ import { setQuarantine, TEST_NOT_FOUND } from '@flakemetry/queries'
 import type { FastifyInstance } from 'fastify'
 
 import { authenticateProject, hasScope } from '../auth'
+import { explain } from '../issues'
 import type { RouteDeps } from './deps'
 
 export const registerQuarantineRoute = (app: FastifyInstance, deps: RouteDeps): void => {
@@ -32,7 +33,7 @@ export const registerQuarantineRoute = (app: FastifyInstance, deps: RouteDeps): 
 
     const parsed = quarantineSetSchema.safeParse(request.body)
     if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_payload', message: parsed.error.message })
+      return reply.code(400).send({ error: 'invalid_payload', message: explain(parsed.error) })
     }
 
     const testIdentityId = idSchema.safeParse(

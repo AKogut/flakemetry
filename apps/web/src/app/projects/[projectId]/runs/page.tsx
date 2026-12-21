@@ -1,3 +1,4 @@
+import { runsListInputSchema } from '@flakemetry/contracts'
 import { getPrismaClient } from '@flakemetry/db'
 import { canManage, getIngestionHealth, type IncompleteTrace, listRuns } from '@flakemetry/queries'
 
@@ -9,6 +10,7 @@ import { requireProjectViewer } from '@/lib/viewer'
 const prisma = getPrismaClient()
 
 const RUNS_PER_PAGE = 20
+const { branch: branchSchema, cursor: cursorSchema } = runsListInputSchema.shape
 
 const count = (value: number, noun: string): string =>
   `${value.toLocaleString('en-US')} ${noun}${value === 1 ? '' : 's'}`
@@ -47,10 +49,12 @@ export default async function RunsPage({
   searchParams,
 }: {
   params: Promise<{ projectId: string }>
-  searchParams: Promise<{ cursor?: string; branch?: string }>
+  searchParams: Promise<Record<string, string | string[] | undefined>>
 }) {
   const { projectId } = await params
-  const { cursor, branch } = await searchParams
+  const query = await searchParams
+  const branch = branchSchema.safeParse(query.branch).data
+  const cursor = cursorSchema.safeParse(query.cursor).data
   const { project, isMember } = await requireProjectViewer(projectId)
   const showReason = isMember && canManage(project.role)
 
