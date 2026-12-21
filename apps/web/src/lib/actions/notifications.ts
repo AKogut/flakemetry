@@ -71,6 +71,10 @@ export const deleteNotificationChannel = async (formData: FormData): Promise<voi
   const project = await requireProjectAccess(user.id, projectId)
   if (!canManage(project.role)) throw new Error('only owners and admins can manage notifications')
 
+  const channel = await prisma.notificationChannel.findFirst({
+    where: { id: channelId, projectId, source: 'dashboard' },
+    select: { kind: true },
+  })
   const { count } = await prisma.notificationChannel.deleteMany({
     where: { id: channelId, projectId, source: 'dashboard' },
   })
@@ -80,7 +84,7 @@ export const deleteNotificationChannel = async (formData: FormData): Promise<voi
       projectId,
       actorId: user.id,
       action: 'channel.deleted',
-      target: channelId,
+      target: channel?.kind ?? channelId,
     })
   }
   revalidatePath(`/projects/${projectId}/settings/notifications`)

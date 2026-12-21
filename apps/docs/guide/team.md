@@ -104,7 +104,8 @@ Syncing teams from an identity provider (SCIM) is not supported yet.
 
 **Audit log** (owners and admins) lists every change to access, teams, tokens, policy,
 notifications, quarantine, identities and data in the workspace: who did it, when, to what. Entries have no
-foreign keys, so they outlive the people and projects they mention. Erasing a project keeps
+foreign keys, so they outlive the people and projects they mention. An entry names a person as long
+as their account exists, also after they left the workspace, and shows the id of what is gone. Erasing a project keeps
 the workspace's record that it happened. Erasing the whole workspace removes its audit log
 with it, and the erasure request itself stays on record as described in
 [Data governance](/reference/data-governance).
