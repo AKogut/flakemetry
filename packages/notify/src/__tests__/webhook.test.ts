@@ -12,6 +12,12 @@ describe('isSafeWebhookUrl', () => {
     expect(isSafeWebhookUrl('http://hooks.slack.com/services/T/B/x')).toBe(false)
   })
 
+  it('rejects a name or a password in the address, which no request can be sent to', () => {
+    expect(isSafeWebhookUrl('https://bot:hunter2@hooks.example.com/x')).toBe(false)
+    expect(isSafeWebhookUrl('https://bot@hooks.example.com/x')).toBe(false)
+    expect(isSafeWebhookUrl('https://hooks.example.com/x?to=bot@example.com')).toBe(true)
+  })
+
   it('rejects loopback, private and link-local hosts', () => {
     for (const url of [
       'https://localhost/hook',

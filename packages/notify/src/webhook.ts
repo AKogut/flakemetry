@@ -59,5 +59,6 @@ export const isSafeWebhookUrl = (raw: string): boolean => {
   } catch {
     return false
   }
+  if (url.username || url.password) return false
   return url.protocol === 'https:' && isPublicHost(url.hostname)
 }
