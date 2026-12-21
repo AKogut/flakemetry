@@ -184,13 +184,21 @@ export const claimErasures = async (
     },
     orderBy: { createdAt: 'asc' },
     take: limit,
-    select: { id: true, orgId: true, projectId: true, subject: true, artifactPrefix: true },
+    select: {
+      id: true,
+      orgId: true,
+      projectId: true,
+      subject: true,
+      artifactPrefix: true,
+      status: true,
+      startedAt: true,
+    },
   })
 
   const claimed: ClaimedErasure[] = []
   for (const candidate of candidates) {
     const { count } = await prisma.dataRequest.updateMany({
-      where: { id: candidate.id, status: { in: ['pending', 'running'] } },
+      where: { id: candidate.id, status: candidate.status, startedAt: candidate.startedAt },
       data: { status: 'running', startedAt: now },
     })
     if (count === 0) continue
@@ -207,6 +215,17 @@ export const claimErasures = async (
     })
   }
   return claimed
+}
+
+export const keepErasure = async (
+  prisma: PrismaClient,
+  id: string,
+  now: Date = new Date(),
+): Promise<void> => {
+  await prisma.dataRequest.updateMany({
+    where: { id, status: 'running' },
+    data: { startedAt: now },
+  })
 }
 
 export const listDataRequests = async (
