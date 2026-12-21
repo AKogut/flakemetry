@@ -412,7 +412,7 @@ const isTaken = (error: unknown): boolean => (error as { code?: string }).code =
 const findSignature = async (
   prisma: PrismaClient,
   projectId: string,
-  { normalizedHash, formerHash, stackTemplate }: ErrorSignatureResult,
+  { normalizedHash, formerHashes, stackTemplate }: ErrorSignatureResult,
   tokens: string[],
 ): Promise<{ id: string; clusterId: string | null } | null> => {
   const stored = () =>
@@ -421,12 +421,15 @@ const findSignature = async (
       select: { id: true, clusterId: true },
     })
   const current = await stored()
-  if (current || !formerHash) return current
+  if (current || formerHashes.length === 0) return current
   try {
-    await prisma.errorSignature.updateMany({
-      where: { projectId, normalizedHash: formerHash },
-      data: { normalizedHash, stackTemplate, tokens },
-    })
+    for (const formerHash of formerHashes) {
+      const { count } = await prisma.errorSignature.updateMany({
+        where: { projectId, normalizedHash: formerHash },
+        data: { normalizedHash, stackTemplate, tokens },
+      })
+      if (count > 0) break
+    }
   } catch (error) {
     if (!isTaken(error)) throw error
   }
