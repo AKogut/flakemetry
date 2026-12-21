@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
+  acceptedRunBatchSchema,
   CONTRACT_VERSION,
   flakyScoreSchema,
   ingestRunBatchSchema,
@@ -120,6 +121,115 @@ describe('ingestion batch schema', () => {
       executions: [{ ...validBatch.executions[0], durationMs: -5 }],
     }
     expect(ingestRunBatchSchema.safeParse(bad).success).toBe(false)
+  })
+})
+
+describe('the dates of a batch', () => {
+  const NOW = Date.parse('2026-07-16T12:00:00.000Z')
+  const DAY = 24 * 60 * 60 * 1000
+  const FIRST = Date.parse('2000-01-01T00:00:00.000Z')
+
+  beforeEach(() => {
+    vi.useFakeTimers({ now: NOW, toFake: ['Date'] })
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  const batchWith = ({
+    run = {},
+    test = {},
+  }: {
+    run?: Partial<Record<'startedAt' | 'finishedAt', unknown>>
+    test?: { startedAt?: unknown }
+  }) => ({
+    ...validBatch,
+    run: { ...validBatch.run, finishedAt: undefined, ...run },
+    executions: [{ ...validBatch.executions[0], ...test }],
+  })
+
+  const issuesOf = (batch: object) =>
+    ingestRunBatchSchema
+      .safeParse(batch)
+      .error?.issues.map(({ path, message }) => [path.join('.'), message])
+
+  it.each([
+    ['the first moment of 2000', FIRST],
+    ['a clock that is a day ahead', NOW + DAY],
+  ])('can be %s', (_, time) => {
+    const startedAt = new Date(time)
+    expect(issuesOf(batchWith({ run: { startedAt }, test: { startedAt } }))).toBeUndefined()
+  })
+
+  it.each([
+    ['the year 1, the default of .NET', '0001-01-01T00:00:00.000Z'],
+    ['1970', 0],
+    ['the last moment of 1999', FIRST - 1],
+    ['more than a day ahead', NOW + DAY + 1],
+    ['2090', '2090-01-01T00:00:00.000Z'],
+    ['the last one there is', 8.64e15],
+  ])('cannot be %s, and the field is named with what to check', (_, time) => {
+    const startedAt = new Date(time)
+    const reason = expect.stringMatching(/2000 or later.*one day ahead of now.*Check the clock/)
+
+    expect(issuesOf(batchWith({ run: { startedAt } }))).toEqual([['run.startedAt', reason]])
+    expect(issuesOf(batchWith({ test: { startedAt } }))).toEqual([
+      ['executions.0.startedAt', reason],
+    ])
+  })
+
+  it('let a run end as late as its duration allows, but not before 2000', () => {
+    const startedAt = new Date(NOW)
+
+    expect(
+      issuesOf(batchWith({ run: { startedAt, finishedAt: new Date(NOW + 3 * DAY) } })),
+    ).toBeUndefined()
+    expect(issuesOf(batchWith({ run: { startedAt, finishedAt: new Date(0) } }))).toEqual([
+      ['run.finishedAt', expect.stringContaining('2000 or later')],
+    ])
+  })
+
+  it('do not lose a run that was accepted before, whatever the clock of the reader says', () => {
+    const accepted = batchWith({
+      run: { startedAt: new Date(0), finishedAt: new Date(5000) },
+      test: { startedAt: new Date(NOW + 2 * DAY) },
+    })
+
+    expect(acceptedRunBatchSchema.safeParse(accepted).error).toBeUndefined()
+  })
+})
+
+describe('a value of parameters and attributes', () => {
+  const nested = (levels: number): object => {
+    let value: object = {}
+    for (let level = levels - 1; level > 0; level -= 1) value = level % 2 ? { value } : [value]
+    return value
+  }
+  const batchWith = (execution: object) => ({
+    ...validBatch,
+    executions: [{ ...validBatch.executions[0], ...execution }],
+  })
+  const step = (attributes: object) => ({
+    spans: [{ spanId: '1', name: 'click', startedAt: new Date(), durationMs: 1, attributes }],
+  })
+
+  it('can hold 200 levels', () => {
+    const attributes = nested(200)
+    const batch = batchWith({ params: attributes, attributes, ...step(attributes) })
+    expect(ingestRunBatchSchema.safeParse(batch).error).toBeUndefined()
+  })
+
+  it.each([201, 100_000])('is refused with %i levels, by the path of the field', (levels) => {
+    const value = nested(levels)
+    const batch = batchWith({ params: value, attributes: value, ...step(value) })
+    const message = 'a value can hold at most 200 levels of objects and arrays'
+
+    expect(ingestRunBatchSchema.safeParse(batch).error?.issues).toMatchObject([
+      { path: ['executions', 0, 'params'], message },
+      { path: ['executions', 0, 'attributes'], message },
+      { path: ['executions', 0, 'spans', 0, 'attributes'], message },
+    ])
   })
 })
 

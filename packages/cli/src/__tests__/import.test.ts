@@ -86,6 +86,23 @@ describe('planHistoricalImport', () => {
     expect(fromFile.runs[0]?.startedAt.toISOString()).toBe('2026-04-04T00:00:00.000Z')
   })
 
+  it.each(['0001-01-01T00:00:00', '1970-01-01T00:00:00Z', '2090-01-01T00:00:00Z'])(
+    'passes over a date of %s, wherever it is written',
+    (unreal) => {
+      const planned = (inReport: string, ofFile: Date, inManifest?: string) =>
+        planHistoricalImport(
+          [file('a.xml', report(passing, inReport), ofFile)],
+          inManifest ? { 'a.xml': { startedAt: inManifest } } : {},
+        ).runs[0]!.startedAt
+      const old = new Date('2003-05-05T10:00:00Z')
+      const before = Date.now()
+
+      expect(planned(old.toISOString(), new Date(), unreal)).toEqual(old)
+      expect(planned(unreal, old)).toEqual(old)
+      expect(planned(unreal, new Date(unreal), unreal).getTime()).toBeGreaterThanOrEqual(before)
+    },
+  )
+
   it('honours real commit and branch when a manifest supplies them', () => {
     const plan = planHistoricalImport([file('a.xml', report(passing))], {
       'a.xml': { commitSha: 'abc1234def5678', branch: 'release/2026-01' },

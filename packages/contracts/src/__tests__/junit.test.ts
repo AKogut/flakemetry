@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ingestRunBatchSchema, MAX_DURATION_MS } from '../ingestion'
 import {
@@ -707,6 +707,44 @@ describe('fields a report leaves empty or unreadable', () => {
     },
   )
 
+  describe.each(['UTC', 'Europe/Kyiv', 'America/Los_Angeles'])('in the time zone %s', (zone) => {
+    beforeEach(() => {
+      vi.stubEnv('TZ', zone)
+    })
+
+    afterEach(() => {
+      vi.unstubAllEnvs()
+    })
+
+    it.each([
+      '0001-01-01T00:00:00',
+      '1970-01-01T00:00:00',
+      '1970-01-01T00:00:00Z',
+      '1999-12-30T00:00:00',
+      '2090-01-01T00:00:00',
+      new Date(Date.now() + 25 * 60 * 60 * 1000).toISOString(),
+    ])('reads %s as no time and takes the next one', (timestamp) => {
+      const suites = (...timestamps: string[]) =>
+        `<testsuites>${timestamps
+          .map((time) => `<testsuite timestamp="${time}"><testcase name="t" time="2"/></testsuite>`)
+          .join('')}</testsuites>`
+
+      expect(parseJunitXml(suites(timestamp))).toMatchObject({ startedAt: null, durationMs: 2000 })
+      expect(parseJunitXml(suites(timestamp, '2026-07-16T10:00:00', timestamp))).toMatchObject({
+        startedAt: '2026-07-16T10:00:00',
+        durationMs: 6000,
+      })
+    })
+
+    it.each(['2003-05-05T10:00:00', new Date(Date.now() + 23 * 60 * 60 * 1000).toISOString()])(
+      'keeps %s',
+      (timestamp) => {
+        const xml = `<testsuite timestamp="${timestamp}"><testcase name="t"/></testsuite>`
+        expect(parseJunitXml(xml).startedAt).toBe(timestamp)
+      },
+    )
+  })
+
   it('dates a run by the upload when no timestamp can be read', () => {
     const before = Date.now()
     const run = parseJunitXml(
@@ -847,6 +885,28 @@ describe('junitToIngestBatch', () => {
     branch: 'main',
     trigger: 'push' as const,
   }
+
+  it('takes a time that cannot be real for no time, whoever read the report', () => {
+    const before = Date.now()
+    const execution = {
+      filePath: 'a',
+      suite: '',
+      title: 't',
+      status: 'pass',
+      durationMs: 5,
+    } as const
+    const batch = junitToIngestBatch(
+      {
+        startedAt: '0001-01-01T00:00:00',
+        executions: [{ ...execution, startedAt: '2090-01-01T00:00:00Z' }],
+      },
+      { idempotencyKey: 'junit-run-0006', resource },
+    )
+
+    expect(batch.run.startedAt.getTime()).toBeGreaterThanOrEqual(before)
+    expect(batch.executions[0]?.startedAt).toEqual(batch.run.startedAt)
+    expect(ingestRunBatchSchema.safeParse(batch).error).toBeUndefined()
+  })
 
   it('produces a batch the ingestion contract accepts', () => {
     const batch = junitToIngestBatch(parseJunitXml(PYTEST), {

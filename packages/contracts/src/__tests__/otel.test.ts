@@ -588,3 +588,82 @@ describe('a run put back together from several exports', () => {
     expect(problemOf(unbranched)).toBe('missing required resource attributes')
   })
 })
+
+describe('a trace that cannot be stored', () => {
+  type Spans = ReturnType<typeof request>['resourceSpans'][number]['scopeSpans'][number]['spans']
+
+  const edited = (change: (spans: Spans) => void) => {
+    const payload = request()
+    change(payload.resourceSpans[0]!.scopeSpans[0]!.spans)
+    return payload
+  }
+  const at = (ms: number) => (BigInt(ms) * 1_000_000n).toString()
+  const moved = (span: Spans[number], ms: number) => {
+    span.startTimeUnixNano = at(ms)
+    span.endTimeUnixNano = at(ms + 1000)
+  }
+  const problemOf = (payload: unknown) =>
+    otlpTraceProblem(groupOtlpSpansByTrace(otlpTraceRequestSchema.parse(payload)).traces[0]!)
+
+  it.each([
+    ['year 1', Date.parse('0001-01-01T00:00:00Z')],
+    ['1970', 0],
+    ['2090', Date.parse('2090-01-01T00:00:00Z')],
+  ])('is one of the year %s, and the span is named', (_, ms) => {
+    const reason = 'startedAt: a date has to be in 2000 or later'
+
+    expect(problemOf(edited((spans) => moved(spans[0]!, ms)))).toContain(
+      `test.run span ${'b'.repeat(16)}: ${reason}`,
+    )
+    expect(problemOf(edited((spans) => moved(spans[1]!, ms)))).toContain(
+      `test.case span ${'c'.repeat(16)}: ${reason}`,
+    )
+  })
+
+  it('is one whose run has no end', () => {
+    const endless = edited((spans) => {
+      spans[0]!.endTimeUnixNano = '0'
+    })
+    expect(problemOf(endless)).toContain('finishedAt: a date has to be in 2000 or later')
+  })
+
+  it('is not one that was held before the clock of the reader was set back', () => {
+    const [group] = groupOtlpSpansByTrace(
+      otlpTraceRequestSchema.parse(edited((spans) => moved(spans[0]!, 0))),
+    ).traces
+    const parts = group!.spans.map(({ span }) => ({ resource: 'r', span }))
+
+    expect(assembleOtlpRun({ r: group!.resources[0]! }, parts).run.startedAt).toEqual(new Date(0))
+  })
+
+  const issuesOf = (payload: unknown) =>
+    otlpTraceRequestSchema
+      .safeParse(payload)
+      .error?.issues.map(({ path, message }) => `${path.slice(5).join('.')}: ${message}`)
+
+  it('is one with an id too long for an index', () => {
+    const ids = (length: number) =>
+      edited((spans) => {
+        spans[1]!.traceId = 'a'.repeat(length)
+        spans[1]!.spanId = 'c'.repeat(length)
+      })
+
+    expect(issuesOf(ids(128))).toBeUndefined()
+    expect(issuesOf(ids(129))).toEqual([
+      '1.traceId: an id can be at most 128 characters',
+      '1.spanId: an id can be at most 128 characters',
+    ])
+  })
+
+  it('is one with a value nested too deep', () => {
+    let value: object = { stringValue: 'x' }
+    for (let level = 0; level < 5000; level += 1) value = { arrayValue: { values: [value] } }
+    const nested = edited((spans) => {
+      spans[0]!.attributes = [{ key: 'list', value }] as never
+    })
+
+    expect(issuesOf(nested)).toEqual([
+      '0.attributes.0.value: a value can hold at most 200 levels of objects and arrays',
+    ])
+  })
+})

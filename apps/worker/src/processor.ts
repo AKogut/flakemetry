@@ -102,6 +102,12 @@ export const processJob = async (
   // The queue scrubs what it stores. A job queued before it did still holds the raw text.
   const batch = scrubBatch(received)
   const tenant = { orgId: ctx.orgId, projectId: ctx.projectId }
+  const { ciRunId } = batch.resource
+  const resource = {
+    ...batch.resource,
+    branch: storedName(batch.resource.branch),
+    ciRunId: ciRunId == null ? null : storedName(ciRunId),
+  }
   const startedAt = batch.run.startedAt
   const finishedAt = batch.run.finishedAt ?? null
 
@@ -132,15 +138,15 @@ export const processJob = async (
       create: {
         ...tenant,
         idempotencyKey: batch.idempotencyKey,
-        commitSha: batch.resource.commitSha,
-        branch: batch.resource.branch,
-        prNumber: batch.resource.prNumber ?? null,
-        ciProvider: batch.resource.ciProvider,
-        ciRunId: batch.resource.ciRunId ?? null,
-        shardIndex: batch.resource.shardIndex ?? null,
-        shardTotal: batch.resource.shardTotal ?? null,
-        variant: batch.resource.variant ?? null,
-        trigger: batch.resource.trigger,
+        commitSha: resource.commitSha,
+        branch: resource.branch,
+        prNumber: resource.prNumber ?? null,
+        ciProvider: resource.ciProvider,
+        ciRunId: resource.ciRunId,
+        shardIndex: resource.shardIndex ?? null,
+        shardTotal: resource.shardTotal ?? null,
+        variant: resource.variant ?? null,
+        trigger: resource.trigger,
         status: batch.run.status,
         startedAt,
         finishedAt,
@@ -215,13 +221,7 @@ export const processJob = async (
       filePath: execution.filePath,
     }))
     const { existing, seenIdentityIds, separated, rescoredIdentityIds, movedDays } =
-      await separateSameNameTests(
-        tx,
-        tenant,
-        { id: run.id, resource: batch.resource },
-        candidates,
-        identities,
-      )
+      await separateSameNameTests(tx, tenant, { id: run.id, resource }, candidates, identities)
     newIdentities += separated.length
     for (const test of separated) createdEvents.push({ ...test, projectId: ctx.projectId })
 

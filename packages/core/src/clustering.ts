@@ -1,13 +1,15 @@
+import { storedName } from './names'
+
 export const DEFAULT_CLUSTER_THRESHOLD = 0.5
 
 export const tokenizeError = (text: string): Set<string> => {
   const normalized = text
     .toLowerCase()
     .replace(/0x[0-9a-f]+/g, ' ')
-    .replace(/[0-9a-f]{8,}/g, ' ')
+    .replace(/(?=[0-9a-f]{8})[0-9a-f]+/g, ' ')
     .replace(/\d+/g, ' ')
   const tokens = normalized.split(/[^a-z]+/).filter((token) => token.length >= 3)
-  return new Set(tokens)
+  return new Set(tokens.map(storedName))
 }
 
 export const jaccard = (a: ReadonlySet<string>, b: ReadonlySet<string>): number => {

@@ -119,11 +119,14 @@ The grace and the expiry are `FLAKEMETRY_OTLP_GRACE_MS` and `FLAKEMETRY_OTLP_EXP
 A span without a trace id or a span id cannot be held, and is refused in the partial success. A `test.case` span without the attributes a test needs, or a `test.run` span whose resource lacks the run attributes, still fails the whole request with `400`, before anything is held. So does a value that cannot be stored, and the answer names the span and the field:
 
 - a `test.case` or `test.run` span longer than 2,147,483,647 ms, about 24.8 days. `test.duration_ms` counts when it is there, not the time of the span
+- a `test.case` or `test.run` span that starts before the year 2000 or more than one day ahead of the server's clock. A clock that is a few hours wrong is accepted
+- a trace id or a span id longer than 128 characters
+- an attribute with more than 200 levels of arrays and maps inside each other
 - `test.attempt`, `vcs.pr_number`, `test.shard.index` or `test.shard.total` over 2,147,483,647
 - a `flakemetry.contract_version` that is not a version such as `1.0.0`
 - a time or an integer that is not a number, in any span
 
-The other spans may be of any length. One with an empty name is stored as `(no name)`.
+The other spans may be of any length and any date. One with an empty name is stored as `(no name)`.
 
 ## Transports
 

@@ -50,7 +50,8 @@ Each `<testcase>` becomes a test execution, at any depth of nested `<testsuite>`
 - **error** carries the failure message, type, and text as the stack. PHPUnit writes no message and
   starts the text with the name of the test. That line is left out, and the message is the assertion
   under it.
-- **start of the run** is the first `timestamp` that can be read.
+- **start of the run** is the first `timestamp` that can be read and can be real. Some tools write
+  the year 1 or 1970 when they do not know the time, and such a date is passed over.
 - **end of the run** is its start and the time the report says the tests took, not the moment of the
   upload. That is the `time` of `<testsuites>`. Without one it is the end of the last `<testsuite>`
   when each has a `timestamp`, or else the times of the suites added up. A suite with no `time` takes
@@ -65,7 +66,7 @@ An empty or unreadable field does not stop the upload:
 | no `file`, no `classname` and no suite name | the file path `unknown` |
 | an empty failure `message` | the first line of the failure's text, or `test failed` |
 | a `time` that is missing, negative, not a number or over 24 days | 0 ms |
-| no `timestamp` that can be read, or one outside the years 1 to 9999 | the time of the upload |
+| no `timestamp` that can be read, or none from the year 2000 to one day from now | the time of the upload |
 | suites that start more than 24 days apart | a run as long as its tests took together |
 
 Named, decimal and hexadecimal character references are decoded, so `it&#39;s` is stored as `it's`.

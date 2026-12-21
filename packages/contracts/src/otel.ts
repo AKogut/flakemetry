@@ -3,13 +3,16 @@ import { z } from 'zod'
 import {
   type CiProvider,
   CONTRACT_VERSION,
+  isNestedTooDeep,
   type JsonRecord,
   jsonRecordSchema,
+  NESTED_TOO_DEEP,
   type RunStatus,
   type RunTrigger,
   type TestStatus,
 } from './common'
 import {
+  acceptedRunBatchSchema,
   type ArtifactRef,
   artifactRefSchema,
   type IngestExecution,
@@ -105,6 +108,7 @@ const otlpAnyValueSchema = z
     doubleValue: z.number().optional(),
   })
   .passthrough()
+  .refine((value) => !isNestedTooDeep(value), NESTED_TOO_DEEP)
 
 const otlpAttributeSchema = z.object({
   key: z.string(),
@@ -124,9 +128,15 @@ const otlpEventSchema = z.object({
   attributes: z.array(otlpAttributeSchema).default([]),
 })
 
+export const MAX_TRACE_ID_LENGTH = 128
+
+const traceIdSchema = z
+  .string()
+  .max(MAX_TRACE_ID_LENGTH, `an id can be at most ${MAX_TRACE_ID_LENGTH} characters`)
+
 const otlpSpanSchema = z.object({
-  traceId: z.string().optional(),
-  spanId: z.string().optional(),
+  traceId: traceIdSchema.optional(),
+  spanId: traceIdSchema.optional(),
   parentSpanId: z.string().optional(),
   name: z.string(),
   startTimeUnixNano: timeSchema,
@@ -676,7 +686,7 @@ export const assembleOtlpRun = (
   resources: Readonly<Record<string, unknown>>,
   parts: readonly { resource: string; span: unknown }[],
 ): IngestRunBatch =>
-  ingestRunBatchSchema.parse(
+  acceptedRunBatchSchema.parse(
     otlpToIngestBatch(
       otlpTraceRequestSchema.parse(
         assembleOtlpTrace(

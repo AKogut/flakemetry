@@ -1,3 +1,4 @@
+import { storedName } from '@flakemetry/core'
 import type { PrismaClient, RunStatus } from '@flakemetry/db'
 
 import type { CommitProgress } from './commit-progress'
@@ -64,7 +65,7 @@ export const getPrGate = async (
         projectId,
         testIdentityId: { in: ids },
         startedAt: { gte: since },
-        run: { branch: options.baseBranch },
+        run: { branch: storedName(options.baseBranch) },
       },
       _count: { _all: true },
     })

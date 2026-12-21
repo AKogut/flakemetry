@@ -1,4 +1,5 @@
 import { RESOURCE_ATTR } from '@flakemetry/contracts'
+import { storedName } from '@flakemetry/core'
 import { Prisma, type PrismaClient } from '@flakemetry/db'
 
 const LISTED_SHARDS = 20
@@ -105,7 +106,10 @@ export const findUnreportedBatches = async (
 ): Promise<UnreportedBatch[]> => {
   const staged = await findStagedRuns(prisma, projectId, commitSha)
   const jobs = await findUnprocessedJobs(prisma, projectId, commitSha)
-  return [...staged, ...jobs]
+  return [...staged, ...jobs].map((batch) => ({
+    ...batch,
+    ciRunId: batch.ciRunId === null ? null : storedName(batch.ciRunId),
+  }))
 }
 
 const shardGroupOf = (position: ShardPosition): string =>

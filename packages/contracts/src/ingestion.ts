@@ -37,6 +37,21 @@ const storedDate = timestampSchema.refine(
   'a date has to be between the years 1 and 9999',
 )
 
+const FIRST_REAL_DATE = Date.parse('2000-01-01T00:00:00.000Z')
+const CLOCK_ERROR_MS = 24 * 60 * 60 * 1000
+
+export const isRealDate = (date: Date, latest = Date.now() + CLOCK_ERROR_MS): boolean =>
+  date.getTime() >= FIRST_REAL_DATE && date.getTime() <= latest
+
+const NOT_A_REAL_DATE =
+  'a date has to be in 2000 or later and at most one day ahead of now. Check the clock of the machine that ran the tests'
+
+const startDate = timestampSchema.refine((date) => isRealDate(date), NOT_A_REAL_DATE)
+const endDate = timestampSchema.refine(
+  (date) => isRealDate(date, LAST_STORED_DATE),
+  NOT_A_REAL_DATE,
+)
+
 export const isStorablePeriod = (startedAt: Date, finishedAt: Date): boolean =>
   finishedAt.getTime() - startedAt.getTime() <= MAX_DURATION_MS
 
@@ -160,7 +175,7 @@ export const ingestSpanSchema = z.object({
   error: ingestErrorSchema.nullish(),
 })
 
-export const ingestExecutionSchema = z.object({
+const acceptedExecutionSchema = z.object({
   filePath: z.string().min(1),
   suite: z.string(),
   title: z.string().min(1),
@@ -178,26 +193,41 @@ export const ingestExecutionSchema = z.object({
   spans: z.array(ingestSpanSchema).max(MAX_SPANS_PER_EXECUTION).nullish(),
 })
 
-export const ingestRunSchema = z
-  .object({
-    status: runStatusSchema,
-    startedAt: storedDate,
-    finishedAt: storedDate.nullish(),
-    traceId: z.string().min(1).nullish(),
-  })
-  .refine(({ startedAt, finishedAt }) => !finishedAt || isStorablePeriod(startedAt, finishedAt), {
-    path: ['finishedAt'],
-    message: `the run ended too long after its start: ${DURATION_LIMIT}`,
-  })
+export const ingestExecutionSchema = acceptedExecutionSchema.extend({ startedAt: startDate })
+
+const acceptedRunFields = z.object({
+  status: runStatusSchema,
+  startedAt: storedDate,
+  finishedAt: storedDate.nullish(),
+  traceId: z.string().min(1).nullish(),
+})
+
+const withStorablePeriod = (run: typeof acceptedRunFields) =>
+  run.refine(
+    ({ startedAt, finishedAt }) => !finishedAt || isStorablePeriod(startedAt, finishedAt),
+    {
+      path: ['finishedAt'],
+      message: `the run ended too long after its start: ${DURATION_LIMIT}`,
+    },
+  )
+
+export const ingestRunSchema = withStorablePeriod(
+  acceptedRunFields.extend({ startedAt: startDate, finishedAt: endDate.nullish() }),
+)
 
 export const MIN_IDEMPOTENCY_KEY_LENGTH = 8
 export const MAX_IDEMPOTENCY_KEY_LENGTH = 128
 export const MAX_EXECUTIONS_PER_BATCH = 5000
 
-export const ingestRunBatchSchema = z.object({
+export const acceptedRunBatchSchema = z.object({
   contractVersion: semverSchema,
   idempotencyKey: z.string().min(MIN_IDEMPOTENCY_KEY_LENGTH).max(MAX_IDEMPOTENCY_KEY_LENGTH),
   resource: ingestResourceSchema,
+  run: withStorablePeriod(acceptedRunFields),
+  executions: z.array(acceptedExecutionSchema).max(MAX_EXECUTIONS_PER_BATCH),
+})
+
+export const ingestRunBatchSchema = acceptedRunBatchSchema.extend({
   run: ingestRunSchema,
   executions: z.array(ingestExecutionSchema).max(MAX_EXECUTIONS_PER_BATCH),
 })

@@ -249,8 +249,12 @@ describe.skipIf(!hasDb)('tests with the same name in different files', () => {
     expect((await storedTests()).map(({ aliases }) => aliases)).toEqual([[], []])
   })
 
-  it('keeps the parts of one large local run apart', async () => {
-    const part = { ciProvider: 'local', commitSha: '0000000', ciRunId: 'local-1f0c' } as const
+  it.each([
+    { what: 'one large local run', ciRunId: 'local-1f0c', branch: 'main' },
+    { what: 'a run with a long id', ciRunId: 'nightly '.repeat(200), branch: 'main' },
+    { what: 'a run of a long branch', ciRunId: 'local-1f0c', branch: 'feature/'.repeat(200) },
+  ])('keeps the parts of $what apart', async ({ ciRunId, branch }) => {
+    const part = { ciProvider: 'local', commitSha: '0000000', ciRunId, branch } as const
     await ingest('1-part1', 0, [CART], part)
     await ingest('1-part2', 0, [LOGIN], part)
 

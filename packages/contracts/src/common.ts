@@ -36,7 +36,27 @@ export const jsonValueSchema: z.ZodType<JsonValue> = z.lazy(() =>
   ]),
 )
 
-export const jsonRecordSchema = z.record(z.string(), jsonValueSchema)
+export const MAX_NESTING = 200
+
+export const NESTED_TOO_DEEP = `a value can hold at most ${MAX_NESTING} levels of objects and arrays`
+
+const isHolder = (value: unknown): value is object => typeof value === 'object' && value !== null
+
+export const isNestedTooDeep = (value: unknown): boolean => {
+  let holders = [value].filter(isHolder)
+  for (let depth = 0; depth < MAX_NESTING && holders.length > 0; depth += 1) {
+    holders = holders.flatMap((holder) => Object.values(holder).filter(isHolder))
+  }
+  return holders.length > 0
+}
+
+export const jsonRecordSchema = z.preprocess(
+  (value, context) => {
+    if (isNestedTooDeep(value)) context.addIssue({ code: 'custom', message: NESTED_TOO_DEEP })
+    return value
+  },
+  z.record(z.string(), jsonValueSchema),
+)
 
 export type TestStatus = z.infer<typeof testStatusSchema>
 export type RunStatus = z.infer<typeof runStatusSchema>

@@ -4,6 +4,7 @@ import {
   type IngestExecution,
   type IngestRunBatch,
   type IngestSpan,
+  isRealDate,
   isStorableDate,
   isStorablePeriod,
   type JsonRecord,
@@ -99,6 +100,8 @@ const usableDuration = (durationMs: number): number => {
 const usableDate = (date: Date, fallback: Date | null): Date =>
   isStorableDate(date) ? date : (fallback ?? new Date())
 
+const realDate = (date: Date, fallback: Date): Date => (isRealDate(date) ? date : fallback)
+
 const usableArtifact = (artifact: ArtifactRef): ArtifactRef => ({
   ...artifact,
   name: artifact.name || 'attachment',
@@ -178,10 +181,17 @@ export class TestRunRecorder {
     return this.tests
   }
 
+  private startOf(): Date {
+    const startedAt = this.runStartedAt ?? this.tests[0]?.startedAt
+    if (startedAt && isRealDate(startedAt)) return startedAt
+    const finishedAt = realDate(this.runFinishedAt ?? new Date(), new Date())
+    return new Date(finishedAt.getTime() - totalDurationMs(this.tests))
+  }
+
   private endOf(startedAt: Date): Date | undefined {
     const finishedAt = this.runFinishedAt
     if (!finishedAt) return undefined
-    return isStorableDate(finishedAt) && isStorablePeriod(startedAt, finishedAt)
+    return isRealDate(finishedAt, Infinity) && isStorablePeriod(startedAt, finishedAt)
       ? finishedAt
       : new Date(startedAt.getTime() + totalDurationMs(this.tests))
   }
@@ -189,6 +199,7 @@ export class TestRunRecorder {
   private flattenSteps(
     steps: readonly RecordedStep[],
     execIndex: number,
+    testStartedAt: Date,
   ): { caseSpanId: string; spans: IngestSpan[] } {
     const caseSpanId = `x${execIndex}c`
     const spans: IngestSpan[] = []
@@ -204,7 +215,7 @@ export class TestRunRecorder {
           name: node.name,
           kind: node.kind,
           status: node.status ?? (node.error ? 'error' : 'ok'),
-          startedAt: node.startedAt,
+          startedAt: realDate(node.startedAt, testStartedAt),
           durationMs: Math.round(node.durationMs),
           attributes: node.attributes ?? undefined,
           error: node.error ?? undefined,
@@ -216,9 +227,16 @@ export class TestRunRecorder {
     return { caseSpanId, spans }
   }
 
-  private toExecution(test: RecordedTestWithIdentity, execIndex: number): IngestExecution {
+  private toExecution(
+    test: RecordedTestWithIdentity,
+    execIndex: number,
+    runStartedAt: Date,
+  ): IngestExecution {
+    const startedAt = realDate(test.startedAt, runStartedAt)
     const tree =
-      test.steps && test.steps.length > 0 ? this.flattenSteps(test.steps, execIndex) : null
+      test.steps && test.steps.length > 0
+        ? this.flattenSteps(test.steps, execIndex, startedAt)
+        : null
     return {
       filePath: test.filePath,
       suite: test.suite,
@@ -227,7 +245,7 @@ export class TestRunRecorder {
       status: test.status,
       attempt: test.attempt ?? 1,
       retryOfIndex: test.retryOfIndex ?? undefined,
-      startedAt: test.startedAt,
+      startedAt,
       durationMs: test.durationMs,
       error: test.error ?? undefined,
       artifacts: test.artifacts ?? undefined,
@@ -238,7 +256,7 @@ export class TestRunRecorder {
   }
 
   toIngestBatch(idempotencyKey: string): IngestRunBatch {
-    const startedAt = this.runStartedAt ?? this.tests[0]?.startedAt ?? new Date(0)
+    const startedAt = this.startOf()
     return recordedRunSchema.parse({
       contractVersion: CONVENTIONS_VERSION,
       idempotencyKey,
@@ -258,7 +276,7 @@ export class TestRunRecorder {
         startedAt,
         finishedAt: this.endOf(startedAt),
       },
-      executions: this.tests.map((test, index) => this.toExecution(test, index)),
+      executions: this.tests.map((test, index) => this.toExecution(test, index, startedAt)),
     })
   }
 }

@@ -290,9 +290,34 @@ describe('a field that does not fit the contract', () => {
     recorder.finishRun('passed', NOW)
 
     expect(recorder.toIngestBatch(KEY).run).toMatchObject({
-      startedAt: new Date('1970-01-01T00:00:07.000Z'),
-      finishedAt: new Date('1970-01-01T00:00:09.000Z'),
+      startedAt: new Date(NOW.getTime() - 2000),
+      finishedAt: NOW,
     })
+  })
+
+  it('gives a test and a step from before the clock was set the start of the run', () => {
+    const early = new Date('1970-01-01T00:00:08.000Z')
+    const steps = [{ name: 'click', kind: 'step', startedAt: early, durationMs: 5 } as const]
+    const recorder = recorderOf([test({ startedAt: early, steps }), test({ steps })])
+
+    const { executions } = recorder.toIngestBatch(KEY)
+    expect(executions.map(({ startedAt }) => startedAt)).toEqual([NOW, NOW])
+    expect(executions.map(({ spans }) => spans?.[0]?.startedAt)).toEqual([NOW, NOW])
+  })
+
+  it('ends a run by its tests when the clock went back to 1970 before the end', () => {
+    const recorder = new TestRunRecorder(resolveRunContext({}))
+    recorder.startRun(NOW)
+    recorder.record(test({ durationMs: 1200 }))
+    recorder.finishRun('passed', new Date('1970-01-01T00:00:09.000Z'))
+
+    expect(recorder.toIngestBatch(KEY).run.finishedAt).toEqual(new Date(NOW.getTime() + 1200))
+  })
+
+  it('dates a run that recorded nothing by its delivery', () => {
+    const before = Date.now()
+    const { run } = new TestRunRecorder(resolveRunContext({})).toIngestBatch(KEY)
+    expect(run.startedAt.getTime()).toBeGreaterThanOrEqual(before)
   })
 
   it('takes a run up to the longest duration as it is', () => {

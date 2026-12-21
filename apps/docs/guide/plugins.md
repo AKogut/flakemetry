@@ -81,7 +81,7 @@ Signals describe the test's current state. When a later run reaches the same tes
 }
 ```
 
-A report can hold at most 5,000 executions. `status` is `pass`, `fail`, `skip` or `flaky`. A failing test should carry `error: { message, type?, stack? }`, because the error text is what failure clustering and root-cause analysis work from. The host adds the run context (commit, branch, CI) from the request, exactly as it does for JUnit.
+A report can hold at most 5,000 executions. `startedAt` is when the run started, as an ISO 8601 date. When it is `null`, before the year 2000 or more than a day ahead of now, the time of the request is taken. `status` is `pass`, `fail`, `skip` or `flaky`. A failing test should carry `error: { message, type?, stack? }`, because the error text is what failure clustering and root-cause analysis work from. The host adds the run context (commit, branch, CI) from the request, exactly as it does for JUnit.
 
 ```bash
 curl -X POST "$FLAKEMETRY_ENDPOINT/v1/ingest/plugin/tap" \

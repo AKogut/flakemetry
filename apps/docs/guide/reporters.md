@@ -28,7 +28,8 @@ Your token is never in the line. If the server repeats it, you see `***`.
 
 A value the server would refuse costs only that value where it can. An error with no message is
 stored as `test failed`, a duration over 24.8 days as 0 ms, and a `FLAKEMETRY_COMMIT_SHA` that is not
-a SHA counts as missing.
+a SHA counts as missing. A run that starts before the year 2000 or more than a day ahead of now, as on
+a device whose clock was not set, gets its time from its end or from the moment of the upload.
 
 You can also point a reporter at a file with `FLAKEMETRY_OUTPUT_FILE` and upload later —
 handy for splitting the test step from the upload step in CI (see the
