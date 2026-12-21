@@ -11,6 +11,7 @@
     },
     "@flakemetry/docs#build": {
       "dependsOn": ["^build", "@flakemetry/db#db:generate"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/docs/**"],
       "outputs": [".vitepress/dist/**"],
       "env": ["DOCS_SITE", "DOCS_VERSION", "DOCS_SNAPSHOTS"]
     },
