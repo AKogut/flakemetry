@@ -5,8 +5,8 @@ test intelligence with explainable flaky detection and AI root-cause analysis.
 
 This is the native pytest plugin. It records richer detail than the
 [JUnit XML path](https://akogut.github.io/flakemetry/guide/junit): parameter values travel as
-structured params rather than being baked into the test name, and retries are recognised as
-retries, so a test that passes on rerun is reported as **flaky** rather than as a pass.
+structured params rather than being baked into the test name, and every try of a retried test is
+kept with its error, so a test that passes on rerun is reported as **flaky** rather than as a pass.
 
 ## Install
 
@@ -40,10 +40,18 @@ pytest --flakemetry-output=flakemetry-results.json
 | `--flakemetry-token` | `FLAKEMETRY_TOKEN` | Per-project ingest token |
 | `--flakemetry-output` | `FLAKEMETRY_OUTPUT_FILE` | Write the run batch to this file |
 
-Run context is read from the environment the same way the JavaScript reporters read it:
-`GITHUB_SHA`, `GITHUB_REF_NAME`, `GITHUB_RUN_ID` and friends on GitHub Actions, with
-`FLAKEMETRY_COMMIT_SHA`, `FLAKEMETRY_BRANCH` and `FLAKEMETRY_IDEMPOTENCY_KEY` as overrides
-anywhere else.
+## In CI
+
+The commit, the branch, the pull request and the CI run are read from the environment on GitHub
+Actions, GitLab CI, CircleCI and Jenkins, the same way the JavaScript reporters read them. Anywhere
+else set `FLAKEMETRY_COMMIT_SHA` and `FLAKEMETRY_BRANCH`. `FLAKEMETRY_IDEMPOTENCY_KEY` replaces the
+key of the run everywhere.
+
+The shard of a job comes from the options of
+[`pytest-split`](https://pypi.org/project/pytest-split/) or
+[`pytest-shard`](https://pypi.org/project/pytest-shard/), then from `FLAKEMETRY_SHARD_INDEX` and
+`FLAKEMETRY_SHARD_TOTAL`, both counted from 1, then from the parallel job variables of GitLab CI and
+CircleCI. A shard that got no tests is sent too, so nobody waits for it.
 
 ## Flaky detection
 
@@ -55,6 +63,16 @@ strongest single signal the scoring model consumes.
 pip install pytest-rerunfailures
 pytest --reruns 2
 ```
+
+Every try is an execution of its own, with its own error, start and duration. Other plugins that
+retry, such as `flaky` or `pytest-retry`, do not tell about the tries, so a test arrives once, as its
+last try.
+
+## Errors
+
+The message is the one pytest gives: the assertion with the values it compared, or the exception with
+its text, on one line of up to 1,000 characters. It is the same with every `--tb` style and does not
+change when the test moves to another line. The stack keeps the whole text.
 
 ## Parallel runs
 
@@ -89,8 +107,9 @@ report, so nothing is sent.
 ## Large runs
 
 The server takes up to 8 MB and 5,000 executions in one request. A larger run is sent in parts that
-share one CI run id. Only when one test alone is over 8 MB is its error text cut, and one line on
-stderr says so. The file from `--flakemetry-output` always holds the whole run.
+share one CI run id, and all the tries of a test stay in one part. Only when one test alone is over
+8 MB with all its tries are its error texts cut, and one line on stderr says so. The file from
+`--flakemetry-output` always holds the whole run.
 
 ## Delivery never fails your build
 

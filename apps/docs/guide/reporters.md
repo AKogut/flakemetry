@@ -137,20 +137,54 @@ pytest suite can also report through [JUnit XML](/guide/junit).
 pip install pytest-flakemetry
 ```
 
-The plugin registers itself — there is nothing to add to `conftest.py`. Retries are recognised
-when [`pytest-rerunfailures`](https://pypi.org/project/pytest-rerunfailures/) is installed, so a
-test that passes on rerun is reported as flaky:
+The plugin registers itself — there is nothing to add to `conftest.py`.
+
+### Retries
+
+A retry needs [`pytest-rerunfailures`](https://pypi.org/project/pytest-rerunfailures/):
 
 ```bash
 pytest --reruns 2
 ```
 
+Every try is an execution of its own, with its own error, start and duration. A test that passes on
+a retry is flaky, and the error of the try before it is kept. A setup or a teardown that fails is
+a failure of that try.
+
 With [`pytest-xdist`](https://pypi.org/project/pytest-xdist/) the run is sent once, by the process
 that started the workers, with the tests of all of them. A test that kills its worker is recorded as
-a failure of that test.
+a failure of that test, and as a failed try when it is retried.
 
 The run is passed or failed as pytest's exit code says, so one whose only failures passed on a rerun
-is passed, and one you interrupt is failed. A test that was cut short is left out.
+is passed, and one you interrupt is failed. A try that was cut short is left out, and the tries
+before it stay.
+
+### Errors
+
+The message of an error is the one pytest gives: the assertion with the values it compared, or the
+exception with its text. It is put on one line and cut at 1,000 characters, and the stack keeps the
+whole text. The message is the same with every `--tb` style, and it stays the same when the test
+moves to another line. When a test and its teardown both fail, the error is the one of the test.
+
+### In CI
+
+The commit, the branch, the pull request and the CI run are read on GitHub Actions, GitLab CI,
+CircleCI and Jenkins. Anywhere else set `FLAKEMETRY_COMMIT_SHA` and `FLAKEMETRY_BRANCH`, or every run
+lands on the commit `0000000` and the branch `local`. The score then has no commit to compare such
+runs by, and bisect leaves them out.
+
+The [shard](#sharded-suites) of a job comes from the first of these that is set:
+
+- `--splits` and `--group` of [`pytest-split`](https://pypi.org/project/pytest-split/), or
+  `--num-shards` and `--shard-id` of [`pytest-shard`](https://pypi.org/project/pytest-shard/)
+- `FLAKEMETRY_SHARD_INDEX` and `FLAKEMETRY_SHARD_TOTAL`
+- the parallel job variables of GitLab CI and CircleCI
+
+A shard that got no tests is sent too, so the pull request comment and the gate do not wait for it.
+pytest ends such a job with exit code 5, and its run is failed like the job.
+
+In a matrix over Python versions, set [`FLAKEMETRY_VARIANT`](#variants) in each job to score a test
+separately on each version.
 
 ### Parameters
 
@@ -194,24 +228,18 @@ called `(error outside the tests)`. It fails the run, also when pytest-xdist exi
 
 ### Size
 
-A run over 8 MB or 5,000 executions is sent in parts, as in [Large runs](#large-runs). When one test
-alone is over 8 MB, its error text is cut at 100,000 characters and one line on stderr says so. The
-results file holds the whole run. `flakemetry upload` cuts that file in other places than the plugin
-does, so send a run over 8 MB one way or the other, not both.
+A run over 8 MB or 5,000 executions is sent in parts, as in [Large runs](#large-runs), and all the
+tries of a test stay in one part. When one test alone is over 8 MB with all its tries, its error
+texts are cut at 100,000 characters, or shorter if that is not enough, and one line on stderr says
+so. The results file holds the whole run. `flakemetry upload` cuts that file in other places than the
+plugin does, so send a run over 8 MB one way or the other, not both.
 
 ### What it does not do
 
-The plugin does less than the JavaScript reporters:
-
-- It detects GitHub Actions only. On any other CI set `FLAKEMETRY_COMMIT_SHA` and
-  `FLAKEMETRY_BRANCH`, or every run lands on the commit `0000000` and the branch `local`. The score
-  then has no commit to compare such runs by, and bisect leaves them out.
-- It does not record which shard a run is. Parallel jobs still arrive as runs of their own, and on
-  GitHub Actions they share the CI run id. In a matrix over Python versions, set
-  [`FLAKEMETRY_VARIANT`](#variants) in each job to score a test separately on each version.
-- It folds the attempts of a retried test into one execution, `flaky` when the last one passed.
-- It sends results only: no screenshots or other artifacts, and no CODEOWNERS or notification
-  routing.
+- It sends results only: no screenshots or other artifacts, no trace of a test, and no CODEOWNERS or
+  notification routing.
+- It sees the tries of `pytest-rerunfailures` only. With another plugin that retries, such as `flaky`
+  or `pytest-retry`, a test arrives once, as its last try.
 
 ## The status of a run
 
@@ -285,8 +313,8 @@ runs are not included.
 ## Sharded suites
 
 A suite split across parallel jobs sends one run per shard. In CI the key says which shard it is,
-and the Playwright, Vitest, Jest and WebdriverIO reporters end it with a digest of the results, as
-in `github_actions-9000001-1-shard2-3f9a1c0b7d42`. So two jobs with the same shard number, such as
+and every reporter ends it with a digest of the results, for example
+`github_actions-9000001-1-shard2-3f9a1c0b7d42`. So two jobs with the same shard number, such as
 shard 2 in Chromium and shard 2 in WebKit, send two runs, and each keeps its own attachments. A
 matrix without shards works the same way. There is nothing to set. A run with no tests has nothing
 to digest, so its key has no digest.
@@ -296,7 +324,7 @@ key, so a batch with different results is kept even when its key repeats, which 
 reporters published before this behaviour. With `FLAKEMETRY_IDEMPOTENCY_KEY` you choose the key
 yourself and it gets no digest. Give every job its own, because attachments are stored under it.
 
-The reporters work out the shard on their own, except the one for [pytest](#pytest):
+The reporters work out the shard on their own:
 
 | Runner | Where the shard comes from |
 | --- | --- |
@@ -304,6 +332,7 @@ The reporters work out the shard on their own, except the one for [pytest](#pyte
 | Vitest | `--shard=2/4` |
 | Jest | `--shard=2/4` |
 | WebdriverIO | `--shard=2/4` or `shard` in the config |
+| pytest | `--splits=4 --group=2` of `pytest-split`, or `--num-shards=4 --shard-id=1` of `pytest-shard` |
 | GitLab CI, CircleCI | the platform's parallel job variables, for any runner |
 
 When a suite is split some other way, for example a hand-built matrix that passes each job

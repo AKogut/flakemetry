@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from typing import List
+from typing import Any, Dict, List
 
 import pytest
-from test_identity import identities
+from test_identity import identities, identity
 
 pytest_plugins = ["pytester"]
 
@@ -38,7 +38,7 @@ def test_every_test_arrives_once_with_its_parameters(
     assert batch()["run"]["status"] == "passed"
 
 
-def test_a_retried_test_arrives_once_as_flaky(pytester, run, server) -> None:
+def test_every_attempt_of_a_retried_test_arrives_once(pytester, run, server) -> None:
     pytester.makepyfile(
         """
         import pathlib
@@ -60,7 +60,19 @@ def test_a_retried_test_arrives_once_as_flaky(pytester, run, server) -> None:
     assert sorted(
         (execution["params"]["name"], execution["status"], execution["attempt"])
         for execution in server.executions
-    ) == [("first", "flaky", 2), ("second", "flaky", 2), ("third", "flaky", 2)]
+    ) == [
+        (name, status, attempt)
+        for name in ("first", "second", "third")
+        for status, attempt in (("fail", 1), ("flaky", 2))
+    ]
+    assert_retries_are_linked(server.executions)
+
+
+def assert_retries_are_linked(executions: List[Dict[str, Any]]) -> None:
+    for index, execution in enumerate(executions):
+        first = index - execution["attempt"] + 1
+        assert execution.get("retryOfIndex", index) == first
+        assert identity(executions[first]) == identity(execution)
 
 
 CRASHES = """
@@ -104,7 +116,10 @@ def test_a_test_that_kills_its_worker_once_is_flaky_with_reruns(pytester, run, s
     assert sorted(
         (execution["params"]["name"], execution["status"], execution["attempt"])
         for execution in server.executions
-    ) == [("crash", "flaky", 2), ("fine", "pass", 1), ("good", "pass", 1)]
+    ) == [("crash", "fail", 1), ("crash", "flaky", 2), ("fine", "pass", 1), ("good", "pass", 1)]
+    assert_retries_are_linked(server.executions)
+    [crash] = [execution for execution in server.executions if execution["status"] == "fail"]
+    assert "crashed while running" in crash["error"]["message"]
 
 
 @pytest.mark.parametrize(
@@ -139,9 +154,60 @@ def test_a_crash_keeps_the_identity_of_the_test(
     without_a_crash = identities(batch())
     run("-n", "2", *arguments)
 
-    assert identities(batch()) == without_a_crash
+    assert sorted(set(identities(batch()))) == without_a_crash
     by_name = {execution["params"]["name"]: execution for execution in batch()["executions"]}
     assert (by_name["one"]["status"], by_name["two"]["status"]) == ("pass", "fail")
+
+
+def test_a_crash_is_an_attempt_with_its_own_time(pytester, run, batch) -> None:
+    pytester.makepyfile(
+        """
+        import os
+        import pathlib
+        import time
+
+        def test_case():
+            log = pathlib.Path(__file__).with_name("log")
+            tries = len(log.read_text()) if log.exists() else 0
+            log.write_text("x" * (tries + 1))
+            assert tries > 0, "the first try"
+            time.sleep(0.5)
+            if tries == 1:
+                os._exit(1)
+        """
+    )
+    assert run("-n", "1", "--reruns", "2").ret == 0
+
+    first, crash, last = batch()["executions"]
+    assert [first["status"], crash["status"], last["status"]] == ["fail", "fail", "flaky"]
+    assert [first["attempt"], crash["attempt"], last["attempt"]] == [1, 2, 3]
+    assert crash["retryOfIndex"] == last["retryOfIndex"] == 0
+    assert crash["error"]["message"].startswith("worker 'gw0' crashed while running")
+    assert first["startedAt"] < crash["startedAt"] < last["startedAt"]
+    assert 500 <= crash["durationMs"] < 5000
+
+
+def test_a_test_that_every_worker_runs_is_recorded_for_each(pytester, run, batch) -> None:
+    pytester.makepyfile(
+        """
+        import os
+        import time
+        import pytest
+
+        @pytest.fixture
+        def slow():
+            yield time.sleep(0.3)
+            time.sleep(0.3)
+
+        def test_case(slow):
+            assert os.environ["PYTEST_XDIST_WORKER"] == "gw0"
+        """
+    )
+    run("-n", "2", "--dist", "each")
+
+    assert sorted(
+        (execution["status"], execution["attempt"]) for execution in batch()["executions"]
+    ) == [("fail", 1), ("pass", 1)]
 
 
 def test_workers_that_disagree_on_the_tests_are_an_error_outside_them(

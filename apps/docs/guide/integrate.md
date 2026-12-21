@@ -151,8 +151,7 @@ The upload step runs even when tests fail and never blocks the build — see
 [GitHub Action](/guide/github-action), or set `FLAKEMETRY_ENDPOINT` and
 `FLAKEMETRY_TOKEN` as secrets on any other provider. GitLab CI, CircleCI and Jenkins
 are detected automatically, so commits, branches, pull requests and parallel shards
-are recorded without further configuration. The pytest plugin detects GitHub Actions only:
-elsewhere, [set the commit and the branch](/guide/reporters#pytest) yourself.
+are recorded without further configuration.
 
 ## When something is wrong
 
