@@ -1,4 +1,4 @@
-import { fieldsOf, type NotificationEvent, type NotificationType } from './message'
+import { fieldsOf, type NotificationEvent } from './message'
 import { clipPieces, oneLine } from './names'
 
 export interface DiscordPayload {
@@ -24,13 +24,14 @@ const asWritten = (text: string, limit: number): string =>
     limit,
   )
 
-const COLOR: Record<NotificationType, number> = {
+const COLOR: Record<NotificationEvent['type'], number> = {
   flaky_detected: 0xf5a800,
   quarantine_changed: 0xe11d48,
   rca_ready: 0x5319e7,
   suite_regressed: 0xdc2626,
   suite_slowed: 0xd97706,
   ai_budget_spent: 0x6b7280,
+  channel_test: 0x2563eb,
 }
 
 export const formatDiscord = (event: NotificationEvent): DiscordPayload => {

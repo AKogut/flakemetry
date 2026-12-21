@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { listAuditEvents } from '../audit'
 import { getBadgeMetrics } from '../badge'
 import { getFlakeBisect } from '../bisect'
+import { listChannels, requestChannelTest } from '../channels'
 import { getClusterImpact, getExecutionCluster, setClusterKnownIssue } from '../cluster'
 import { findUnreportedBatches, getProgressWithoutRun } from '../commit-progress'
 import { getFlakinessCost } from '../cost'
@@ -58,6 +59,7 @@ interface Tenant {
   signatureId: string
   clusterId: string
   reportId: string
+  channelId: string
   userId: string
   ids: string[]
 }
@@ -278,6 +280,9 @@ const seedTenant = async (label: string): Promise<Tenant> => {
   await prisma.auditEvent.create({
     data: { ...tenant, action: 'token.created', target: identity.id },
   })
+  const channel = await prisma.notificationChannel.create({
+    data: { ...tenant, kind: 'slack', target: 'https://hooks.example.com/x' },
+  })
 
   return {
     orgId: org.id,
@@ -288,6 +293,7 @@ const seedTenant = async (label: string): Promise<Tenant> => {
     signatureId: signature.id,
     clusterId: cluster.id,
     reportId: report.id,
+    channelId: channel.id,
     userId: user.id,
     ids: [
       org.id,
@@ -302,6 +308,7 @@ const seedTenant = async (label: string): Promise<Tenant> => {
       expiredTrace.id,
       trackerIssue.id,
       supersededIssue.id,
+      channel.id,
     ],
   }
 }
@@ -342,6 +349,7 @@ describe.skipIf(!hasDb)('tenant isolation', { timeout: 180_000 }, () => {
       ],
       ['listRuns', () => listRuns(prisma, a.projectId, { limit: 50 })],
       ['getBadgeMetrics', () => getBadgeMetrics(prisma, a.projectId, NOW)],
+      ['listChannels', () => listChannels(prisma, a.projectId)],
       [
         'getFlakinessCost',
         () =>
@@ -564,6 +572,17 @@ describe.skipIf(!hasDb)('tenant isolation', { timeout: 180_000 }, () => {
 
       const untouched = await prisma.errorCluster.findUnique({ where: { id: b.clusterId } })
       expect(untouched?.knownIssueRef).toBeNull()
+    })
+
+    it('requestChannelTest refuses a channel from another project', async () => {
+      const { projectId } = a
+      expect(await requestChannelTest(prisma, { projectId, channelId: b.channelId })).toBe(false)
+
+      const untouched = await prisma.notificationChannel.findUnique({ where: { id: b.channelId } })
+      expect(untouched?.testState).toBeNull()
+      expect(untouched?.testRequestedAt).toBeNull()
+
+      expect(await requestChannelTest(prisma, { projectId, channelId: a.channelId })).toBe(true)
     })
 
     it('scoring another tenant identity under this project writes nothing of theirs', async () => {

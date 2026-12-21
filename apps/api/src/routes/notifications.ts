@@ -1,8 +1,57 @@
-import { notificationRoutingSchema } from '@flakemetry/contracts'
+import { type NotificationChannelConfig, notificationRoutingSchema } from '@flakemetry/contracts'
+import type { PrismaClient } from '@flakemetry/db'
 import type { FastifyInstance } from 'fastify'
 
 import { authenticateProject, hasScope } from '../auth'
 import type { RouteDeps } from './deps'
+
+const syncConfigChannels = (
+  prisma: PrismaClient,
+  tenant: { orgId: string; projectId: string },
+  declared: readonly NotificationChannelConfig[],
+): Promise<void> =>
+  prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`
+      SELECT pg_advisory_xact_lock(hashtextextended(${`config-channels:${tenant.projectId}`}, 0))
+    `
+    const stored = await tx.notificationChannel.findMany({
+      where: { projectId: tenant.projectId, source: 'config' },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      select: { id: true, kind: true, target: true, events: true },
+    })
+
+    const added: NotificationChannelConfig[] = []
+    for (const channel of declared) {
+      const sameAddress = stored.filter(
+        ({ kind, target }) => kind === channel.kind && target === channel.target,
+      )
+      const unchanged = sameAddress.find(({ events }) => events.join() === channel.events.join())
+      const kept = unchanged ?? sameAddress[0]
+      if (!kept) {
+        added.push(channel)
+        continue
+      }
+      stored.splice(stored.indexOf(kept), 1)
+      if (!unchanged) {
+        await tx.notificationChannel.update({
+          where: { id: kept.id },
+          data: { events: channel.events },
+          select: { id: true },
+        })
+      }
+    }
+
+    await tx.notificationChannel.deleteMany({ where: { id: { in: stored.map(({ id }) => id) } } })
+    await tx.notificationChannel.createMany({
+      data: added.map(({ kind, target, events }) => ({
+        ...tenant,
+        kind,
+        target,
+        events,
+        source: 'config',
+      })),
+    })
+  })
 
 export const registerNotificationRoute = (app: FastifyInstance, deps: RouteDeps): void => {
   const { prisma, rateLimited } = deps
@@ -24,24 +73,20 @@ export const registerNotificationRoute = (app: FastifyInstance, deps: RouteDeps)
 
     const parsed = notificationRoutingSchema.safeParse(request.body)
     if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_payload' })
+      return reply.code(400).send({
+        error: 'invalid_payload',
+        issues: parsed.error.issues.map((issue) => ({
+          path: issue.path.join('.'),
+          message: issue.message,
+        })),
+      })
     }
 
-    await prisma.$transaction([
-      prisma.notificationChannel.deleteMany({
-        where: { projectId: project.projectId, source: 'config' },
-      }),
-      prisma.notificationChannel.createMany({
-        data: parsed.data.channels.map((channel) => ({
-          orgId: project.orgId,
-          projectId: project.projectId,
-          kind: channel.kind,
-          target: channel.target,
-          events: channel.events,
-          source: 'config',
-        })),
-      }),
-    ])
+    await syncConfigChannels(
+      prisma,
+      { orgId: project.orgId, projectId: project.projectId },
+      parsed.data.channels,
+    )
 
     return reply.code(200).send({ ok: true, channels: parsed.data.channels.length })
   })

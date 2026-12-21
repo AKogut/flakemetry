@@ -267,10 +267,13 @@ describe('export coverage', () => {
     expect(unreviewed, 'add each column to the dataset omit or cleared list').toEqual([])
   })
 
-  it('keeps the address of a notification channel and the audit log of a workspace apart', () => {
+  it('keeps the address of a notification channel, why it fails and the audit log apart', () => {
     const byTable = new Map(EXPORT_DATASETS.map((entry) => [entry.table, entry]))
+    const columns = models.find((model) => model.table === 'notification_channel')?.columns ?? []
+    const omitted = byTable.get('notification_channel')?.omit ?? []
 
-    expect(byTable.get('notification_channel')?.omit).toEqual(['secret', 'target'])
+    expect(omitted).toEqual(['secret', 'target', 'last_failure', 'test_state', 'test_requested_at'])
+    expect(columns).toEqual(expect.arrayContaining(omitted))
     expect(byTable.get('audit_event')?.managersOnly).toBe(true)
   })
 

@@ -3,7 +3,12 @@ import { loadPluginsFromEnv, resolvePluginTimeout } from '@flakemetry/plugin-hos
 import { resolveObjectStore } from '@flakemetry/storage'
 
 import { parseAssemblyOptions } from './assembly'
-import { createProjectChannelLoader, createProjectNameLoader } from './channels'
+import { startChannelTests } from './channel-tests'
+import {
+  createAttemptRecorder,
+  createProjectChannelLoader,
+  createProjectNameLoader,
+} from './channels'
 import { backfillSignatureClusters } from './clustering'
 import { startErasureSweeps } from './erasure'
 import { createEventBus } from './events'
@@ -39,10 +44,12 @@ if (
     process.env,
     createProjectChannelLoader(prisma),
     createProjectNameLoader(prisma),
+    createAttemptRecorder(prisma),
   )
 ) {
   process.stdout.write('worker: notifications enabled\n')
 }
+const stopChannelTests = startChannelTests(prisma)
 
 const plugins = await loadPluginsFromEnv(process.env)
 for (const plugin of plugins) {
@@ -64,7 +71,7 @@ const shutdown = async (): Promise<void> => {
   process.stdout.write('worker: shutting down\n')
   worker.stop()
   const deadline = new Promise<void>((resolve) => setTimeout(resolve, SHUTDOWN_DEADLINE_MS).unref())
-  await Promise.race([worker.drain(), deadline])
+  await Promise.race([Promise.all([worker.drain(), stopChannelTests()]), deadline])
   await shutdownTelemetry?.()
   await prisma.$disconnect().catch(() => {})
   process.exit(0)

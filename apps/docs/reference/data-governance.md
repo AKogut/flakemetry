@@ -44,6 +44,8 @@ What was saved has no `summary` line. Start the export again.
 | `ingest_token.token_hash` | A hash is an offline attack away from a working token. |
 | `notification_channel.secret` | The webhook signing key: whoever holds it can forge deliveries. |
 | `notification_channel.target` | The webhook URL or the email address. Whoever knows the URL of a Slack or Discord webhook can post to its channel. |
+| `notification_channel.last_failure` | Why the last message failed. Only owners and admins see it on the page, and an archive can be made with a token, which has no role. When the last message was tried and delivered is in the archive. |
+| `notification_channel.test_state`, `test_requested_at` | The note that asks the worker for a test message. |
 | `audit_event` | The [audit log](/guide/team) is for owners and admins. It is in the archive that an owner or an admin downloads from the dashboard, and never in the one from `GET /v1/export`, because a token has no role. |
 | `project.badge_token` | A public capability URL; rotate it rather than copy it. |
 | `ingestion_job` | The [ingestion queue](#the-ingestion-queue). A run is in the archive once it is processed, and its job then holds no copy of it. |

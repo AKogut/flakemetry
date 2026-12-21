@@ -3,6 +3,7 @@ import {
   type Channel,
   createDispatcher,
   createSmtpSender,
+  type DispatcherOptions,
   type EmailSender,
   isNotificationType,
   NOTIFICATION_TYPES,
@@ -44,6 +45,20 @@ export type ProjectChannelLoader = (projectId: string) => Promise<Channel[]>
 
 export type ProjectNameLoader = (projectId: string) => Promise<string | null>
 
+export const emailSenderFrom = (
+  env: Record<string, string | undefined>,
+): EmailSender | undefined => {
+  const smtp = parseSmtpConfig(env)
+  return smtp ? createSmtpSender(smtp) : undefined
+}
+
+export const dashboardFrom = (env: Record<string, string | undefined>): string | null =>
+  (env.FLAKEMETRY_DASHBOARD_URL ?? '').replace(/\/+$/, '') || null
+
+export const logNotifyError = (error: unknown): void => {
+  process.stderr.write(`notify: ${String(error)}\n`)
+}
+
 const testName = (test: { suite: string; title: string }): string =>
   asCode(test.suite ? `${test.suite} › ${test.title}` : test.title)
 
@@ -52,11 +67,11 @@ export const startNotifications = (
   env: Record<string, string | undefined> = process.env,
   loadProjectChannels?: ProjectChannelLoader,
   loadProjectName?: ProjectNameLoader,
+  onAttempt?: DispatcherOptions['onAttempt'],
 ): boolean => {
   const channels = buildChannels(env)
-  const smtp = parseSmtpConfig(env)
-  const sendEmail: EmailSender | undefined = smtp ? createSmtpSender(smtp) : undefined
-  if (smtp && env.FLAKEMETRY_EMAIL_TO) {
+  const sendEmail = emailSenderFrom(env)
+  if (sendEmail && env.FLAKEMETRY_EMAIL_TO) {
     channels.push({
       id: 'email',
       kind: 'email',
@@ -66,13 +81,14 @@ export const startNotifications = (
   }
   if (channels.length === 0 && !loadProjectChannels) return false
 
-  const dashboardUrl = (env.FLAKEMETRY_DASHBOARD_URL ?? '').replace(/\/+$/, '') || null
+  const dashboardUrl = dashboardFrom(env)
   const dispatcher = createDispatcher({
     channels,
     channelsFor: loadProjectChannels ? (event) => loadProjectChannels(event.projectId) : undefined,
     projectNameOf: loadProjectName,
     sendEmail,
-    onError: (error) => process.stderr.write(`notify: ${String(error)}\n`),
+    onError: logNotifyError,
+    onAttempt,
   })
   const testUrl = (projectId: string, testId: string): string | null =>
     dashboardUrl ? `${dashboardUrl}/projects/${projectId}/tests/${testId}` : null

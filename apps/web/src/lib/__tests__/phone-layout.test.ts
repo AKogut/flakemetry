@@ -29,6 +29,7 @@ describe('the dashboard on a phone', () => {
       'cost/page.tsx',
       'flaky/page.tsx',
       'runs/page.tsx',
+      'settings/notifications/page.tsx',
       'suite-health/page.tsx',
       'test-cases/page.tsx',
       'tests/[testId]/page.tsx',

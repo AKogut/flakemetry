@@ -1,5 +1,5 @@
 import { createPrismaClient } from '@flakemetry/db'
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
   grantProjectAccess,
@@ -16,7 +16,11 @@ import {
   removeMemberFromWorkspace,
   updateMemberRole,
 } from '../actions/members'
-import { createNotificationChannel, deleteNotificationChannel } from '../actions/notifications'
+import {
+  createNotificationChannel,
+  deleteNotificationChannel,
+  testNotificationChannel,
+} from '../actions/notifications'
 import { updateProjectPolicy, updateProjectRepository } from '../actions/policy'
 import { createProject, createWorkspace } from '../actions/projects'
 import { setTestQuarantine } from '../actions/quarantine'
@@ -37,7 +41,11 @@ vi.mock('../session', () => ({
   requireUser: async () => ({ id: signedIn.id, name: null, email: null, image: null }),
 }))
 vi.mock('next/cache', () => ({ revalidatePath: () => undefined }))
-vi.mock('next/headers', () => ({ headers: async () => new Headers({ host: 'localhost:3000' }) }))
+const request = vi.hoisted(() => ({ headers: {} as Record<string, string> }))
+
+vi.mock('next/headers', () => ({
+  headers: async () => new Headers({ host: 'localhost:3000', ...request.headers }),
+}))
 
 const hasDb = Boolean(process.env.DATABASE_URL)
 const prisma = createPrismaClient()
@@ -99,6 +107,7 @@ const FORBIDDEN_TO_MEMBERS: Record<string, [Refusable, Record<string, string>]> 
     { kind: 'slack', target: 'https://hooks.example.com/x' },
   ],
   deleteNotificationChannel: [asRefusable(deleteNotificationChannel), { channelId: NOBODY }],
+  testNotificationChannel: [testNotificationChannel, { channelId: NOBODY }],
   updateProjectPolicy: [updateProjectPolicy, { minSamples: '9' }],
   updateProjectRepository: [updateProjectRepository, { repository: 'acme/web' }],
   setTestQuarantine: [asRefusable(setTestQuarantine), { testId: NOBODY, decision: 'auto' }],
@@ -224,6 +233,96 @@ describe.skipIf(!hasDb)('what the actions refuse', () => {
         select: { kind: true, target: true, secret: true },
       }),
     ).toEqual([{ kind: 'teams', target, secret: null }])
+  })
+
+  describe('a test of a channel', () => {
+    const addChannel = (project: string) =>
+      prisma.notificationChannel.create({
+        data: { orgId, projectId: project, kind: 'discord', target: 'https://hooks.example.com/x' },
+        select: { id: true },
+      })
+    const requestsOf = async (id: string) => {
+      const { testState, testRequestedAt } = await prisma.notificationChannel.findUniqueOrThrow({
+        where: { id },
+      })
+      return { testState, isRequested: testRequestedAt !== null }
+    }
+    const NOT_ASKED = { testState: null, isRequested: false }
+
+    beforeEach(() => {
+      request.headers = { 'next-action': 'from-a-script' }
+    })
+
+    afterEach(() => {
+      request.headers = {}
+    })
+
+    it.each(['owner', 'admin'] as const)('is asked for by an %s, and recorded', async (role) => {
+      signedIn.id = people[role]
+      const { id } = await addChannel(projectId)
+
+      expect(await testNotificationChannel(null, form({ channelId: id }))).toBeNull()
+
+      expect(await requestsOf(id)).toEqual({ testState: 'pending', isRequested: true })
+      expect(
+        await prisma.auditEvent.findMany({
+          where: { orgId },
+          select: { projectId: true, actorId: true, action: true, target: true, details: true },
+        }),
+      ).toEqual([
+        {
+          projectId,
+          actorId: people[role],
+          action: 'channel.tested',
+          target: 'discord',
+          details: { channel: id },
+        },
+      ])
+    })
+
+    it.each(['member', 'viewer'] as const)('is not for a %s', async (role) => {
+      signedIn.id = people[role]
+      const { id } = await addChannel(projectId)
+
+      await expect(testNotificationChannel(null, form({ channelId: id }))).rejects.toThrow(
+        'only owners and admins',
+      )
+
+      expect(await requestsOf(id)).toEqual(NOT_ASKED)
+      expect(await prisma.auditEvent.count({ where: { orgId } })).toBe(0)
+    })
+
+    it('waits ten seconds before the next one', async () => {
+      const { id } = await addChannel(projectId)
+      await testNotificationChannel(null, form({ channelId: id }))
+
+      await expectRefusal(testNotificationChannel, { channelId: id }, /^Wait 10 seconds/)
+
+      expect(await prisma.auditEvent.count({ where: { orgId } })).toBe(1)
+    })
+
+    it('needs a channel of the project it is asked for', async () => {
+      const other = await prisma.project.create({ data: { orgId, name: 'Other', slug: 'other' } })
+      const { id } = await addChannel(other.id)
+
+      for (const channelId of [id, NOBODY, 'not-an-id']) {
+        await expectRefusal(testNotificationChannel, { channelId }, /no longer in the project/)
+      }
+
+      expect(await requestsOf(id)).toEqual(NOT_ASKED)
+      expect(await prisma.auditEvent.count({ where: { orgId } })).toBe(0)
+    })
+
+    it('leads a browser without scripts to a page it can reload', async () => {
+      request.headers = {}
+      const { id } = await addChannel(projectId)
+
+      await expect(testNotificationChannel(null, form({ channelId: id }))).rejects.toMatchObject({
+        digest: expect.stringContaining(`/projects/${projectId}/settings/notifications`),
+      })
+
+      expect(await requestsOf(id)).toEqual({ testState: 'pending', isRequested: true })
+    })
   })
 
   it('hands a policy back instead of clearing what cannot be read', async () => {

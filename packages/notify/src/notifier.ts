@@ -2,6 +2,7 @@ import { formatDiscord } from './discord'
 import { type EmailSender, formatEmail } from './email'
 import type { NotificationEvent, NotificationType } from './message'
 import { deliverWebhook, type Lookup, postToPublicUrl, type WebhookDelivery } from './outbound'
+import { NO_SECRET_REASON, NO_SMTP_REASON, UNKNOWN_REASON } from './reason'
 import { formatSlack } from './slack'
 import { formatTeams } from './teams'
 
@@ -20,6 +21,11 @@ export interface SendResult {
   ok: boolean
   status: number
   error?: string
+  reason?: string
+}
+
+export interface Attempt {
+  failure: string | null
 }
 
 export type NotificationSender = (url: string, payload: unknown) => Promise<SendResult>
@@ -33,18 +39,21 @@ export interface DispatcherOptions {
   now?: () => number
   dedupeWindowMs?: number
   onError?: (error: unknown) => void
+  onAttempt?: (channel: Channel, attempt: Attempt) => void | Promise<void>
   fetchImpl?: typeof fetch
   lookup?: Lookup
 }
 
 export interface Dispatcher {
   dispatch: (event: NotificationEvent) => Promise<void>
+  sendTo: (channel: Channel, event: NotificationEvent) => Promise<Attempt>
 }
 
-const toSendResult = ({ ok, status, error }: WebhookDelivery): SendResult => ({
+const toSendResult = ({ ok, status, error, reason }: WebhookDelivery): SendResult => ({
   ok,
   status: status ?? 0,
   ...(status === undefined && error ? { error } : {}),
+  ...(reason ? { reason } : {}),
 })
 
 const failureOf = (channel: Channel, result: SendResult): string =>
@@ -58,9 +67,12 @@ const format = (channel: Channel, event: NotificationEvent): unknown => {
   return formatDiscord(event)
 }
 
-const defaultEmailSender: EmailSender = async () => {
-  throw new Error('notify: email channel requires SMTP configuration')
-}
+const defaultEmailSender: EmailSender = async () => ({
+  ok: false,
+  status: 0,
+  error: 'an email channel requires SMTP configuration',
+  reason: NO_SMTP_REASON,
+})
 
 export const createDispatcher = (options: DispatcherOptions): Dispatcher => {
   const { fetchImpl, lookup } = options
@@ -93,6 +105,9 @@ export const createDispatcher = (options: DispatcherOptions): Dispatcher => {
         onError(error)
       }
     },
+    async sendTo(channel, event) {
+      return attempt(channel, await named(event))
+    },
   }
 
   /**
@@ -105,7 +120,7 @@ export const createDispatcher = (options: DispatcherOptions): Dispatcher => {
     if (channel.kind !== 'webhook') return send(channel.webhookUrl, format(channel, event))
 
     if (!channel.secret) {
-      throw new Error(`notify: webhook channel ${channel.id} has no signing secret`)
+      return { ok: false, status: 0, error: 'it has no signing secret', reason: NO_SECRET_REASON }
     }
     return toSendResult(
       await deliverWebhook({
@@ -119,6 +134,26 @@ export const createDispatcher = (options: DispatcherOptions): Dispatcher => {
         lookup,
       }),
     )
+  }
+
+  async function attempt(channel: Channel, event: NotificationEvent): Promise<Attempt> {
+    try {
+      const result = await deliver(channel, event)
+      if (result.ok) return { failure: null }
+      onError(new Error(failureOf(channel, result)))
+      return { failure: result.reason ?? UNKNOWN_REASON }
+    } catch (error) {
+      onError(error)
+      return { failure: UNKNOWN_REASON }
+    }
+  }
+
+  async function report(channel: Channel, made: Attempt): Promise<void> {
+    try {
+      await options.onAttempt?.(channel, made)
+    } catch (error) {
+      onError(error)
+    }
   }
 
   async function named(event: NotificationEvent): Promise<NotificationEvent> {
@@ -136,7 +171,7 @@ export const createDispatcher = (options: DispatcherOptions): Dispatcher => {
     prune(now())
     const dynamic = options.channelsFor ? await options.channelsFor(event) : []
     const targets = [...options.channels, ...dynamic].filter((channel) =>
-      channel.types.includes(event.type),
+      (channel.types as readonly string[]).includes(event.type),
     )
     let message: Promise<NotificationEvent> | undefined
     for (const channel of targets) {
@@ -144,17 +179,10 @@ export const createDispatcher = (options: DispatcherOptions): Dispatcher => {
       const until = suppressedUntil.get(key)
       if (until != null && now() < until) continue
       suppressedUntil.set(key, now() + (event.dedupeWindowMs ?? window))
-      try {
-        message ??= named(event)
-        const result = await deliver(channel, await message)
-        if (!result.ok) {
-          suppressedUntil.delete(key)
-          onError(new Error(failureOf(channel, result)))
-        }
-      } catch (error) {
-        suppressedUntil.delete(key)
-        onError(error)
-      }
+      message ??= named(event)
+      const made = await attempt(channel, await message)
+      if (made.failure !== null) suppressedUntil.delete(key)
+      void report(channel, made)
     }
   }
 }

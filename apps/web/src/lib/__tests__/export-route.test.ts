@@ -13,6 +13,7 @@ const hasDb = Boolean(process.env.DATABASE_URL)
 const prisma = createPrismaClient()
 
 const WEBHOOK = 'https://hooks.example.test/services/T000/B000/channel-address'
+const FAILURE = 'the server answered 418'
 
 const seed = async () => {
   const org = await prisma.org.create({ data: { name: 'Acme', slug: `export-${Date.now()}` } })
@@ -20,7 +21,17 @@ const seed = async () => {
     data: { orgId: org.id, name: 'Web', slug: 'web' },
   })
   const tenant = { orgId: org.id, projectId: project.id }
-  await prisma.notificationChannel.create({ data: { ...tenant, kind: 'slack', target: WEBHOOK } })
+  await prisma.notificationChannel.create({
+    data: {
+      ...tenant,
+      kind: 'slack',
+      target: WEBHOOK,
+      lastAttemptAt: new Date('2026-12-20T10:31:05Z'),
+      lastFailure: FAILURE,
+      testState: 'sending',
+      testRequestedAt: new Date('2026-12-19T09:30:04Z'),
+    },
+  })
   await prisma.auditEvent.create({
     data: { ...tenant, action: 'channel.created', target: 'slack' },
   })
@@ -62,6 +73,7 @@ describe.skipIf(!hasDb)('the export of the dashboard', () => {
     expect(archive).toContain('"dataset":"audit_event"')
     expect(archive).toContain('channel.created')
     expect(archive).not.toContain(WEBHOOK)
+    expect(archive).not.toContain(FAILURE)
   })
 
   it.each(['member', 'viewer'] as const)('has no audit log for a %s', async (role) => {
@@ -71,5 +83,8 @@ describe.skipIf(!hasDb)('the export of the dashboard', () => {
     expect(archive).not.toContain('channel.created')
     expect(archive).toContain('"dataset":"notification_channel"')
     expect(archive).not.toContain(WEBHOOK)
+    expect(archive).toContain('2026-12-20T10:31:05')
+    expect(archive).not.toContain(FAILURE)
+    expect(archive).not.toContain('2026-12-19T09:30:04')
   })
 })

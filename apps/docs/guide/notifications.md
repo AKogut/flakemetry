@@ -6,6 +6,7 @@ Flakemetry can tell you when a test turns flaky, when one is quarantined or rele
 
 1. In Discord, open **Server Settings → Integrations → Webhooks → New Webhook**, choose the channel and copy the webhook URL.
 2. In Flakemetry, open **Notifications** on the project, add a channel of kind **Discord** and paste the URL. Leave the events unticked to get all of them.
+3. Press **Send test** next to the channel. The page shows within seconds [whether the message arrived](#does-it-arrive).
 
 The next event for that project posts to the channel. To send every project on the instance to one channel, set the variable on the worker instead:
 
@@ -18,7 +19,7 @@ FLAKEMETRY_DASHBOARD_URL=https://flakemetry.example.com
 
 A webhook URL is a secret: anyone who has it can post to that channel.
 
-The URL must be https, and its host must resolve to public addresses only. Redirects are not followed. The same [checks](/guide/webhooks#what-we-do-before-sending) apply to every kind of webhook, so a chat server that only your private network can reach gets no messages. The worker's log says why.
+The URL must be https, and its host must resolve to public addresses only. Redirects are not followed. The same [checks](/guide/webhooks#what-we-do-before-sending) apply to every kind of webhook, so a chat server that only your private network can reach gets no messages. The page says why.
 
 Names of suites, tests and files are shown as they are written, in Discord and in Slack. There are two exceptions: a name longer than 300 characters is cut, and a backtick is shown as an apostrophe where the name is set as code.
 
@@ -38,8 +39,22 @@ The message is a card with the event, the test or suite it is about and a button
 Three things to know about workflows:
 
 - **A workflow belongs to the person who made it.** When that person leaves the organization, it has no owner and can stop. Add a second owner in Power Automate.
-- **An accepted message is not yet a posted one.** The workflow answers `202` and posts the card afterwards. When the worker's log is clean but the channel stays empty, look at the run history of the workflow.
+- **An accepted message is not yet a posted one.** The workflow answers `202` and posts the card afterwards. When the page says **Delivered** but the channel stays empty, look at the run history of the workflow.
 - **The URL is the only protection.** Keep the trigger open to anyone with the URL: Flakemetry sends no Microsoft sign-in, so a workflow limited to people of your organization refuses the message.
+
+## Does it arrive?
+
+The page **Notifications** shows for each channel when the last message was delivered, or that the last one failed. Everybody who can open the page sees that a channel fails. Only owners and admins see the reason, such as `the server answered 404` or `no SMTP settings on the worker`. The reason never holds the address, a secret or the text of the answer. The worker's log has more.
+
+Owners and admins can press **Send test** next to a channel. The worker sends the test, as it sends every other message, so it goes out from the same network and with the same mail settings. The page updates by itself.
+
+- The message is called **Test message**, says that it is only a test and names the project.
+- It goes out whatever events the channel takes, and as often as you ask. The limit is one test in ten seconds for a channel.
+- Each test is sent once, also when several workers run. When a worker stops in the middle of a test, or no worker runs, the page says so after less than a minute. Then send another one.
+- **Delivered** means that the server took the message. A mail server can still bounce it later, and a Teams workflow can still fail.
+- Each test is in the [audit log](/guide/team#audit-log).
+
+The channels that are set with environment variables on the worker are not on the page. When one of them fails, only the worker's log says so.
 
 ## Without a server
 
@@ -71,7 +86,7 @@ notifications:
 
 `kind` is `slack`, `discord`, `teams` or `email`. `teams` needs a server, a reporter and a CLI that know it, so update them before you add it.
 
-They appear read-only on the Notifications page. Do not commit a webhook URL to a public repository.
+They appear on the Notifications page, where you can test them but not change them. A run that syncs the same channel again leaves it as it is, with what the page knows about its last message. A new address is a new channel. Do not commit a webhook URL to a public repository.
 
 ## Which events
 
@@ -86,4 +101,4 @@ They appear read-only on the Notifications page. Do not commit a webhook URL to 
 
 Every message names its project, so one channel can take the events of several projects.
 
-The same event is sent at most once per channel in a six-hour window, and `ai_budget_spent` once a day. Delivery is best-effort: a failed send is written to the worker log and not retried.
+The same event is sent at most once per channel in a six-hour window, and `ai_budget_spent` once a day. Delivery is best-effort: a failed send is shown on the page Notifications, written to the worker log and not retried. A [test message](#does-it-arrive) is none of these events, so it cannot be ticked or listed under `events`.

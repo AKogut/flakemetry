@@ -4,7 +4,7 @@ A signed HTTP POST to your own endpoint for each of the six
 [events](/guide/notifications#which-events): a test turned flaky, a quarantine changed, a
 root-cause analysis is ready, a suite regressed or slowed down, the AI budget ran out. Add one under
 **Settings → Notifications** with kind **Signed webhook**. With no events ticked it gets all of
-them.
+them. It also gets a [test](#the-test-message) when an owner or an admin asks for one.
 
 ## The request
 
@@ -30,7 +30,7 @@ The body is JSON:
 
 | Field | Contents |
 | --- | --- |
-| `event`, `type` | The event's name, twice: both hold the same value |
+| `event`, `type` | The event's name, twice: both hold the same value. `channel_test` is a [test](#the-test-message), not an event |
 | `projectId` | The project it happened in |
 | `projectName` | The name of the project when the event was sent. It is missing when the name could not be read |
 | `heading`, `summary` | The text a chat channel would show. `summary` is Markdown, and the names in it are set as code |
@@ -41,6 +41,29 @@ The body is JSON:
 
 `heading`, `summary` and `fields` are written for people, so their wording can change. Build on
 `event`, `projectId` and `url`.
+
+## The test message
+
+**Send test** on the page Notifications sends a request with the event `channel_test`, in the body
+and in `X-Flakemetry-Event`. It is signed like every other delivery, so it checks your address and
+your signature code at once.
+
+```json
+{
+  "event": "channel_test",
+  "type": "channel_test",
+  "projectId": "0b0c3f6e-5a5e-4b0e-9a53-0d1f0d7c1c11",
+  "projectName": "Web shop",
+  "heading": "Test message",
+  "summary": "This is only a test of a notification channel of `Web shop`. …",
+  "url": "https://flakemetry.example.com/projects/0b0c…/settings/notifications",
+  "dedupeKey": "channel_test:2026-12-21T10:33:35.776Z"
+}
+```
+
+Answer it with a `2xx` status and do nothing else. Nothing happened to a test in your project, so do
+not open a ticket or page anyone. A channel gets it whatever events it takes. The `dedupeKey` holds
+the time of the request, so every test has a key of its own.
 
 ## Verifying a delivery
 
@@ -118,15 +141,16 @@ caller chooses is one the caller can forge deliveries with.
 
 It is stored in the clear, because signing needs the secret itself — unlike an ingest token it
 cannot be hashed. Owners and admins see it on the Notifications page. Members and viewers see the
-kind of a channel, its events and the host it goes to. To rotate, delete the channel and add it
-again.
+kind of a channel, its events, the host it goes to and whether the last message arrived. To rotate,
+delete the channel and add it again.
 
 A webhook channel with no secret is **not delivered to** at all. Sending unsigned would be
 worse than not sending: the receiver would have no way to tell the request came from here.
 
 ## Retries
 
-A failed delivery is logged and not retried. Deduplication already suppresses repeats of the
+A failed delivery is logged, [shown on the page Notifications](/guide/notifications#does-it-arrive) and
+not retried. Deduplication already suppresses repeats of the
 same event within the dedupe window, so a receiver that was briefly down misses that event
 rather than being flooded when it returns. If you need at-least-once delivery, poll the
 [read API](/reference/api) instead — it is the durable source.

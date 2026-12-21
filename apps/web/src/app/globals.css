@@ -562,6 +562,24 @@ label {
   text-decoration: underline;
 }
 
+.channel-state {
+  min-width: 12rem;
+  font-size: 0.82rem;
+}
+
+.channel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.channel-actions .btn {
+  padding: 0.3rem 0.6rem;
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
 .policy-field {
   display: grid;
   grid-template-columns: 1fr auto;
