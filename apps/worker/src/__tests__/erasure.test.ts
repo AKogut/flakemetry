@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { setTimeout } from 'node:timers/promises'
 
 import { createPrismaClient } from '@flakemetry/db'
 import { requestErasure } from '@flakemetry/queries'
@@ -78,6 +79,36 @@ describe.skipIf(!hasDb)('erasure sweep', () => {
 
     expect(first.completed).toBe(1)
     expect(second).toEqual({ completed: 0, failed: 0 })
+  })
+
+  it('claims a request only when it gets to it, and shows that it is still at work', async () => {
+    await seed()
+    await seed()
+    const memory = createMemoryObjectStore()
+    const seen: { status: string; startedAt: Date | null }[][] = []
+    const look = () =>
+      prisma.dataRequest.findMany({
+        orderBy: { createdAt: 'asc' },
+        select: { status: true, startedAt: true },
+      })
+    const slow = {
+      ...memory,
+      list: async (prefix: string) => {
+        if (seen.length === 0) {
+          seen.push(await look())
+          await setTimeout(150)
+          seen.push(await look())
+        }
+        return memory.list(prefix)
+      },
+    }
+
+    const result = await runErasureSweep(prisma, slow, undefined, 20)
+
+    expect(result).toEqual({ completed: 2, failed: 0 })
+    const [before, after] = seen
+    expect(before?.map(({ status }) => status)).toEqual(['running', 'pending'])
+    expect(after?.[0]?.startedAt?.getTime()).toBeGreaterThan(before?.[0]?.startedAt?.getTime() ?? 0)
   })
 
   it('says so loudly when data survived the erasure', async () => {

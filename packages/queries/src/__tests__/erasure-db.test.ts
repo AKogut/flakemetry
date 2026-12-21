@@ -7,7 +7,7 @@ import {
 import { createMemoryObjectStore } from '@flakemetry/storage'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 
-import { claimErasures, requestErasure } from '../data-request'
+import { claimErasures, keepErasure, requestErasure, STALE_RUNNING_MS } from '../data-request'
 import { countByColumn, eraseTarget, tablesWithColumn } from '../erasure'
 
 const hasDb = Boolean(process.env.DATABASE_URL)
@@ -492,6 +492,66 @@ describe.skipIf(!hasDb)('erasure requests', () => {
     expect(first).toHaveLength(1)
     expect(first[0]?.target).toMatchObject({ kind: 'project', id: target.projectId })
     expect(second).toEqual([])
+  })
+
+  describe('when several workers look at the same time', () => {
+    const FOUND_BY_BOTH = 20
+
+    const request = async (index: number) => {
+      const target = await seed(`web-${index}`)
+      return requestErasure(prisma, {
+        target: {
+          kind: 'project',
+          id: target.projectId,
+          orgId: target.orgId,
+          artifactPrefix: target.prefix,
+        },
+        subject: `project "Web ${index}"`,
+        actor: 'someone@example.com',
+      })
+    }
+
+    const claimedByFour = async (now?: Date) =>
+      (
+        await Promise.all(
+          Array.from({ length: 4 }, () => claimErasures(prisma, FOUND_BY_BOTH, now)),
+        )
+      )
+        .flat()
+        .map(({ id }) => id)
+
+    beforeEach(async () => {
+      await prisma.dataRequest.deleteMany()
+      for (let index = 0; index < FOUND_BY_BOTH; index += 1) await request(index)
+    })
+
+    it('hands each new request to one of them', async () => {
+      const claimed = await claimedByFour()
+
+      expect(claimed).toHaveLength(FOUND_BY_BOTH)
+      expect(new Set(claimed).size).toBe(FOUND_BY_BOTH)
+    })
+
+    it('hands each request of a worker that died to one of them', async () => {
+      await claimErasures(prisma, FOUND_BY_BOTH)
+
+      const claimed = await claimedByFour(new Date(Date.now() + 2 * STALE_RUNNING_MS))
+
+      expect(claimed).toHaveLength(FOUND_BY_BOTH)
+      expect(new Set(claimed).size).toBe(FOUND_BY_BOTH)
+    })
+
+    it('leaves a long erasure to the worker that still gives signs of life', async () => {
+      const [mine] = await claimErasures(prisma, 1)
+      await claimErasures(prisma, FOUND_BY_BOTH)
+      const later = new Date(Date.now() + 2 * STALE_RUNNING_MS)
+      await keepErasure(prisma, mine?.id ?? '', later)
+
+      const taken = await claimErasures(prisma, FOUND_BY_BOTH, later)
+
+      expect(taken).toHaveLength(FOUND_BY_BOTH - 1)
+      expect(taken.map(({ id }) => id)).not.toContain(mine?.id)
+    })
   })
 
   it('picks a request back up when the worker that claimed it died', async () => {

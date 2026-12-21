@@ -1,6 +1,15 @@
 import type { PrismaClient } from '@flakemetry/db'
-import { claimErasures, completeRequest, eraseTarget, failRequest } from '@flakemetry/queries'
+import {
+  type ClaimedErasure,
+  claimErasures,
+  completeRequest,
+  eraseTarget,
+  failRequest,
+  keepErasure,
+} from '@flakemetry/queries'
 import type { ObjectStore } from '@flakemetry/storage'
+
+const SIGN_OF_LIFE_MS = 60 * 1000
 
 export interface ErasureSweepResult {
   completed: number
@@ -16,12 +25,18 @@ export const runErasureSweep = async (
   prisma: PrismaClient,
   store: ObjectStore | null,
   onNotice: (message: string) => void = () => undefined,
+  signOfLifeMs = SIGN_OF_LIFE_MS,
 ): Promise<ErasureSweepResult> => {
-  const claimed = await claimErasures(prisma)
   let completed = 0
   let failed = 0
 
-  for (const request of claimed) {
+  const next = async (): Promise<ClaimedErasure | undefined> => (await claimErasures(prisma, 1))[0]
+
+  for (let request = await next(); request; request = await next()) {
+    const { id } = request
+    const signs = setInterval(() => {
+      keepErasure(prisma, id).catch(() => undefined)
+    }, signOfLifeMs)
     try {
       const outcome = await eraseTarget(prisma, store, request.target)
       await completeRequest(prisma, request.id, {
@@ -48,6 +63,8 @@ export const runErasureSweep = async (
       failed += 1
       await failRequest(prisma, request.id, error instanceof Error ? error.message : String(error))
       onNotice(`erasure of ${request.subject} failed ${String(error)}`)
+    } finally {
+      clearInterval(signs)
     }
   }
 
@@ -57,14 +74,21 @@ export const runErasureSweep = async (
 const ERASURE_INTERVAL_MS = 60 * 1000
 
 export const startErasureSweeps = (prisma: PrismaClient, store: ObjectStore | null): void => {
-  const sweep = (): void => {
-    void runErasureSweep(prisma, store, (message) =>
-      process.stdout.write(`worker: ${message}\n`),
-    ).catch((error: unknown) => {
+  let sweeping = false
+  const sweep = async (): Promise<void> => {
+    if (sweeping) return
+    sweeping = true
+    try {
+      await runErasureSweep(prisma, store, (message) =>
+        process.stdout.write(`worker: ${message}\n`),
+      )
+    } catch (error) {
       process.stderr.write(`worker: erasure sweep failed ${String(error)}\n`)
-    })
+    } finally {
+      sweeping = false
+    }
   }
 
-  sweep()
-  setInterval(sweep, ERASURE_INTERVAL_MS).unref()
+  void sweep()
+  setInterval(() => void sweep(), ERASURE_INTERVAL_MS).unref()
 }
