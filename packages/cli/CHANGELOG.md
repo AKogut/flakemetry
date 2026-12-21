@@ -1,5 +1,26 @@
 # @flakemetry/cli
 
+## 1.4.0
+
+### Minor Changes
+
+- aa966e3: `flakemetry flaky` leaves out the tests that never failed and never needed a retry, as the flaky board does. In a new project they were most of the list. `--all` shows them too.
+  
+  `GET /v1/flaky` has a new parameter for it, `withSignalOnly=true`, which works before `limit`. Without it the answer is the same as before.
+
+### Patch Changes
+
+- 20364c9: The parameters of a test stand next to its title in the pull request comment, the comment of the quality gate, `flakemetry gate`, `flakemetry flaky`, `flakemetry discord`, the messages to chats and the issues of the tracker: `test_login · browser="firefox"`. Only a parameter called `variant` did, so when a parametrised test failed for two values there were two rows that looked the same.
+  
+  `params` is a new field of a test in `GET /v1/runs/summary`, `/v1/runs/gate`, `/v1/runs/{runId}`, `/v1/tests/{testIdentityId}` and `/v1/flaky`. `variant` stays.
+- Updated dependencies [dd131b0]
+- Updated dependencies [e4a724e]
+- Updated dependencies [aa966e3]
+- Updated dependencies [20364c9]
+  - @flakemetry/sdk@1.4.0
+  - @flakemetry/core@1.3.2
+  - @flakemetry/contracts@1.5.0
+
 ## 1.3.1
 
 ### Patch Changes
