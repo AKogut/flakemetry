@@ -1,5 +1,53 @@
 # @flakemetry/worker
 
+## 0.3.0
+
+### Minor Changes
+
+- 12a8432: The page Notifications shows whether a channel works. Before, a channel with a wrong address or without mail settings looked like one that works, and only the log of the worker knew.
+  
+  - **Send test.** An owner or an admin can send a test message to any channel and sees within seconds whether it arrived. The worker sends it, so it takes the same way as a real message. The limit is one test in ten seconds for a channel, and each one is in the audit log.
+  - **State.** For each channel the page shows when a message was last delivered, and that the last one failed. Owners and admins also see why, for example `the server answered 404` or `no SMTP settings on the worker`. No address and no secret is in it.
+  - **Signed webhooks.** A test is a signed delivery with the event `channel_test`. A receiver that acts on every event it gets should skip this one.
+  
+  Update the worker together with the dashboard. An older worker does not know about tests, and the page then says that no worker took the test.
+
+### Patch Changes
+
+- 07ddd69: The suggested cause in a tracker issue is shown as plain text, in a block like the error above it. A user, an issue or a link that the model names there stays text. An open issue gets the new form with its next update.
+- a2191fd: A slow notification channel no longer holds up the others. The worker sent a message to one channel after another, so a mail server that took the connection and then went silent kept the Slack or Teams message of the same event back for up to ten minutes. Now every channel gets the message at the same time, and the worker gives a mail server a minute at most between two answers. A line about a failed message in the log of the worker starts with `notify:` once, not twice.
+- 3032555: A run whose date cannot be real no longer spoils the lists. Before, a run in the year 1, which some tools write when they do not know the time, had no row in the health of suites, and a run in 2090 stayed the first in the list of runs for good.
+  
+  - **Reports.** A JUnit or Allure report with a time before the year 2000 or more than one day ahead of now counts as a report without a time, so it is dated by its upload. `flakemetry import` passes such a date over and takes the next one it knows. Real old dates are kept, so old history can still be imported.
+  - **API.** `POST /v1/ingest` and OTLP answer `400` for such a date, name the field or the span, and say to check the clock. A clock that is a few hours wrong is still accepted. A run that was accepted by an older version is still stored.
+  - **Reporters.** A run from a device whose clock was not set gets its time from its end or from the moment of the upload, so it is not refused.
+  
+  `@flakemetry/contracts` has the check as `isRealDate`.
+- 3032555: A run with a very long branch or CI run id is stored. Before, the API answered `202`, the database could not index the text, and the run was lost after five attempts. Now a branch or a CI run id of more than 1,000 bytes is stored cut, with `…` and eight characters that tell it from others with the same start, as the name of a test is. The shards of the run stay together, and the filter by branch, the summary of a commit and the gate find it by the whole text.
+  
+  An error with one word of several thousand letters, or with several megabytes of hexadecimal digits, is grouped with similar errors like any other. Before, its run had no error groups, analysis and alerts.
+- 6edec2d: A project or a workspace is erased by one worker at a time, however long it takes. An erasure that ran for more than fifteen minutes, or waited that long behind others, was started a second time next to the first, by another worker or by the same one. Then the two got in each other's way, and the record could show the wrong number of deleted rows or a failure. Now a worker takes one request at a time and shows every minute that it is still at work.
+- Updated dependencies [9d105cf]
+- Updated dependencies [9564ecc]
+- Updated dependencies [a2191fd]
+- Updated dependencies [12a8432]
+- Updated dependencies [2120a2d]
+- Updated dependencies [3032555]
+- Updated dependencies [3032555]
+- Updated dependencies [3032555]
+- Updated dependencies [8c9d4ee]
+- Updated dependencies [59c4c3c]
+- Updated dependencies [6edec2d]
+- Updated dependencies [f142d8a]
+  - @flakemetry/contracts@1.4.0
+  - @flakemetry/queries@0.1.0
+  - @flakemetry/notify@0.2.0
+  - @flakemetry/db@0.0.5
+  - @flakemetry/core@1.3.1
+  - @flakemetry/ai@0.0.16
+  - @flakemetry/plugin-host@0.0.12
+  - @flakemetry/storage@0.0.15
+
 ## 0.2.0
 
 ### Minor Changes

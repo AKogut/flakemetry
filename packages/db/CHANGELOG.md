@@ -1,5 +1,25 @@
 # @flakemetry/db
 
+## 0.0.5
+
+### Patch Changes
+
+- 12a8432: The page Notifications shows whether a channel works. Before, a channel with a wrong address or without mail settings looked like one that works, and only the log of the worker knew.
+  
+  - **Send test.** An owner or an admin can send a test message to any channel and sees within seconds whether it arrived. The worker sends it, so it takes the same way as a real message. The limit is one test in ten seconds for a channel, and each one is in the audit log.
+  - **State.** For each channel the page shows when a message was last delivered, and that the last one failed. Owners and admins also see why, for example `the server answered 404` or `no SMTP settings on the worker`. No address and no secret is in it.
+  - **Signed webhooks.** A test is a signed delivery with the event `channel_test`. A receiver that acts on every event it gets should skip this one.
+  
+  Update the worker together with the dashboard. An older worker does not know about tests, and the page then says that no worker took the test.
+- Updated dependencies [9d105cf]
+- Updated dependencies [3032555]
+- Updated dependencies [3032555]
+- Updated dependencies [3032555]
+- Updated dependencies [59c4c3c]
+- Updated dependencies [f142d8a]
+  - @flakemetry/contracts@1.4.0
+  - @flakemetry/core@1.3.1
+
 ## 0.0.4
 
 ### Patch Changes

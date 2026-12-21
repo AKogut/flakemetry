@@ -1,5 +1,19 @@
 # @flakemetry/core
 
+## 1.3.1
+
+### Patch Changes
+
+- 3032555: A run with a very long branch or CI run id is stored. Before, the API answered `202`, the database could not index the text, and the run was lost after five attempts. Now a branch or a CI run id of more than 1,000 bytes is stored cut, with `…` and eight characters that tell it from others with the same start, as the name of a test is. The shards of the run stay together, and the filter by branch, the summary of a commit and the gate find it by the whole text.
+  
+  An error with one word of several thousand letters, or with several megabytes of hexadecimal digits, is grouped with similar errors like any other. Before, its run had no error groups, analysis and alerts.
+- Updated dependencies [9d105cf]
+- Updated dependencies [3032555]
+- Updated dependencies [3032555]
+- Updated dependencies [59c4c3c]
+- Updated dependencies [f142d8a]
+  - @flakemetry/contracts@1.4.0
+
 ## 1.3.0
 
 ### Minor Changes

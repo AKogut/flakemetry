@@ -1,5 +1,39 @@
 # @flakemetry/queries
 
+## 0.1.0
+
+### Minor Changes
+
+- 12a8432: The page Notifications shows whether a channel works. Before, a channel with a wrong address or without mail settings looked like one that works, and only the log of the worker knew.
+  
+  - **Send test.** An owner or an admin can send a test message to any channel and sees within seconds whether it arrived. The worker sends it, so it takes the same way as a real message. The limit is one test in ten seconds for a channel, and each one is in the audit log.
+  - **State.** For each channel the page shows when a message was last delivered, and that the last one failed. Owners and admins also see why, for example `the server answered 404` or `no SMTP settings on the worker`. No address and no secret is in it.
+  - **Signed webhooks.** A test is a signed delivery with the event `channel_test`. A receiver that acts on every event it gets should skip this one.
+  
+  Update the worker together with the dashboard. An older worker does not know about tests, and the page then says that no worker took the test.
+
+### Patch Changes
+
+- 9564ecc: The audit log names who did it, also after they left the workspace, and whom or what an entry is about: the person, token, invitation, team or test instead of an id nobody can look up. A deleted notification channel leaves its kind. Entries older than the first page are now a click away; the page used to end after 200.
+- 2120a2d: The pull request comment and the comment of the gate always fit in the 65,536 characters GitHub allows. Before, GitHub refused the comment when some 400 tests failed at once. A comment that is too long now leaves tests out and says how many, and the gate lists new failures first.
+  
+  The gate says what it found when it does not block. With `strictness: off` it said "Passed" and "no new failures" also when there were some. Now it says "Report only" with the numbers. With `strictness: any` the comment also counts the known flakes it blocks on.
+- 3032555: A run with a very long branch or CI run id is stored. Before, the API answered `202`, the database could not index the text, and the run was lost after five attempts. Now a branch or a CI run id of more than 1,000 bytes is stored cut, with `…` and eight characters that tell it from others with the same start, as the name of a test is. The shards of the run stay together, and the filter by branch, the summary of a commit and the gate find it by the whole text.
+  
+  An error with one word of several thousand letters, or with several megabytes of hexadecimal digits, is grouped with similar errors like any other. Before, its run had no error groups, analysis and alerts.
+- 6edec2d: A project or a workspace is erased by one worker at a time, however long it takes. An erasure that ran for more than fifteen minutes, or waited that long behind others, was started a second time next to the first, by another worker or by the same one. Then the two got in each other's way, and the record could show the wrong number of deleted rows or a failure. Now a worker takes one request at a time and shows every minute that it is still at work.
+- Updated dependencies [9d105cf]
+- Updated dependencies [12a8432]
+- Updated dependencies [3032555]
+- Updated dependencies [3032555]
+- Updated dependencies [3032555]
+- Updated dependencies [59c4c3c]
+- Updated dependencies [f142d8a]
+  - @flakemetry/contracts@1.4.0
+  - @flakemetry/db@0.0.5
+  - @flakemetry/core@1.3.1
+  - @flakemetry/ai@0.0.16
+
 ## 0.0.15
 
 ### Patch Changes

@@ -1,6 +1,6 @@
 {
   "name": "@flakemetry/cli",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "description": "Command line interface for Flakemetry",
   "license": "MIT",
   "engines": {
