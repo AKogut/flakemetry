@@ -3,6 +3,7 @@ import {
   deliverRun,
   deliverSafely,
   type FlakemetryDeliveryOptions,
+  lastingFailures,
   resolveRunContext,
   type ShardInfo,
   TestRunRecorder,
@@ -102,7 +103,7 @@ export default class FlakemetryVitestReporter {
     ]
     for (const test of cases) recorder.record(test)
 
-    const failed = reason !== 'passed' || cases.some((test) => test.status === 'fail')
+    const failed = reason !== 'passed' || lastingFailures(cases).length > 0
     recorder.finishRun(failed ? 'failed' : 'passed', new Date())
 
     const idempotencyKey = buildIdempotencyKey(context, this.env)

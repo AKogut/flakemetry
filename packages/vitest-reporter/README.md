@@ -40,9 +40,10 @@ Vitest 4 dropped `onFinished` and reports through `onTestRunEnd`. The reporter i
 
 ## What it records
 
-- **One execution per test.** A test that passes after a retry, from `retry` in the config or on the test, is recorded as flaky. Vitest hands the reporter a retried test as one result with its retry count, so the tries before the last are not executions of their own, unlike the Playwright and WebdriverIO reporters, which send every attempt. A test that fails on every try is one failure.
-- **Statuses.** Vitest's `pass` is a pass, or flaky after a retry. `fail` is a failure. `skip` and `todo` are skipped, and so is a test with no result.
-- **The failure.** The first error of a failed test, with its name, message and stack.
+- **Every try.** A test that passes after a retry, from `retry` in the config or on the test, is recorded as flaky, and each failed try before it is an execution of its own with its error, so the test page says why it failed. A test that fails on every try is one failure per try. Vitest 5 gives each try its own start and duration. Vitest 1 to 4 give one duration for all of them, so the reporter shares it out equally, and when a try left several errors (`expect.soft`, or a hook that failed too), only the errors of the first and the last failed try are certain, and those between have none. Vitest drops the errors of a test that is skipped in the end.
+- **Repeats.** A test with `repeats` is one pass when every round passed, and one failure for each round that failed.
+- **Statuses.** Vitest's `pass` is a pass, or flaky after a retry. `fail` is a failure. `skip` and `todo` are skipped, and so is a test with no result. A test marked `test.fails` that failed as expected is a pass, however often Vitest tried it.
+- **The failure.** The first error of a failed try, with its name, message and stack.
 - **Identity.** The file path relative to Vitest's `root`, the names of the enclosing `describe` blocks as the suite, such as `checkout > totals`, and the test's name as the title.
 - **Timing.** Each test's start and duration as Vitest measured them. The run starts when Vitest starts it.
 - **The verdict.** The run is passed or failed as Vitest's exit code says. A test file that does not load, or holds no tests, is recorded as a failed execution called `(failed to load)`. A hook that throws, and an unhandled error unless `dangerouslyIgnoreUnhandledErrors` is set, is one called `(error outside the tests)`. A global teardown and the coverage thresholds fail after the reporter has finished, so it cannot see them.

@@ -38,6 +38,8 @@ const wdio = (major) => (suite) => ({
   cwd: join(HERE, `wdio${major}`),
 })
 
+const RETRY_REASON = /expect|sentinel/i
+
 const retried = (command) => ({
   name: 'green on retry',
   command: command('retried'),
@@ -146,12 +148,17 @@ const problemsOf = (batch, wanted) => {
     if (left !== right) problems.push(`${what}: expected ${right}, got ${left}`)
   }
   const { failures = [], flaky = [], skipped = [] } = wanted
-  const rescued = flaky.length
   expect('run status', batch.run.status, wanted.exit === 0 ? 'passed' : 'failed')
   expect('flaky tests', titlesOf(batch, 'flaky'), flaky)
   expect('skipped tests', titlesOf(batch, 'skip'), skipped)
   const failed = batch.executions.filter(({ status }) => status === 'fail')
-  if (rescued === 0) expect('failures', failed.length, failures.length)
+  expect('failures', failed.length, failures.length + flaky.length)
+  for (const title of flaky) {
+    const reason = failed.find((execution) => execution.title === title)?.error?.message
+    if (!RETRY_REASON.test(reason)) {
+      problems.push(`${title} does not say why its first try failed: ${JSON.stringify(reason)}`)
+    }
+  }
   for (const [filePath, suite, title, message] of failures) {
     const found = failed.find((execution) => execution.title === title)
     if (!found) {

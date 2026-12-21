@@ -46,8 +46,8 @@ describe('the verdict Jest gives', () => {
 
     expect(await runWith({ testResults: [fileOf({ testResults: [retried] })] })).toEqual({
       status: 'passed',
-      failures: [],
-      executions: 1,
+      failures: [['src/cart.test.js', 'passes', 'Error: too slow']],
+      executions: 2,
     })
   })
 

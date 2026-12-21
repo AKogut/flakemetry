@@ -73,8 +73,8 @@ describe('the verdict Vitest gives', () => {
 
     expect(await runWith({ files: [fileOf([retried])] })).toEqual({
       status: 'passed',
-      failures: [],
-      executions: 1,
+      failures: [['src/cart.test.ts', '', 'passes', 'too slow']],
+      executions: 2,
     })
   })
 

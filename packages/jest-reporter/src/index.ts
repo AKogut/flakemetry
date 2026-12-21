@@ -3,6 +3,7 @@ import {
   deliverRun,
   deliverSafely,
   type FlakemetryDeliveryOptions,
+  lastingFailures,
   resolveRunContext,
   type ShardInfo,
   TestRunRecorder,
@@ -49,7 +50,7 @@ export default class FlakemetryJestReporter {
     const cases = mapJestResults(results, this.rootDir, startedAt, (contexts?.size ?? 0) > 1)
     for (const test of cases) recorder.record(test)
 
-    const failed = jestRunFailed(results) || cases.some((test) => test.status === 'fail')
+    const failed = jestRunFailed(results) || lastingFailures(cases).length > 0
     recorder.finishRun(failed ? 'failed' : 'passed', new Date())
 
     const idempotencyKey = buildIdempotencyKey(context, this.env)
