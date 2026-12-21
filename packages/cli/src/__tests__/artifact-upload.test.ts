@@ -37,6 +37,7 @@ let presigned: ArtifactPresignRequest[]
 let stored: Map<string, string>
 let ingested: IngestRunBatch[]
 let presignStatus: number
+let full: string | null
 let refuseRun: ((response: ServerResponse) => void) | null
 
 const bodyOf = async (request: AsyncIterable<Buffer>): Promise<Buffer> => {
@@ -50,6 +51,7 @@ beforeEach(async () => {
   stored = new Map()
   ingested = []
   presignStatus = 200
+  full = null
   refuseRun = null
   server = createServer((request, response) => {
     void bodyOf(request).then((body) => {
@@ -68,6 +70,11 @@ beforeEach(async () => {
         return
       }
       if (request.method === 'PUT') {
+        if (full && request.url?.endsWith(full)) {
+          response.statusCode = 507
+          response.end('<Error><Code>XMinioStorageFull</Code></Error>')
+          return
+        }
         stored.set((request.url ?? '').replace('/bucket/', ''), body.toString())
         response.end()
         return
@@ -217,6 +224,21 @@ describe.each([
 
     expect([...stored.keys()]).toEqual(['0/screenshot'])
     expect(output).toContain('2 artifact(s) not sent')
+  })
+
+  it('says that the storage refused a file, and does not call it missing', async () => {
+    put('e2e/shot.png', 'pixels')
+    put('e2e/video.webm', 'frames')
+    full = 'video'
+    record([[ref('shot.png'), ref('video.webm', { name: 'video', contentType: 'video/webm' })]])
+
+    const output = await send()
+
+    expect(output).toContain('uploaded 1 artifact(s)')
+    expect(output).toMatch(/: 1 artifact\(s\) refused by the storage.* 507: XMinioStorageFull\n/)
+    expect(output).not.toContain('not sent')
+    expect(output).toContain('uploaded 1 execution(s)')
+    expect(keysIngested()).toEqual(['0/screenshot', undefined])
   })
 
   it('sends nothing from outside the workspace, from .git or from a hidden file', async () => {

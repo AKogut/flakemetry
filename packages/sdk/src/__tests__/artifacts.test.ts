@@ -9,7 +9,7 @@ import {
 } from '@flakemetry/contracts'
 import { describe, expect, it, vi } from 'vitest'
 
-import { uploadArtifacts } from '../artifacts'
+import { describeRefused, uploadArtifacts } from '../artifacts'
 
 const makeFetch = (puts: string[]) =>
   vi.fn(async (url: string, init: RequestInit) => {
@@ -151,6 +151,81 @@ describe('uploadArtifacts', () => {
     expect(result).toEqual({ uploaded: 3, skipped: 0 })
     expect(new Set(refs.map((ref) => ref.key)).size).toBe(3)
     expect(refs.map((ref) => ref.name)).toEqual(['shot.png', tooLong, tooLong])
+  })
+
+  const shots = (count: number): ArtifactRef[] =>
+    Array.from({ length: count }, (_, index) => ({
+      name: `${index}.png`,
+      contentType: 'image/png',
+      path: `r/${index}.png`,
+    }))
+
+  const refusingStorage = (answers: (() => Response | Promise<Response>)[]): typeof fetch => {
+    const presign = makeFetch([])
+    let puts = 0
+    return (async (url: string, init: RequestInit) => {
+      if (url.endsWith('/v1/artifacts/presign')) return presign(url, init)
+      const answer = answers[Math.min(puts, answers.length - 1)]!
+      puts += 1
+      return answer()
+    }) as typeof fetch
+  }
+
+  const denied = () =>
+    new Response(
+      '<?xml version="1.0"?><Error><Code>SignatureDoesNotMatch</Code><Message>Check your key.</Message></Error>',
+      { status: 403 },
+    )
+  const kept = () => new Response(null, { status: 200 })
+
+  const sendTo = (fetchImpl: typeof fetch, refs: ArtifactRef[]) =>
+    uploadArtifacts({
+      endpoint: 'http://api.local',
+      token: 'fmk_x',
+      idempotencyKey: 'k12345678',
+      rootDir: '/repo',
+      executions: [{ artifacts: refs }],
+      timeoutMs: 50,
+      deps: {
+        fetchImpl,
+        readFile: (path) => {
+          if (path.endsWith('gone.png')) throw new Error('ENOENT')
+          return readFile()
+        },
+      },
+    })
+
+  it('counts what the storage refused apart from what it could not read, and says why', async () => {
+    const refs = [...shots(3), { name: 'gone', contentType: 'image/png', path: 'gone.png' }]
+    const gone = () => new Response(null, { status: 507 })
+
+    const result = await sendTo(refusingStorage([denied, kept, gone]), refs)
+
+    expect(result).toEqual({
+      uploaded: 1,
+      skipped: 1,
+      refused: { count: 2, reason: 'status 403: SignatureDoesNotMatch: Check your key.' },
+    })
+    expect(describeRefused(result.refused!)).toBe(
+      '2 artifact(s) refused by the storage with status 403: SignatureDoesNotMatch: Check your key.',
+    )
+    expect(refs.map((ref) => ref.key !== undefined)).toEqual([false, true, false, false])
+  })
+
+  it('remembers what the storage refused before the time ran out', async () => {
+    const silent = () => new Promise<Response>(() => undefined)
+    const storage = refusingStorage([denied, silent])
+    const untilAborted = ({ signal }: RequestInit) =>
+      new Promise<never>((_, reject) => {
+        signal!.addEventListener('abort', () => reject(signal!.reason as Error))
+      })
+    const fetchImpl = ((url: string, init: RequestInit) =>
+      Promise.race([storage(url, init), untilAborted(init)])) as typeof fetch
+
+    const result = await sendTo(fetchImpl, shots(3))
+
+    expect(result).toMatchObject({ uploaded: 0, skipped: 2, refused: { count: 1 } })
+    expect(result.outOfTime).toMatch(/no answer from/)
   })
 
   it('throws when presign is rejected', async () => {

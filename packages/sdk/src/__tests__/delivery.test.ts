@@ -26,6 +26,7 @@ let server: Server
 let endpoint: string
 let batches: IngestRunBatch[]
 let traces: IngestRunBatch[]
+let presignedAs: string[]
 let refuse: (path: string, body: string) => number | null
 let lines: string[]
 
@@ -34,6 +35,7 @@ beforeEach(async () => {
   batches = []
   traces = []
   lines = []
+  presignedAs = []
   refuse = () => null
   server = createServer((request, response) => {
     const chunks: Buffer[] = []
@@ -52,7 +54,15 @@ beforeEach(async () => {
         )
         return response.end('{}')
       }
-      if (path !== '/v1/ingest') return response.end('{"items":[]}')
+      if (path !== '/v1/ingest') {
+        const items = presignedAs.map((name) => ({
+          executionIndex: 0,
+          name,
+          key: name,
+          uploadUrl: `${endpoint}/bucket/${name}`,
+        }))
+        return response.end(JSON.stringify({ items }))
+      }
       const batch = ingestRunBatchSchema.parse(JSON.parse(body))
       batches.push(batch)
       const ack = { receiptId: 'r-1', acceptedExecutions: batch.executions.length }
@@ -143,6 +153,18 @@ describe('a delivery that fails', () => {
 
     expectOneLine(/artifact upload skipped \(presign failed with status 500\)/)
     expect(batches).toHaveLength(1)
+  })
+
+  it('sends the run and says why when the storage refuses a file', async () => {
+    writeFileSync(join(directory, 'shot.png'), 'pixels')
+    const artifacts = [{ name: 'shot', contentType: 'image/png', path: 'shot.png' }]
+    presignedAs = ['shot']
+    refuse = (path) => (path.startsWith('/bucket/') ? 403 : null)
+
+    await deliver(recorderOf([test({ artifacts })]), json)
+
+    expectOneLine(/: 1 artifact\(s\) refused by the storage with status 403\n/)
+    expect(batches[0]!.executions[0]!.artifacts![0]!.key).toBeUndefined()
   })
 
   it('sends the run when CODEOWNERS is refused', async () => {

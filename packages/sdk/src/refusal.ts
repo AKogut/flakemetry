@@ -38,10 +38,14 @@ const recordOf = (value: unknown): Record<string, unknown> =>
   typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {}
 
 const parsed = (body: string | null): Record<string, unknown> => {
+  const text = body ?? ''
   try {
-    return recordOf(JSON.parse(body ?? ''))
+    return recordOf(JSON.parse(text))
   } catch {
-    return {}
+    return {
+      error: /<Code>([^<]+)<\/Code>/.exec(text)?.[1],
+      message: /<Message>([^<]+)<\/Message>/.exec(text)?.[1],
+    }
   }
 }
 
