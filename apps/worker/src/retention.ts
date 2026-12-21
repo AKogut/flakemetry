@@ -2,6 +2,7 @@ import {
   normalizePolicyOverrides,
   projectPolicyEnvOverrides,
   resolveProjectPolicy,
+  resolveRetention,
 } from '@flakemetry/contracts'
 import {
   clearDeadPayloads,
@@ -19,49 +20,6 @@ import {
 } from '@flakemetry/storage'
 
 import { pruneRawExecutions } from './rollups'
-
-export interface RetentionGlobals {
-  executionDays: number | null
-  artifactDays: number | null
-}
-
-export interface RetentionInput {
-  projectId: string
-  orgId: string
-  executionRetentionDays: number | null
-  artifactRetentionDays: number | null
-}
-
-export interface RetentionPlan {
-  projectId: string
-  orgId: string
-  executionDays: number | null
-  artifactDays: number | null
-}
-
-const positive = (value: number | null | undefined): number | null =>
-  typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null
-
-export const parseRetentionGlobals = (
-  env: Record<string, string | undefined>,
-): RetentionGlobals => ({
-  executionDays: positive(Number(env.FLAKEMETRY_EXECUTION_RETENTION_DAYS)),
-  artifactDays: positive(Number(env.FLAKEMETRY_ARTIFACT_RETENTION_DAYS)),
-})
-
-export const resolveRetentionPlan = (
-  input: RetentionInput,
-  globals: RetentionGlobals,
-): RetentionPlan => {
-  const executionDays = positive(input.executionRetentionDays) ?? globals.executionDays
-  let artifactDays = positive(input.artifactRetentionDays) ?? globals.artifactDays
-  if (executionDays !== null) {
-    artifactDays = Math.max(artifactDays ?? executionDays, executionDays)
-  } else if (artifactDays !== null) {
-    artifactDays = null
-  }
-  return { projectId: input.projectId, orgId: input.orgId, executionDays, artifactDays }
-}
 
 export const MEGABYTE = 1024 * 1024
 
@@ -118,7 +76,6 @@ export const runRetentionSweep = async (
   env: Record<string, string | undefined>,
   now: Date = new Date(),
 ): Promise<RetentionOutcome> => {
-  const globals = parseRetentionGlobals(env)
   const envOverrides = projectPolicyEnvOverrides(env)
   const projects = await prisma.project.findMany({
     select: {
@@ -127,21 +84,14 @@ export const runRetentionSweep = async (
       policy: true,
     },
   })
-  const planned = projects.map((project) => ({
-    plan: resolveRetentionPlan(
-      {
-        projectId: project.id,
-        orgId: project.orgId,
-        executionRetentionDays: project.policy?.executionRetentionDays ?? null,
-        artifactRetentionDays: project.policy?.artifactRetentionDays ?? null,
-      },
-      globals,
-    ),
-    policy: resolveProjectPolicy({
-      ui: normalizePolicyOverrides(project.policy),
-      env: envOverrides,
-    }),
-  }))
+  const planned = projects.map(({ id: projectId, orgId, policy }) => {
+    const stored = normalizePolicyOverrides(policy)
+    const { executions, artifacts } = resolveRetention(stored, env)
+    return {
+      plan: { projectId, orgId, executionDays: executions.days, artifactDays: artifacts.days },
+      policy: resolveProjectPolicy({ ui: stored, env: envOverrides }),
+    }
+  })
 
   const outcome: RetentionOutcome = { executionsPruned: 0, artifactsPruned: 0, payloadsCleared: 0 }
 

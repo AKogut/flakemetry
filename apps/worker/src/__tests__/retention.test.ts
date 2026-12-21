@@ -9,76 +9,12 @@ import {
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { type FailureRecord, processFailures } from '../rca'
-import {
-  DEAD_PAYLOAD_DAYS,
-  MEGABYTE,
-  parseRetentionGlobals,
-  resolveRetentionPlan,
-  runRetentionSweep,
-} from '../retention'
+import { DEAD_PAYLOAD_DAYS, MEGABYTE, runRetentionSweep } from '../retention'
 
 const hasDb = Boolean(process.env.DATABASE_URL)
 const prisma = createPrismaClient()
 const NOW = new Date('2026-07-30T12:00:00Z')
 const daysAgo = (days: number): Date => new Date(NOW.getTime() - days * 24 * 60 * 60 * 1000)
-
-describe('resolveRetentionPlan', () => {
-  const globals = { executionDays: 30, artifactDays: 60 }
-
-  it('prefers a per-project override over the global default', () => {
-    const plan = resolveRetentionPlan(
-      { projectId: 'p', orgId: 'o', executionRetentionDays: 7, artifactRetentionDays: null },
-      globals,
-    )
-    expect(plan.executionDays).toBe(7)
-    expect(plan.artifactDays).toBe(60)
-  })
-
-  it('falls back to the global default when there is no override', () => {
-    const plan = resolveRetentionPlan(
-      { projectId: 'p', orgId: 'o', executionRetentionDays: null, artifactRetentionDays: null },
-      globals,
-    )
-    expect(plan.executionDays).toBe(30)
-  })
-
-  it('never lets artifacts expire before executions', () => {
-    const plan = resolveRetentionPlan(
-      { projectId: 'p', orgId: 'o', executionRetentionDays: 90, artifactRetentionDays: 10 },
-      { executionDays: null, artifactDays: null },
-    )
-    expect(plan.artifactDays).toBe(90)
-  })
-
-  it('keeps artifacts forever when executions are kept forever', () => {
-    const plan = resolveRetentionPlan(
-      { projectId: 'p', orgId: 'o', executionRetentionDays: null, artifactRetentionDays: 30 },
-      { executionDays: null, artifactDays: null },
-    )
-    expect(plan.executionDays).toBeNull()
-    expect(plan.artifactDays).toBeNull()
-  })
-
-  it('treats missing config as "keep everything"', () => {
-    const plan = resolveRetentionPlan(
-      { projectId: 'p', orgId: 'o', executionRetentionDays: null, artifactRetentionDays: null },
-      { executionDays: null, artifactDays: null },
-    )
-    expect(plan.executionDays).toBeNull()
-    expect(plan.artifactDays).toBeNull()
-  })
-})
-
-describe('parseRetentionGlobals', () => {
-  it('reads positive day counts and ignores junk', () => {
-    expect(
-      parseRetentionGlobals({
-        FLAKEMETRY_EXECUTION_RETENTION_DAYS: '14',
-        FLAKEMETRY_ARTIFACT_RETENTION_DAYS: '0',
-      }),
-    ).toEqual({ executionDays: 14, artifactDays: null })
-  })
-})
 
 describe.skipIf(!hasDb)('runRetentionSweep', () => {
   beforeEach(async () => {

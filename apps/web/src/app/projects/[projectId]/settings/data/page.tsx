@@ -1,3 +1,4 @@
+import { resolveRetention, type RetentionWindow } from '@flakemetry/contracts'
 import { getPrismaClient } from '@flakemetry/db'
 import {
   canManage,
@@ -25,11 +26,8 @@ const capLabel = (used: number, cap: number, format: (value: number) => string) 
   )
 }
 
-const retentionLabel = (days: number | null | undefined, fallback: string | undefined): string => {
-  if (typeof days === 'number' && days > 0) return `${days} days`
-  const global = Number(fallback)
-  return Number.isFinite(global) && global > 0 ? `${global} days (server default)` : 'kept forever'
-}
+const retentionLabel = ({ days, source }: RetentionWindow): string =>
+  days === null ? 'kept forever' : `${days} days${source === 'env' ? ' (server default)' : ''}`
 
 export default async function DataPage({
   params,
@@ -54,13 +52,8 @@ export default async function DataPage({
     },
   )
 
-  const [policy, requests] = await Promise.all([
-    prisma.projectPolicy.findUnique({
-      where: { projectId },
-      select: { executionRetentionDays: true, artifactRetentionDays: true },
-    }),
-    listDataRequests(prisma, { projectId }),
-  ])
+  const requests = await listDataRequests(prisma, { projectId })
+  const retention = resolveRetention(effective.stored, process.env)
 
   const executionCap = effective.effective.storageMaxExecutions.value
   const artifactCapMb = effective.effective.storageMaxArtifactMb.value
@@ -172,20 +165,13 @@ export default async function DataPage({
           <tbody>
             <tr>
               <td>Executions</td>
-              <td className="muted">
-                {retentionLabel(
-                  policy?.executionRetentionDays,
-                  process.env.FLAKEMETRY_EXECUTION_RETENTION_DAYS,
-                )}
-              </td>
+              <td className="muted">{retentionLabel(retention.executions)}</td>
             </tr>
             <tr>
               <td>Artifacts</td>
               <td className="muted">
-                {retentionLabel(
-                  policy?.artifactRetentionDays,
-                  process.env.FLAKEMETRY_ARTIFACT_RETENTION_DAYS,
-                )}
+                {retentionLabel(retention.artifacts)}
+                {retention.artifacts.heldByExecutions ? ', as long as the executions' : ''}
               </td>
             </tr>
           </tbody>
