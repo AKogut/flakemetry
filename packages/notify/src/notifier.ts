@@ -58,8 +58,8 @@ const toSendResult = ({ ok, status, error, reason }: WebhookDelivery): SendResul
 
 const failureOf = (channel: Channel, result: SendResult): string =>
   result.error
-    ? `notify: ${channel.kind} channel ${channel.id} got nothing: ${result.error}`
-    : `notify: ${channel.kind} channel ${channel.id} returned ${result.status}`
+    ? `${channel.kind} channel ${channel.id} got nothing: ${result.error}`
+    : `${channel.kind} channel ${channel.id} returned ${result.status}`
 
 const format = (channel: Channel, event: NotificationEvent): unknown => {
   if (channel.kind === 'slack') return formatSlack(event)
@@ -174,15 +174,17 @@ export const createDispatcher = (options: DispatcherOptions): Dispatcher => {
       (channel.types as readonly string[]).includes(event.type),
     )
     let message: Promise<NotificationEvent> | undefined
-    for (const channel of targets) {
-      const key = `${channel.id}:${event.dedupeKey}`
-      const until = suppressedUntil.get(key)
-      if (until != null && now() < until) continue
-      suppressedUntil.set(key, now() + (event.dedupeWindowMs ?? window))
-      message ??= named(event)
-      const made = await attempt(channel, await message)
-      if (made.failure !== null) suppressedUntil.delete(key)
-      void report(channel, made)
-    }
+    await Promise.all(
+      targets.map(async (channel) => {
+        const key = `${channel.id}:${event.dedupeKey}`
+        const until = suppressedUntil.get(key)
+        if (until != null && now() < until) return
+        suppressedUntil.set(key, now() + (event.dedupeWindowMs ?? window))
+        message ??= named(event)
+        const made = await attempt(channel, await message)
+        if (made.failure !== null) suppressedUntil.delete(key)
+        void report(channel, made)
+      }),
+    )
   }
 }

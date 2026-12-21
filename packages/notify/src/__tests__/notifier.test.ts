@@ -340,6 +340,22 @@ describe('what a dispatcher tells about each attempt', () => {
     ])
   })
 
+  it('does not let a channel that takes long hold up the others', async () => {
+    const attempts: string[] = []
+    const dispatcher = createDispatcher({
+      channels: [{ ...slackChannel, id: 'env:email', kind: 'email' }, slackChannel, failing],
+      sendEmail: () => new Promise(() => undefined),
+      send,
+      onAttempt: (channel) => {
+        attempts.push(channel.id)
+      },
+    })
+
+    void dispatcher.dispatch(flakyEvent)
+
+    await vi.waitFor(() => expect(attempts.sort()).toEqual(['db:failing', 'slack-1']))
+  })
+
   it('does not wait for the one it tells', async () => {
     const reached: string[] = []
     const dispatcher = createDispatcher({

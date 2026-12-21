@@ -53,15 +53,20 @@ export const parseSmtpConfig = (env: Record<string, string | undefined>): SmtpCo
   }
 }
 
+const SMTP_LIMITS = { connectionTimeout: 10_000, greetingTimeout: 30_000, socketTimeout: 60_000 }
+
+export const smtpOptions = (config: SmtpConfig, limits = SMTP_LIMITS) => ({
+  host: config.host,
+  port: config.port,
+  secure: config.secure,
+  ...limits,
+  ...(config.user && config.pass ? { auth: { user: config.user, pass: config.pass } } : {}),
+})
+
 export const createSmtpSender = (
   config: SmtpConfig,
   // Injectable so the wrapper can be exercised without opening an SMTP connection.
-  transport: Transporter = createTransport({
-    host: config.host,
-    port: config.port,
-    secure: config.secure,
-    ...(config.user && config.pass ? { auth: { user: config.user, pass: config.pass } } : {}),
-  }),
+  transport: Transporter = createTransport(smtpOptions(config)),
 ): EmailSender => {
   return async (to, message) => {
     try {

@@ -1,8 +1,9 @@
 import { createServer } from 'node:net'
 
+import { createTransport } from 'nodemailer'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { createSmtpSender, type SmtpConfig } from '../email'
+import { createSmtpSender, type SmtpConfig, smtpOptions } from '../email'
 import { CHANNEL_TEST, type NotificationEvent } from '../message'
 import { type Channel, createDispatcher, type DispatcherOptions } from '../notifier'
 import type { Lookup } from '../outbound'
@@ -204,6 +205,34 @@ describe('why an email got nothing', () => {
     expect(await reasonOf(nobody, { sendEmail: createSmtpSender(config) })).toBe(
       'the mail server did not take the message (EENVELOPE)',
     )
+  })
+
+  it.each([
+    ['takes the connection and says nothing', ''],
+    ['greets and then says nothing', '220 mail.test ready\r\n'],
+  ])('does not wait forever for a mail server that %s', async (_name, greeting) => {
+    const server = createServer((socket) => {
+      socket.on('error', () => undefined)
+      socket.on('data', () => undefined)
+      if (greeting) socket.write(greeting)
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    closing.push(() => server.close())
+    const { port } = server.address() as { port: number }
+    const config = { host: '127.0.0.1', port, secure: false, from: 'x@acme.example.com' }
+    const limits = { connectionTimeout: 200, greetingTimeout: 200, socketTimeout: 200 }
+
+    const sendEmail = createSmtpSender(config, createTransport(smtpOptions(config, limits)))
+
+    expect(await reasonOf(mailbox, { sendEmail })).toBe('no answer from the mail server')
+  })
+
+  it('gives a mail server a minute at most between two answers', () => {
+    const config = { host: 'mail.test', port: 587, secure: false, from: 'x@acme.example.com' }
+
+    const { connectionTimeout, greetingTimeout, socketTimeout } = smtpOptions(config)
+
+    expect(Math.max(connectionTimeout, greetingTimeout, socketTimeout)).toBeLessThanOrEqual(60_000)
   })
 
   it('says that the mail server is silent', async () => {
