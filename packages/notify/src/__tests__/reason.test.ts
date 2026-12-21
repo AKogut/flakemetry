@@ -94,10 +94,13 @@ describe.each(['slack', 'discord', 'teams', 'webhook'] as const)('why %s got not
     expect(await reasonOf(channel, { fetchImpl: failingWith(error) })).toBe('the connection failed')
   })
 
-  it('leaves out a password that is part of the address', async () => {
+  it('says that the address holds a password, without the password', async () => {
     const withPassword = channelOf(kind, `https://user:${PASSWORD}@hooks.example.test/${PATH}`)
 
-    expect(await reasonOf(withPassword)).toBe('the connection failed')
+    const reason = await reasonOf(withPassword)
+
+    expect(reason).toContain('or hold a password')
+    expect(reason).not.toContain(PASSWORD)
   })
 
   it('says that the host is private or unknown, and that the address is not https', async () => {

@@ -15,7 +15,7 @@ import { findUnreportedBatches, getProgressWithoutRun } from '../commit-progress
 import { getFlakinessCost } from '../cost'
 import { listDataRequests } from '../data-request'
 import { buildEvalSetFromFeedback } from '../feedback'
-import { flakyBoard } from '../flaky'
+import { countTestsWithoutSignal, flakyBoard } from '../flaky'
 import { getPrGate } from '../gate'
 import { getTeamHealthLeaderboard, getTestHealthMetrics } from '../health'
 import { inTestHistory, shownFailures } from '../history'
@@ -618,6 +618,39 @@ describe.skipIf(!hasDb)('tenant isolation', { timeout: 180_000 }, () => {
     ])
   })
 
+  it('a test without a signal in another project is not counted here', async () => {
+    const identity = await prisma.testIdentity.create({
+      data: {
+        orgId: b.orgId,
+        projectId: b.projectId,
+        fingerprint: `fp-steady-${b.projectId}`,
+        filePath: 'e2e/steady.spec.ts',
+        suite: 'auth',
+        title: 'never flakes',
+        firstSeenAt: NOW,
+        lastSeenAt: NOW,
+      },
+    })
+    await prisma.flakyScore.create({
+      data: {
+        orgId: b.orgId,
+        projectId: b.projectId,
+        testIdentityId: identity.id,
+        score: 0,
+        flipRate: 0,
+        passOnRerunRate: 0,
+        sameShaVariance: 0,
+        entropy: 0,
+        failIsolation: 0,
+        modelVersion: 'test',
+        reasonCodes: [],
+      },
+    })
+
+    expect(await countTestsWithoutSignal(prisma, b.projectId)).toBe(1)
+    expect(await countTestsWithoutSignal(prisma, a.projectId)).toBe(0)
+  })
+
   it('each tenant still sees its own data', async () => {
     // Without this the file passes if every query returns nothing, which is the failure
     // mode a leak test is most likely to have.
@@ -661,9 +694,11 @@ const projectScopedFunctions = (): string[] => {
 
   for (const file of readdirSync(dir).filter((name) => name.endsWith('.ts'))) {
     const source = readFileSync(join(dir, file), 'utf8')
-    for (const match of source.matchAll(/export const (\w+) = async \(([\s\S]*?)\):\s/g)) {
+    for (const match of source.matchAll(
+      /export const (\w+) = (?:async )?\(([\s\S]*?)\)(?::\s| =>)/g,
+    )) {
       const [, name = '', params = ''] = match
-      if (/\bprojectId: string/.test(params)) names.push(name)
+      if (/\bprisma\b/.test(params) && /\bprojectId\b/.test(params)) names.push(name)
     }
   }
   return [...new Set(names)]
@@ -676,7 +711,7 @@ describe('isolation coverage', () => {
 
     // Guard the guard: a parse that stopped matching would report nothing missing.
     expect(found.length).toBeGreaterThan(15)
-    expect(found).toContain('getRun')
+    expect(found).toEqual(expect.arrayContaining(['getRun', 'countTestsWithoutSignal']))
 
     const uncovered = found.filter(
       (name) => !(name in COVERAGE_EXCLUSIONS) && !suite.includes(`${name}(prisma`),

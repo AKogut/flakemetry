@@ -29,7 +29,7 @@ const refuseTarget = (kind: string, target: string): string | null => {
   }
   return isSafeWebhookUrl(target)
     ? null
-    : 'The webhook address has to start with https:// and be reachable from the internet. Addresses inside a private network are not allowed.'
+    : 'The webhook address has to start with https:// and be reachable from the internet. Addresses inside a private network or with a password in them are not allowed.'
 }
 
 export const createNotificationChannel = async (

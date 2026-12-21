@@ -8,7 +8,7 @@ const median = (values) => {
   return sorted.length % 2 === 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2
 }
 
-const seconds = (ms) => `${(ms / 1000).toFixed(1)}s`
+const readable = (ms) => (ms < 1000 ? `${Math.round(ms)}ms` : `${(ms / 1000).toFixed(1)}s`)
 
 export default {
   name: 'slow-outlier',
@@ -39,7 +39,7 @@ export default {
         testIdentityId: execution.testIdentityId,
         code: 'SLOW_OUTLIER',
         severity: 'warning',
-        message: `took ${seconds(execution.durationMs)}, ${(execution.durationMs / typical).toFixed(1)}× its median of ${seconds(typical)} over the last ${durations.length} passing runs`,
+        message: `took ${readable(execution.durationMs)}, ${(execution.durationMs / typical).toFixed(1)}× its median of ${readable(typical)} over the last ${durations.length} passing runs`,
         data: { durationMs: execution.durationMs, medianMs: typical, samples: durations.length },
       })
     }
