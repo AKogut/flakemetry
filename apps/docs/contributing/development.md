@@ -123,7 +123,8 @@ deliberate: that is how interference between suites shows up.
 **Checks that run the real thing** live in `.github/workflows`: `stack` runs the README
 quickstart, `reporters` runs every reporter inside its real runner against a live API and
 worker, `backup` destroys and restores the database and restores dumps of older releases,
-`dashboard` runs the browser tests against a production build, and `e2e` runs nightly.
+`dashboard` runs the browser tests against a production build, `demo-check` builds the public
+demo from a small history, and `e2e` runs nightly.
 
 ### Browser tests
 
