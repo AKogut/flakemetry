@@ -55,13 +55,6 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: node_modules/.cache/turbo
-          key: turbo-${{ runner.os }}-node${{ matrix.node }}-${{ github.sha }}
-          restore-keys: |
-            turbo-${{ runner.os }}-node${{ matrix.node }}-
-
       - name: Apply migrations for test schemas
         run: |
           for schema in flakemetry_test_db flakemetry_test_api flakemetry_test_worker flakemetry_test_queries; do

@@ -1,0 +1,26 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "test": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/package.json",
+        "$TURBO_ROOT$/README.md",
+        "$TURBO_ROOT$/CONTRIBUTING.md",
+        "$TURBO_ROOT$/apps/docs/contributing/development.md",
+        "$TURBO_ROOT$/docs/*.md",
+        "$TURBO_ROOT$/deploy/observability/**",
+        "$TURBO_ROOT$/examples/plugins/**",
+        "$TURBO_ROOT$/.github/actions/*/action.yml",
+        "$TURBO_ROOT$/apps/*/package.json",
+        "$TURBO_ROOT$/packages/*/package.json",
+        "$TURBO_ROOT$/apps/*/src/**",
+        "$TURBO_ROOT$/apps/*/*.ts",
+        "$TURBO_ROOT$/packages/*/src/**",
+        "$TURBO_ROOT$/packages/*/*.ts",
+        "!$TURBO_ROOT$/**/__tests__/**"
+      ]
+    }
+  }
+}
