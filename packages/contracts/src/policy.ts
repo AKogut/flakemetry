@@ -215,15 +215,12 @@ export const POLICY_ENV_VARIABLES: readonly string[] = [
   ...BOOLEAN_POLICY_ENV,
 ].map(([name]) => name)
 
-export const EXECUTION_RETENTION_VARIABLE = 'FLAKEMETRY_EXECUTION_RETENTION_DAYS'
-export const ARTIFACT_RETENTION_VARIABLE = 'FLAKEMETRY_ARTIFACT_RETENTION_DAYS'
-
 export const POLICY_VARIABLE_OF: Readonly<Record<PolicyField, string>> = {
   ...(Object.fromEntries(
     [...NUMERIC_POLICY_ENV, ...BOOLEAN_POLICY_ENV].map(([name, field]) => [field, name]),
   ) as Record<keyof EffectiveProjectPolicy, string>),
-  executionRetentionDays: EXECUTION_RETENTION_VARIABLE,
-  artifactRetentionDays: ARTIFACT_RETENTION_VARIABLE,
+  executionRetentionDays: 'FLAKEMETRY_EXECUTION_RETENTION_DAYS',
+  artifactRetentionDays: 'FLAKEMETRY_ARTIFACT_RETENTION_DAYS',
 }
 
 const parseBoolean = (value: string): boolean => value === 'true' || value === '1'
@@ -255,6 +252,11 @@ export interface RetentionWindow {
   source: PolicySource
 }
 
+export interface RetentionVariables {
+  executionDays: string | undefined
+  artifactDays: string | undefined
+}
+
 export interface ResolvedRetention {
   executions: RetentionWindow
   artifacts: RetentionWindow & { heldByExecutions: boolean }
@@ -275,13 +277,10 @@ const retentionWindow = (
 
 export const resolveRetention = (
   stored: Pick<PolicyOverrides, 'executionRetentionDays' | 'artifactRetentionDays'>,
-  env: Record<string, string | undefined>,
+  server: RetentionVariables,
 ): ResolvedRetention => {
-  const executions = retentionWindow(
-    stored.executionRetentionDays,
-    env[EXECUTION_RETENTION_VARIABLE],
-  )
-  const artifacts = retentionWindow(stored.artifactRetentionDays, env[ARTIFACT_RETENTION_VARIABLE])
+  const executions = retentionWindow(stored.executionRetentionDays, server.executionDays)
+  const artifacts = retentionWindow(stored.artifactRetentionDays, server.artifactDays)
   const asLongAsExecutions =
     executions.days === null || artifacts.days === null || artifacts.days < executions.days
   return {

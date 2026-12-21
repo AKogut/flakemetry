@@ -86,7 +86,10 @@ export const runRetentionSweep = async (
   })
   const planned = projects.map(({ id: projectId, orgId, policy }) => {
     const stored = normalizePolicyOverrides(policy)
-    const { executions, artifacts } = resolveRetention(stored, env)
+    const { executions, artifacts } = resolveRetention(stored, {
+      executionDays: env.FLAKEMETRY_EXECUTION_RETENTION_DAYS,
+      artifactDays: env.FLAKEMETRY_ARTIFACT_RETENTION_DAYS,
+    })
     return {
       plan: { projectId, orgId, executionDays: executions.days, artifactDays: artifacts.days },
       policy: resolveProjectPolicy({ ui: stored, env: envOverrides }),

@@ -4,7 +4,6 @@ import {
   type PolicyField,
   type PolicySource,
   type ResolvedPolicyField,
-  resolveRetention,
 } from '@flakemetry/contracts'
 import { getPrismaClient } from '@flakemetry/db'
 import { getEffectiveProjectPolicy, listPolicyChanges } from '@flakemetry/queries'
@@ -13,6 +12,7 @@ import { ActionForm, FormInput, FormSelect } from '@/components/action-form'
 import { updateProjectPolicy, updateProjectRepository } from '@/lib/actions/policy'
 import { formatWhen } from '@/lib/format'
 import { POLICY_LABELS } from '@/lib/policy-form'
+import { retentionOf } from '@/lib/retention'
 import { requireUser } from '@/lib/session'
 import { requireProjectAccess } from '@/lib/tenant'
 
@@ -68,7 +68,7 @@ export default async function PolicyPage({
   })
 
   const eff = effective
-  const retention = resolveRetention(stored, process.env)
+  const retention = retentionOf(stored)
   const numberValue = (
     key:
       | 'flakyThreshold'

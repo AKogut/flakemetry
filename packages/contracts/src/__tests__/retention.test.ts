@@ -7,10 +7,7 @@ import {
   resolveRetention,
 } from '../policy'
 
-const server = (executions?: string, artifacts?: string) => ({
-  FLAKEMETRY_EXECUTION_RETENTION_DAYS: executions,
-  FLAKEMETRY_ARTIFACT_RETENTION_DAYS: artifacts,
-})
+const server = (executionDays?: string, artifactDays?: string) => ({ executionDays, artifactDays })
 
 describe('resolveRetention', () => {
   it('prefers the value of the project over the variable on the server', () => {
@@ -30,7 +27,7 @@ describe('resolveRetention', () => {
   it('never lets artifacts expire before executions', () => {
     const { artifacts } = resolveRetention(
       { executionRetentionDays: 90, artifactRetentionDays: 10 },
-      {},
+      server(),
     )
     expect(artifacts).toEqual({ days: 90, source: 'ui', heldByExecutions: true })
   })
@@ -41,14 +38,14 @@ describe('resolveRetention', () => {
   })
 
   it('keeps artifacts forever when executions are kept forever', () => {
-    expect(resolveRetention({ artifactRetentionDays: 30 }, {})).toEqual({
+    expect(resolveRetention({ artifactRetentionDays: 30 }, server())).toEqual({
       executions: { days: null, source: 'default' },
       artifacts: { days: null, source: 'default', heldByExecutions: true },
     })
   })
 
   it('keeps everything when nothing is set', () => {
-    expect(resolveRetention({}, {})).toEqual({
+    expect(resolveRetention({}, server())).toEqual({
       executions: { days: null, source: 'default' },
       artifacts: { days: null, source: 'default', heldByExecutions: false },
     })
@@ -72,10 +69,7 @@ describe('POLICY_VARIABLE_OF', () => {
     for (const [field, variable] of Object.entries(overriding)) {
       expect(projectPolicyEnvOverrides({ [variable]: '1' })).toHaveProperty(field)
     }
-    expect(resolveRetention({}, { [executionRetentionDays]: '7' }).executions.days).toBe(7)
-    expect(
-      resolveRetention({ executionRetentionDays: 1 }, { [artifactRetentionDays]: '7' }).artifacts
-        .days,
-    ).toBe(7)
+    expect(executionRetentionDays).toBe('FLAKEMETRY_EXECUTION_RETENTION_DAYS')
+    expect(artifactRetentionDays).toBe('FLAKEMETRY_ARTIFACT_RETENTION_DAYS')
   })
 })

@@ -1,4 +1,4 @@
-import { resolveRetention, type RetentionWindow } from '@flakemetry/contracts'
+import type { RetentionWindow } from '@flakemetry/contracts'
 import { getPrismaClient } from '@flakemetry/db'
 import {
   canManage,
@@ -12,6 +12,7 @@ import { projectArtifactPrefix, resolveObjectStore } from '@flakemetry/storage'
 import { ActionForm, FormInput } from '@/components/action-form'
 import { requestProjectErasure, requestWorkspaceErasure } from '@/lib/actions/erasure'
 import { formatWhen } from '@/lib/format'
+import { retentionOf } from '@/lib/retention'
 import { requireUser } from '@/lib/session'
 import { requireProjectAccess } from '@/lib/tenant'
 
@@ -53,7 +54,7 @@ export default async function DataPage({
   )
 
   const requests = await listDataRequests(prisma, { projectId })
-  const retention = resolveRetention(effective.stored, process.env)
+  const retention = retentionOf(effective.stored)
 
   const executionCap = effective.effective.storageMaxExecutions.value
   const artifactCapMb = effective.effective.storageMaxArtifactMb.value
