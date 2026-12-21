@@ -9,10 +9,15 @@ set -eu
 
 COMPOSE="${FLAKEMETRY_COMPOSE:-docker compose}"
 PG_SERVICE="${FLAKEMETRY_PG_SERVICE:-postgres}"
-PG_USER="${POSTGRES_USER:-flakemetry}"
-PG_DB="${POSTGRES_DB:-flakemetry}"
 
-$COMPOSE exec -T "$PG_SERVICE" psql -U "$PG_USER" -d "$PG_DB" -t -A -F: -c "
+in_postgres() {
+  $COMPOSE exec -T "$PG_SERVICE" "$@" </dev/null
+}
+
+PG_USER="${POSTGRES_USER:-$(in_postgres sh -c 'echo "${POSTGRES_USER:-flakemetry}"')}"
+PG_DB="${POSTGRES_DB:-$(in_postgres sh -c 'echo "${POSTGRES_DB:-flakemetry}"')}"
+
+ROWS="$(in_postgres psql -U "$PG_USER" -d "$PG_DB" -t -A -F: -c "
   SELECT 'org', count(*) FROM org
   UNION ALL SELECT 'project', count(*) FROM project
   UNION ALL SELECT 'run', count(*) FROM run
@@ -23,4 +28,9 @@ $COMPOSE exec -T "$PG_SERVICE" psql -U "$PG_USER" -d "$PG_DB" -t -A -F: -c "
   UNION ALL SELECT 'membership', count(*) FROM membership
   UNION ALL SELECT 'migrations', count(*) FROM _prisma_migrations WHERE finished_at IS NOT NULL
   ORDER BY 1
-" | sed 's/^/  /'
+")" || {
+  echo "verify: could not count the rows of $PG_DB" >&2
+  exit 1
+}
+
+printf '%s\n' "$ROWS" | sed 's/^/  /'

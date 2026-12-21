@@ -193,10 +193,14 @@ Put the backup on a timer and ship the result off the host. Cron does not read y
 variables, so the line for a `deploy/compose` host names the stack itself:
 
 ```
-0 * * * * cd /opt/flakemetry && FLAKEMETRY_COMPOSE="docker compose -f deploy/compose/docker-compose.yml --env-file deploy/compose/.env" sh deploy/backup/backup.sh /var/backups/flakemetry
+0 * * * * cd /opt/flakemetry && FLAKEMETRY_BACKUP_KEEP=168 FLAKEMETRY_COMPOSE="docker compose -f deploy/compose/docker-compose.yml --env-file deploy/compose/.env" sh deploy/backup/backup.sh /var/backups/flakemetry
 ```
 
 For the quickstart stack, leave `FLAKEMETRY_COMPOSE` out.
+
+The number of dumps and the time between them decide how far back you can go. 168 hourly dumps are a
+week. The default 14 would be 14 hours, and a loss noticed the next day would have no dump from
+before it.
 
 To copy artifacts as well, point `FLAKEMETRY_BACKUP_MIRROR` at a host directory. The script
 mirrors the bucket of the bundled store into it through the `createbuckets` service, which already
@@ -209,7 +213,7 @@ FLAKEMETRY_BACKUP_MIRROR=/var/backups/flakemetry/artifacts \
   sh deploy/backup/backup.sh /var/backups/flakemetry
 ```
 
-`FLAKEMETRY_S3_BUCKET` (default `flakemetry-artifacts`) selects the bucket and
+The bucket is the one the stack uses. `FLAKEMETRY_S3_BUCKET` selects another, and
 `FLAKEMETRY_MC_SERVICE` (default `createbuckets`) the service that runs `mc`.
 
 ### Restoring
@@ -241,7 +245,7 @@ Only a script that is killed with `kill -9`, or together with the machine, canno
 database is as it was then too, but the services stay stopped: bring the stack up again with
 `up -d`. The next restore removes what the killed one left.
 
-`verify.sh` prints row counts per table. Run it before the backup and after the restore and
+`verify.sh` prints row counts per table, and exits with an error if it cannot count them. Run it before the backup and after the restore and
 compare: a dump that loaded without error and a dump that carried the data are different
 claims, and only counts tell them apart.
 
