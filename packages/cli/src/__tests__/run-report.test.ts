@@ -124,6 +124,46 @@ describe('the last attempt', () => {
     expect(read(files, '.').suites[0]).toMatchObject({ passed: 1, failed: 0, flaky: 3 })
   })
 
+  it('keeps why a flaky test failed first', () => {
+    const content = batch(
+      'failed',
+      failing('adds', '\n\u001b[31mTimeout of 5000ms\u001b[39m\n  at cart.ts'),
+      failing('adds', 'cart 1 is not empty', { attempt: 2, retryOfIndex: 0 }),
+      execution('adds', 'flaky', { attempt: 3, retryOfIndex: 0 }),
+      execution('ships', 'fail'),
+      execution('ships', 'flaky', { attempt: 2, retryOfIndex: 3 }),
+    )
+
+    expect(read({ 'run.json': content }, 'run.json').flaky).toEqual([
+      { suite: 'Web', name: 'cart › adds', firstError: 'Timeout of 5000ms' },
+      { suite: 'Web', name: 'cart › ships' },
+    ])
+  })
+
+  it('keeps the first error of a failed test only when the last one is another', () => {
+    const tries = (title: string, first: string, last: string, index: number) => [
+      failing(title, first),
+      failing(title, last, { attempt: 2, retryOfIndex: index }),
+    ]
+    const content = batch(
+      'failed',
+      ...tries('pays', 'answer was 503', 'order 17 already exists', 0),
+      ...tries('ships', 'no answer after 5001 ms', 'no answer after 5004 ms', 2),
+      execution('refunds', 'fail'),
+      failing('refunds', 'boom', { attempt: 2, retryOfIndex: 4 }),
+    )
+    const { failures } = read({ 'run.json': content }, 'run.json')
+
+    expect(failures).toEqual([
+      {
+        error: 'order 17 already exists',
+        tests: [{ suite: 'Web', name: 'cart › pays', firstError: 'answer was 503' }],
+      },
+      { error: 'no answer after 5004 ms', tests: [{ suite: 'Web', name: 'cart › ships' }] },
+      { error: 'boom', tests: [{ suite: 'Web', name: 'cart › refunds' }] },
+    ])
+  })
+
   it('names the parameters of a test', () => {
     const content = batch(
       'failed',

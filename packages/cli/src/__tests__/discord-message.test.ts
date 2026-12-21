@@ -93,6 +93,45 @@ describe('the body', () => {
     expect(renderMessage(message)).toContain('2 failed: Timeout 30000ms exceeded\n• cart › pays')
   })
 
+  it('says why a flaky test failed first, and a failed one when its last error is another', () => {
+    const report = reportOf([suite({ failed: 2, flaky: 1 })], {
+      failures: [
+        {
+          error: 'order 17 already exists',
+          tests: [
+            { suite: 'Web', name: 'cart › pays', firstError: 'answer was 503' },
+            { suite: 'Web', name: 'cart › ships' },
+          ],
+        },
+      ],
+      flaky: [{ suite: 'Web', name: 'cart › adds', firstError: 'no *button* after 5000 ms' }],
+    })
+    const values = buildDiscordMessage(report, 'Nightly').embeds[0].fields.map(({ value }) => value)
+
+    expect(values).toEqual([
+      '• cart › pays, first try: answer was 503\n• cart › ships',
+      '• cart › adds: no \\*button\\* after 5000 ms',
+    ])
+  })
+
+  it.each([
+    ['shortens the errors before it leaves out a test', 40, /^• t{40}: e{20,}…$/],
+    ['leaves the errors out when only the names fit', 90, /^• t{90}$/],
+  ])('%s', (_, length, line) => {
+    const flaky = Array.from({ length: 10 }, () => ({
+      suite: 'Web',
+      name: 't'.repeat(length),
+      firstError: 'e'.repeat(500),
+    }))
+    const [field] = buildDiscordMessage(reportOf([suite({ flaky: 10 })], { flaky }), 'Nightly')
+      .embeds[0].fields
+    const lines = field?.value.split('\n') ?? []
+
+    expect(field?.value.length).toBeLessThanOrEqual(1024)
+    expect(lines).toHaveLength(10)
+    for (const each of lines) expect(each).toMatch(line)
+  })
+
   it('shows Markdown in a test name as text, and pings nobody', () => {
     const name = '@everyone **sees** [this](https://evil.test) <@1>'
     const report = reportOf([suite({ flaky: 1 })], { flaky: [{ suite: 'Web', name }] })
@@ -108,7 +147,7 @@ describe('the body', () => {
 describe('the limits Discord sets', () => {
   it('are kept however much failed, and what is left out is counted', () => {
     const long = '🙂*'.repeat(2000)
-    const tests = Array.from({ length: 30 }, () => ({ suite: long, name: long }))
+    const tests = Array.from({ length: 30 }, () => ({ suite: long, name: long, firstError: long }))
     const suites = Array.from({ length: 60 }, () => suite({ name: long, failed: 20 }))
     const failures = Array.from({ length: 40 }, () => ({ error: long, tests }))
     const links = linksOf({}, `https://acme.test/${'h'.repeat(480)}`)

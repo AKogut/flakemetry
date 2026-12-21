@@ -12,7 +12,7 @@ import {
   testLabel,
   type XcresultTests,
 } from '@flakemetry/contracts'
-import { scrubText } from '@flakemetry/core'
+import { computeErrorSignature, scrubText } from '@flakemetry/core'
 
 export interface SuiteInput {
   name: string
@@ -34,6 +34,7 @@ export interface SuiteReport {
 export interface ReportedTest {
   suite: string
   name: string
+  firstError?: string
 }
 
 export interface FailureGroup {
@@ -68,9 +69,10 @@ interface JsonFile extends XcresultTests {
 interface SettledTest {
   name: string
   outcome: Outcome
-  error: string
+  errors: string[]
 }
 
+const NO_MESSAGE = 'No error message'
 const RESULT_FILE = /\.(?:json|xml)$/i
 const GLOB = /[*?[{(]/
 const ROOT_TAG = /<([A-Za-z_][\w.:-]*)(?:\s[^<>]*?)?(\/?)>/
@@ -98,8 +100,11 @@ const clean = (text: string): string =>
 
 const firstLineOf = (message: string): string => {
   const lines = clean(message).split(/[\r\n]+/)
-  return lines.map(oneLine).find((line) => line.length > 0) ?? 'No error message'
+  return lines.map(oneLine).find((line) => line.length > 0) ?? NO_MESSAGE
 }
+
+const isSameError = (one: string, other: string): boolean =>
+  computeErrorSignature(one).normalizedHash === computeErrorSignature(other).normalizedHash
 
 const nameOf = ({ suite, title, params }: Attempt): string => {
   const name = [suite, testLabel({ title, params })].filter(Boolean).join(' › ')
@@ -275,7 +280,9 @@ const settleTests = (tries: readonly ResultFile[]): SettledTest[] => {
   return settled.map(({ first, attempts, outcome }) => ({
     name: nameOf(first),
     outcome: outcome === 'failed' && !lastTryFailed ? 'flaky' : outcome,
-    error: attempts.filter(({ status }) => status === 'fail').at(-1)?.error?.message ?? '',
+    errors: attempts
+      .filter(({ status }) => status === 'fail')
+      .map(({ error }) => firstLineOf(error?.message ?? '')),
   }))
 }
 
@@ -321,14 +328,16 @@ export const readRunReport = (inputs: readonly SuiteInput[], cwd: string): RunRe
     for (const tries of groupTries(files)) {
       const tests = settleTests(tries)
       if (didFailWithoutTest(tries, tests)) report.failedWithoutTest = true
-      for (const { name, outcome, error } of tests) {
+      for (const { name, outcome, errors } of tests) {
         report[outcome] += 1
-        if (outcome === 'flaky') flaky.push({ suite, name })
+        const firstError = errors.find((error) => error !== NO_MESSAGE)
+        if (outcome === 'flaky') flaky.push({ suite, name, ...(firstError ? { firstError } : {}) })
         if (outcome !== 'failed') continue
-        const line = firstLineOf(error)
-        const group = failures.get(line) ?? []
-        group.push({ suite, name })
-        failures.set(line, group)
+        const error = errors.at(-1) ?? NO_MESSAGE
+        const isNews = firstError !== undefined && !isSameError(firstError, error)
+        const group = failures.get(error) ?? []
+        group.push({ suite, name, ...(isNews ? { firstError } : {}) })
+        failures.set(error, group)
       }
     }
     return report
