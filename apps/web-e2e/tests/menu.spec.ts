@@ -42,6 +42,30 @@ for (const { name, path, link } of PAGES_BELOW) {
   })
 }
 
+test('the menu names the settings the guides send people to', async ({ page, seeded }) => {
+  await page.goto(`${seeded.project}/runs`)
+
+  const settings = menuOf(page).getByRole('group', { name: 'Settings' })
+  await expect(settings.getByText('Settings', { exact: true })).toBeVisible()
+  await expect(settings.getByRole('link')).toHaveText([
+    'Policy',
+    'Ingest tokens',
+    'Notifications',
+    'Badges',
+    'Members',
+    'Teams',
+    'Data',
+    'Audit log',
+  ])
+})
+
+test('the usage page has a way back to the projects', async ({ page }) => {
+  await page.goto('/usage')
+  await page.getByRole('main').getByRole('link', { name: 'Projects' }).click()
+
+  await expect(page.getByRole('heading', { level: 1, name: 'Projects' })).toBeVisible()
+})
+
 test('the marked page looks different from the others', async ({ page, seeded }) => {
   await page.goto(`${seeded.project}/flaky`)
   const look = (name: string) =>

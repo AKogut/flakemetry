@@ -36,6 +36,11 @@ export default async function UsagePage() {
 
   return (
     <main className="container">
+      <p className="page-subtitle" style={{ marginBottom: '0.25rem' }}>
+        <a href="/projects" style={{ color: 'var(--accent)' }}>
+          ← Projects
+        </a>
+      </p>
       <h1 className="page-title">Usage</h1>
       <p className="page-subtitle">
         What each project in the workspaces you administer is spending on AI analysis and storage,
