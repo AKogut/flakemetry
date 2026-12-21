@@ -1,4 +1,10 @@
-import type { PolicyField, PolicySource } from '@flakemetry/contracts'
+import {
+  POLICY_DEFAULTS,
+  POLICY_VARIABLE_OF,
+  type PolicyField,
+  type PolicySource,
+  type ResolvedPolicyField,
+} from '@flakemetry/contracts'
 import { getPrismaClient } from '@flakemetry/db'
 import { getEffectiveProjectPolicy, listPolicyChanges } from '@flakemetry/queries'
 
@@ -6,6 +12,7 @@ import { ActionForm, FormInput, FormSelect } from '@/components/action-form'
 import { updateProjectPolicy, updateProjectRepository } from '@/lib/actions/policy'
 import { formatWhen } from '@/lib/format'
 import { POLICY_LABELS } from '@/lib/policy-form'
+import { retentionOf } from '@/lib/retention'
 import { requireUser } from '@/lib/session'
 import { requireProjectAccess } from '@/lib/tenant'
 
@@ -18,7 +25,7 @@ function SourceBadge({ source }: { source: PolicySource }) {
   return <span className={`src src-${source}`}>{sourceLabel(source)}</span>
 }
 
-function Effective({ value, source }: { value: number | boolean; source: PolicySource }) {
+function Effective({ value, source }: ResolvedPolicyField<number | boolean | string>) {
   const shown = typeof value === 'boolean' ? (value ? 'on' : 'off') : String(value)
   return (
     <div className="policy-effective">
@@ -28,14 +35,17 @@ function Effective({ value, source }: { value: number | boolean; source: PolicyS
   )
 }
 
-function EnvNote({ source }: { source: PolicySource }) {
+function EnvNote({ field, source }: { field: PolicyField; source: PolicySource }) {
   if (source !== 'env') return null
   return (
     <p className="policy-help" style={{ color: 'var(--flaky)' }}>
-      An environment variable currently overrides this — the value above is what scoring uses.
+      <span className="mono">{POLICY_VARIABLE_OF[field]}</span> is set on the server and wins. What
+      you save here has no effect until the variable is removed.
     </p>
   )
 }
+
+const keptFor = (days: number | null): string => (days === null ? 'forever' : `${days} days`)
 
 export default async function PolicyPage({
   params,
@@ -58,6 +68,7 @@ export default async function PolicyPage({
   })
 
   const eff = effective
+  const retention = retentionOf(stored)
   const numberValue = (
     key:
       | 'flakyThreshold'
@@ -84,7 +95,8 @@ export default async function PolicyPage({
         Scoring and quarantine thresholds for this project. Precedence is{' '}
         <span className="mono">defaults → UI → env</span>: a value you set here overrides the
         built-in default, and an <span className="mono">FLAKEMETRY_*</span> environment variable
-        overrides both. Leave a field blank to inherit the default.
+        overrides both. Leave a field blank to inherit the default. Retention is the exception:
+        there the variable is only the default, and a value you set here wins.
       </p>
 
       <div className="card" style={{ marginBottom: '1.25rem' }}>
@@ -107,7 +119,7 @@ export default async function PolicyPage({
             </p>
           </div>
           {canEdit ? (
-            <button className="btn btn-secondary" type="submit">
+            <button className="btn btn-secondary" type="submit" style={{ marginTop: '1rem' }}>
               Save repository
             </button>
           ) : null}
@@ -146,12 +158,12 @@ export default async function PolicyPage({
                   defaultValue={numberValue('flakyThreshold')}
                 />
               </div>
-              <Effective value={eff.flakyThreshold.value} source={eff.flakyThreshold.source} />
+              <Effective {...eff.flakyThreshold} />
               <p className="policy-help">
                 A test scoring at or above this is flagged as a quarantine candidate. Feeds scoring
                 directly. Range 0–1.
               </p>
-              <EnvNote source={eff.flakyThreshold.source} />
+              <EnvNote field="flakyThreshold" source={eff.flakyThreshold.source} />
             </div>
 
             <div className="policy-field">
@@ -167,11 +179,11 @@ export default async function PolicyPage({
                   defaultValue={numberValue('minSamples')}
                 />
               </div>
-              <Effective value={eff.minSamples.value} source={eff.minSamples.source} />
+              <Effective {...eff.minSamples} />
               <p className="policy-help">
                 Executions required before a score can flag a test. Feeds scoring directly.
               </p>
-              <EnvNote source={eff.minSamples.source} />
+              <EnvNote field="minSamples" source={eff.minSamples.source} />
             </div>
 
             <div className="policy-field">
@@ -187,15 +199,12 @@ export default async function PolicyPage({
                   <option value="off">Off</option>
                 </FormSelect>
               </div>
-              <Effective
-                value={eff.quarantineEnabled.value}
-                source={eff.quarantineEnabled.source}
-              />
+              <Effective {...eff.quarantineEnabled} />
               <p className="policy-help">
                 When on, a test that stays a quarantine candidate is automatically quarantined so it
                 stops failing the build. Enforced during scoring.
               </p>
-              <EnvNote source={eff.quarantineEnabled.source} />
+              <EnvNote field="quarantineEnabled" source={eff.quarantineEnabled.source} />
             </div>
 
             <div className="policy-field">
@@ -213,15 +222,12 @@ export default async function PolicyPage({
                   defaultValue={numberValue('quarantineCooldownRuns')}
                 />
               </div>
-              <Effective
-                value={eff.quarantineCooldownRuns.value}
-                source={eff.quarantineCooldownRuns.source}
-              />
+              <Effective {...eff.quarantineCooldownRuns} />
               <p className="policy-help">
                 Consecutive clean runs a quarantined test needs before it is automatically released.
                 Enforced during scoring.
               </p>
-              <EnvNote source={eff.quarantineCooldownRuns.source} />
+              <EnvNote field="quarantineCooldownRuns" source={eff.quarantineCooldownRuns.source} />
             </div>
 
             <div className="policy-field">
@@ -237,12 +243,12 @@ export default async function PolicyPage({
                   <option value="off">Off</option>
                 </FormSelect>
               </div>
-              <Effective value={eff.aiRcaEnabled.value} source={eff.aiRcaEnabled.source} />
+              <Effective {...eff.aiRcaEnabled} />
               <p className="policy-help">
                 When on, each failure signature without an analysis gets one from the AI provider.
                 Enforced by the worker.
               </p>
-              <EnvNote source={eff.aiRcaEnabled.source} />
+              <EnvNote field="aiRcaEnabled" source={eff.aiRcaEnabled.source} />
             </div>
 
             <div className="policy-field">
@@ -258,15 +264,12 @@ export default async function PolicyPage({
                   defaultValue={numberValue('aiDailyTokenBudget')}
                 />
               </div>
-              <Effective
-                value={eff.aiDailyTokenBudget.value}
-                source={eff.aiDailyTokenBudget.source}
-              />
+              <Effective {...eff.aiDailyTokenBudget} />
               <p className="policy-help">
                 Tokens this project may spend on root-cause analysis per UTC day. Once spent,
                 analysis pauses until midnight UTC. 0 turns analysis off. Enforced by the worker.
               </p>
-              <EnvNote source={eff.aiDailyTokenBudget.source} />
+              <EnvNote field="aiDailyTokenBudget" source={eff.aiDailyTokenBudget.source} />
             </div>
 
             <div className="policy-field">
@@ -280,15 +283,19 @@ export default async function PolicyPage({
                   type="number"
                   step="1"
                   min="1"
-                  placeholder="inherits FLAKEMETRY_EXECUTION_RETENTION_DAYS"
+                  placeholder="server default"
                   defaultValue={numberValue('executionRetentionDays')}
                 />
               </div>
+              <Effective
+                value={keptFor(retention.executions.days)}
+                source={retention.executions.source}
+              />
               <p className="policy-help">
-                Days raw executions are kept for this project before the worker prunes them; rollups
-                persist. Blank inherits the global{' '}
-                <span className="mono">FLAKEMETRY_EXECUTION_RETENTION_DAYS</span> (unset = keep
-                everything).
+                Days raw executions are kept before the worker prunes them; rollups persist. Your
+                value wins here. Blank takes{' '}
+                <span className="mono">{POLICY_VARIABLE_OF.executionRetentionDays}</span> from the
+                server, and without it everything is kept.
               </p>
             </div>
 
@@ -301,14 +308,22 @@ export default async function PolicyPage({
                   type="number"
                   step="1"
                   min="1"
-                  placeholder="inherits FLAKEMETRY_ARTIFACT_RETENTION_DAYS"
+                  placeholder="server default"
                   defaultValue={numberValue('artifactRetentionDays')}
                 />
               </div>
+              <Effective
+                value={keptFor(retention.artifacts.days)}
+                source={retention.artifacts.source}
+              />
               <p className="policy-help">
-                Days stored artifacts are kept for this project. Never expires before execution
-                retention. Blank inherits the global{' '}
-                <span className="mono">FLAKEMETRY_ARTIFACT_RETENTION_DAYS</span>.
+                Days stored artifacts are kept, and never shorter than the executions they belong
+                to. Your value wins here. Blank takes{' '}
+                <span className="mono">{POLICY_VARIABLE_OF.artifactRetentionDays}</span> from the
+                server.
+                {retention.artifacts.heldByExecutions
+                  ? ' Right now the execution retention decides.'
+                  : ''}
               </p>
             </div>
 
@@ -325,16 +340,13 @@ export default async function PolicyPage({
                   defaultValue={numberValue('storageMaxExecutions')}
                 />
               </div>
-              <Effective
-                value={eff.storageMaxExecutions.value}
-                source={eff.storageMaxExecutions.source}
-              />
+              <Effective {...eff.storageMaxExecutions} />
               <p className="policy-help">
                 When the project stores more raw executions than this, the worker removes the oldest
                 until it fits. Trends and scores keep their history in the daily rollups. 0 means no
                 cap.
               </p>
-              <EnvNote source={eff.storageMaxExecutions.source} />
+              <EnvNote field="storageMaxExecutions" source={eff.storageMaxExecutions.source} />
             </div>
 
             <div className="policy-field">
@@ -350,15 +362,12 @@ export default async function PolicyPage({
                   defaultValue={numberValue('storageMaxArtifactMb')}
                 />
               </div>
-              <Effective
-                value={eff.storageMaxArtifactMb.value}
-                source={eff.storageMaxArtifactMb.source}
-              />
+              <Effective {...eff.storageMaxArtifactMb} />
               <p className="policy-help">
                 When the project's screenshots, videos and traces take more than this, the worker
                 deletes the oldest until they fit. 0 means no cap.
               </p>
-              <EnvNote source={eff.storageMaxArtifactMb.source} />
+              <EnvNote field="storageMaxArtifactMb" source={eff.storageMaxArtifactMb.source} />
             </div>
 
             <div className="policy-field">
@@ -370,16 +379,18 @@ export default async function PolicyPage({
                   type="number"
                   step="0.001"
                   min="0"
-                  placeholder="inherits FLAKEMETRY_CI_MINUTE_COST"
+                  placeholder={`${POLICY_DEFAULTS.ciMinuteCost} (default)`}
                   defaultValue={numberValue('ciMinuteCost')}
                 />
               </div>
+              <Effective {...eff.ciMinuteCost} />
               <p className="policy-help">
                 What a minute on your runners costs. Drives the CI half of{' '}
                 <a href={`/projects/${projectId}/cost`}>Cost of flakiness</a>. The default is
                 GitHub&apos;s published rate for a 2-core Linux runner; larger runners and
                 self-hosted fleets cost differently, so this is worth setting.
               </p>
+              <EnvNote field="ciMinuteCost" source={eff.ciMinuteCost.source} />
             </div>
 
             <div className="policy-field">
@@ -391,14 +402,16 @@ export default async function PolicyPage({
                   type="number"
                   step="1"
                   min="0"
-                  placeholder="inherits FLAKEMETRY_DEVELOPER_HOUR_COST"
+                  placeholder={`${POLICY_DEFAULTS.developerHourCost} (default)`}
                   defaultValue={numberValue('developerHourCost')}
                 />
               </div>
+              <Effective {...eff.developerHourCost} />
               <p className="policy-help">
                 Fully-loaded hourly cost, used to price the time a flaky failure interrupts. Set it
                 to 0 to report CI spend only.
               </p>
+              <EnvNote field="developerHourCost" source={eff.developerHourCost.source} />
             </div>
 
             <div className="policy-field">
@@ -410,15 +423,17 @@ export default async function PolicyPage({
                   type="number"
                   step="1"
                   min="0"
-                  placeholder="inherits FLAKEMETRY_INVESTIGATION_MINUTES"
+                  placeholder={`${POLICY_DEFAULTS.investigationMinutes} (default)`}
                   defaultValue={numberValue('investigationMinutes')}
                 />
               </div>
+              <Effective {...eff.investigationMinutes} />
               <p className="policy-help">
                 How long someone loses to a red build that turns out to mean nothing. This is the
                 one assumption in the cost figure that is not measured, which is why it is yours to
                 set rather than ours to guess.
               </p>
+              <EnvNote field="investigationMinutes" source={eff.investigationMinutes.source} />
             </div>
 
             <div className="policy-field">
@@ -429,17 +444,19 @@ export default async function PolicyPage({
                   name="trackerEnabled"
                   defaultValue={tristateValue('trackerEnabled')}
                 >
-                  <option value="inherit">Inherit ({String(eff.trackerEnabled.value)})</option>
+                  <option value="inherit">Default (off)</option>
                   <option value="on">On</option>
                   <option value="off">Off</option>
                 </FormSelect>
               </div>
+              <Effective {...eff.trackerEnabled} />
               <p className="policy-help">
                 Opens one issue per test that stays flaky, keeps it updated, and closes it when the
                 test recovers. Needs a repository on the project and{' '}
                 <span className="mono">FLAKEMETRY_TRACKER_TOKEN</span> on the instance — without
                 both it stays inert rather than half-filing anything.
               </p>
+              <EnvNote field="trackerEnabled" source={eff.trackerEnabled.source} />
             </div>
 
             <div className="policy-field">
@@ -451,14 +468,16 @@ export default async function PolicyPage({
                   type="number"
                   step="1"
                   min="1"
-                  placeholder="inherits FLAKEMETRY_TRACKER_AFTER_DAYS"
+                  placeholder={`${POLICY_DEFAULTS.trackerAfterDays} (default)`}
                   defaultValue={numberValue('trackerAfterDays')}
                 />
               </div>
+              <Effective {...eff.trackerAfterDays} />
               <p className="policy-help">
                 How long a test must stay flaky before it earns a ticket. Measured from the start of
                 the current flaky spell, so a test that recovers and flakes again starts over.
               </p>
+              <EnvNote field="trackerAfterDays" source={eff.trackerAfterDays.source} />
             </div>
 
             <div className="policy-field">
@@ -470,14 +489,16 @@ export default async function PolicyPage({
                   type="number"
                   step="1"
                   min="1"
-                  placeholder="inherits FLAKEMETRY_TRACKER_RECOVERY_DAYS"
+                  placeholder={`${POLICY_DEFAULTS.trackerRecoveryDays} (default)`}
                   defaultValue={numberValue('trackerRecoveryDays')}
                 />
               </div>
+              <Effective {...eff.trackerRecoveryDays} />
               <p className="policy-help">
                 How long it must stay stable before the issue closes. A re-flaking test reopens the
                 same issue rather than getting a new one.
               </p>
+              <EnvNote field="trackerRecoveryDays" source={eff.trackerRecoveryDays.source} />
             </div>
 
             {canEdit ? (

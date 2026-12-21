@@ -83,6 +83,8 @@ export default defineConfig({
         FLAKEMETRY_S3_PUBLIC_ENDPOINT: `${PUBLIC_STORE_URL}/`,
         FLAKEMETRY_S3_ACCESS_KEY_ID: 'only-for-the-browser-tests',
         FLAKEMETRY_S3_SECRET_ACCESS_KEY: 'only-for-the-browser-tests',
+        FLAKEMETRY_TRACKER_RECOVERY_DAYS: '9',
+        FLAKEMETRY_ARTIFACT_RETENTION_DAYS: '30',
       },
     },
   ],
