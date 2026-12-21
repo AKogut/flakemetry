@@ -6,7 +6,8 @@ blocks the build unless you ask it to.
 
 ## Full workflow
 
-Let the test step write the results file, then upload it:
+Let the test step write the results file, then upload it. The comment and the gate write to the pull
+request, so give the job [the permissions they need](#permissions):
 
 ```yaml
 - name: Run tests
@@ -40,7 +41,8 @@ Let the test step write the results file, then upload it:
 The upload sends the results in the file and the screenshots, videos and traces it names, so keep it
 in the job that ran the tests, where those files are. A file over 50 MB, one that is gone and one
 outside the workspace are left out, and the log says how many. When the server refuses the results,
-the log has the status, the error and the first field that is wrong.
+the log has the status, the error and the first field that is wrong. When the storage refuses a
+file, the log has its reason too.
 
 CODEOWNERS and notification routing are
 [sent only by the reporter](/guide/reporters#what-a-reporter-sends). To sync them, give the test step
@@ -85,13 +87,46 @@ Give all three actions the same version.
 The comment step needs `permissions: pull-requests: write` on the job. It posts one sticky
 comment and updates it on every run; it never fails the build.
 
+It looks through every comment of the pull request, up to 3,000, and updates only the one that its
+own token wrote. When it cannot read the comments, it posts nothing, so a second one never appears.
+With another `github-token` it starts a comment of its own, and the earlier one stays as it was.
+
+## Permissions
+
+The comment and the gate use the token of the job. `statuses: write` is for the gate:
+
+```yaml
+permissions:
+  contents: read
+  pull-requests: write
+  statuses: write
+```
+
+When GitHub refuses, the log has its reason and the permission to add:
+
+```text
+flakemetry: skipped — could not post the comment. GitHub answered 403: Resource not accessible by integration. The job needs "permissions: pull-requests: write", and a pull request from a fork gets a read-only token
+```
+
+## Pull requests from forks
+
+On `pull_request` from a fork, GitHub passes no secrets to the workflow and gives it a token that can
+only read. All three actions then log `skipped — endpoint and token are required`. Nothing is
+uploaded, no comment is posted, and there is no `flakemetry/gate` status, so a required
+`flakemetry/gate` check holds that pull request. The step does not fail, unless the upload has
+`fail-on-error: 'true'`. Pull requests of Dependabot are treated in the same way.
+
+Do not switch the workflow to `pull_request_target` for this. It runs with your secrets, and the
+tests of the pull request are code that somebody else wrote.
+
 ## The quality gate
 
 The gate compares the PR run against the base branch and distinguishes _new_ failures this
 change introduced from tests that already flake on the base. It posts a sticky verdict
 comment, sets a `flakemetry/gate` commit status, and fails the step only on new failures
 (`strictness: new`) — flip to `any` to block known flakes too, or `off` for report-only. It
-needs `permissions: pull-requests: write` and `statuses: write`.
+needs `permissions: pull-requests: write` and `statuses: write`. When GitHub refuses the comment or
+the status, the log says why, and the verdict still decides whether the step fails.
 
 ## Sharded suites
 
