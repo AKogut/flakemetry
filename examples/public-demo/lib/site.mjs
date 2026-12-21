@@ -1,3 +1,5 @@
+import * as cheerio from 'cheerio'
+
 export const testCaseIdOf = (title) => {
   const match = /TC[-_]([A-Z]+)[-_](\d{3})/.exec(title)
   return match ? `TC-${match[1]}-${match[2]}` : null
@@ -62,6 +64,10 @@ export const selectedExecutionOf = (url, projectBase) => {
     ? { testPath: url.pathname, anchor: `execution-${executionId}` }
     : null
 }
+
+export const parsePage = (html) => cheerio.load(html, { scriptingEnabled: false })
+
+export const refusedElements = ($) => ['script', 'form'].filter((name) => $(name).length > 0)
 
 const ADDRESS_ATTRIBUTES = ['href', 'src', 'srcset', 'action', 'formaction', 'poster', 'content']
 

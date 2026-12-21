@@ -1,9 +1,10 @@
-import * as cheerio from 'cheerio'
 import { describe, expect, it } from 'vitest'
 
 import {
   pageFileFor,
+  parsePage,
   pointsAtApp,
+  refusedElements,
   relativeLink,
   selectedExecutionOf,
   testCaseIdOf,
@@ -98,9 +99,31 @@ describe('testCaseIdOf', () => {
   })
 })
 
+describe('refusedElements', () => {
+  const refused = (html) => refusedElements(parsePage(html))
+
+  it.each([
+    ['<p>text<script src="a.js"></script></p>', ['script']],
+    ['<svg><SCRIPT>alert(1)</SCRIPT></svg>', ['script']],
+    ['<form action="/projects"><button>Go</button></form>', ['form']],
+    ['<noscript><form></form></noscript>', ['form']],
+    ['<template><script></script><form></form></template>', ['script', 'form']],
+  ])('finds the element in %s', (html, elements) => {
+    expect(refused(html)).toEqual(elements)
+  })
+
+  it.each([
+    '<a title="adds a task called <script>alert(1)</script>">2 passed</a>',
+    '<svg aria-label="Checkout <form action=&quot;/pay&quot;> fail rate trend"></svg>',
+    '<td>&lt;script&gt;alert(1)&lt;/script&gt; and &lt;form&gt;</td>',
+  ])('leaves markup in a name alone in %s', (html) => {
+    expect(refused(html)).toEqual([])
+  })
+})
+
 describe('pointsAtApp', () => {
   const WEB = 'http://localhost:3000'
-  const points = (html) => pointsAtApp(cheerio.load(html), WEB)
+  const points = (html) => pointsAtApp(parsePage(html), WEB)
 
   it.each([
     '<a href="/sign-in">Sign in</a>',
