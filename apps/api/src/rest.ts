@@ -227,8 +227,9 @@ type JsonSchema = Record<string, unknown>
 /**
  * zod emits `$defs` beside the schema for anything recursive, but the `$ref` it writes is
  * anchored at the document root. Left where they are, every reference dangles and a
- * generated client cannot resolve it — so the definitions are hoisted to the root and
- * namespaced, since two endpoints would otherwise both call theirs `__schema0`.
+ * generated client cannot resolve it — so the definitions are hoisted to
+ * `components.schemas`, the only place OpenAPI has for them, and namespaced, since two
+ * endpoints would otherwise both call theirs `__schema0`.
  */
 const hoistDefs = (schema: JsonSchema, prefix: string, into: JsonSchema): JsonSchema => {
   const defs = schema.$defs as Record<string, unknown> | undefined
@@ -236,7 +237,9 @@ const hoistDefs = (schema: JsonSchema, prefix: string, into: JsonSchema): JsonSc
 
   const rest = Object.fromEntries(Object.entries(schema).filter(([key]) => key !== '$defs'))
   const namespaced = (value: unknown): unknown =>
-    JSON.parse(JSON.stringify(value).replaceAll('"#/$defs/', `"#/$defs/${prefix}_`)) as unknown
+    JSON.parse(
+      JSON.stringify(value).replaceAll('"#/$defs/', `"#/components/schemas/${prefix}_`),
+    ) as unknown
 
   // The definitions are rewritten too, not only the schema quoting them: a recursive one
   // refers to itself, and copying it verbatim leaves that self-reference pointing at the
@@ -367,11 +370,11 @@ export const openApiDocument = (version: string): Record<string, unknown> => {
         'Ingestion, read and quarantine for a single project. Scopes are separate on purpose: a credential handed to a script cannot forge test data, one that reads cannot silence a failing test, and the one in every CI job carries neither.',
     },
     components: {
+      schemas: definitions,
       securitySchemes: {
         bearerAuth: { type: 'http', scheme: 'bearer', description: 'A project token' },
       },
     },
-    ...(Object.keys(definitions).length > 0 ? { $defs: definitions } : {}),
     paths,
   }
 }

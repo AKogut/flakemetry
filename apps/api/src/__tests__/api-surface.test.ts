@@ -231,6 +231,29 @@ describe('the machine-readable description covers the whole surface', () => {
   })
 })
 
+describe('the document is one OpenAPI 3.1 allows', () => {
+  const document = openApiDocument('0.0.0') as {
+    components: { schemas: Record<string, unknown> }
+  }
+
+  it('has no field at its root that OpenAPI does not name', () => {
+    expect(Object.keys(document).sort()).toEqual(['components', 'info', 'openapi', 'paths'])
+  })
+
+  it('keeps shared schemas in components, under names OpenAPI accepts', () => {
+    const names = Object.keys(document.components.schemas)
+    expect(names.length).toBeGreaterThan(0)
+    for (const name of names) expect(name).toMatch(/^[a-zA-Z0-9._-]+$/)
+  })
+
+  it('points every reference at components', () => {
+    const text = JSON.stringify(document)
+    const refs = [...text.matchAll(/"\$ref":"([^"]+)"/g)].map((match) => match[1]!)
+    expect(refs.filter((ref) => !ref.startsWith('#/components/schemas/'))).toEqual([])
+    expect(text).not.toContain('"$defs"')
+  })
+})
+
 describe('every reference in the document resolves', () => {
   it('leaves no $ref pointing at nothing', () => {
     const document = openApiDocument('0.0.0') as Record<string, unknown>
