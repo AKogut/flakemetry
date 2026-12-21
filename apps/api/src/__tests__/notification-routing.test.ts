@@ -92,6 +92,90 @@ describe.skipIf(!hasDb)('PUT /v1/notifications/routing', () => {
     await app.close()
   })
 
+  describe('with channels that were synced before', () => {
+    const teams = { kind: 'teams', target: 'https://teams.test/hook', events: ['flaky_detected'] }
+    const email = { kind: 'email', target: 'alerts@acme.com', events: [] as string[] }
+    const failed = {
+      lastAttemptAt: new Date('2026-12-20T10:31:05Z'),
+      lastDeliveredAt: new Date('2026-12-03T09:00:01Z'),
+      lastFailure: 'the server answered 404',
+      testState: 'sending',
+      testRequestedAt: new Date('2026-12-20T10:31:00Z'),
+    }
+
+    const synced = async () => {
+      const { raw, projectId } = await seedToken()
+      const app = buildApp({ prisma })
+      const sync = async (channels: unknown[]) => {
+        const { statusCode } = await app.inject({
+          method: 'PUT',
+          url: '/v1/notifications/routing',
+          headers: { authorization: `Bearer ${raw}` },
+          payload: { channels },
+        })
+        expect(statusCode).toBe(200)
+      }
+      const stored = () =>
+        prisma.notificationChannel.findMany({ where: { projectId }, orderBy: { kind: 'asc' } })
+      await sync([teams, email])
+      await prisma.notificationChannel.updateMany({ where: { kind: 'teams' }, data: failed })
+      return { sync, stored, before: await stored() }
+    }
+
+    it('leaves an unchanged channel exactly as it was', async () => {
+      const { sync, stored, before } = await synced()
+
+      await sync([teams, email])
+      await sync([email, teams])
+
+      expect(before).toMatchObject([email, { ...teams, ...failed }])
+      expect(await stored()).toEqual(before)
+    })
+
+    it('keeps the state of a channel whose events changed', async () => {
+      const { sync, stored, before } = await synced()
+      const events = ['rca_ready', 'suite_slowed']
+
+      await sync([{ ...teams, events }, email])
+
+      expect(await stored()).toEqual([before[0], { ...before[1], events }])
+    })
+
+    it('starts over for a new address and drops the channel that is gone', async () => {
+      const { sync, stored, before } = await synced()
+      const target = 'https://teams.test/other'
+
+      await sync([{ ...teams, target }])
+
+      const after = await stored()
+      expect(after).toMatchObject([
+        { kind: 'teams', target, lastAttemptAt: null, lastFailure: null },
+      ])
+      expect(before.map(({ id }) => id)).not.toContain(after[0]?.id)
+    })
+
+    it('keeps two channels with one address apart by their events', async () => {
+      const { sync, stored } = await synced()
+      const second = { ...teams, events: ['rca_ready'] }
+      await sync([teams, second])
+      const before = await stored()
+
+      await sync([second, teams])
+
+      expect(before).toHaveLength(2)
+      expect(await stored()).toEqual(before)
+    })
+
+    it('stores each channel once when the shards of a run sync at the same time', async () => {
+      const { sync, stored } = await synced()
+      const added = { ...teams, target: 'https://teams.test/new' }
+
+      await Promise.all(Array.from({ length: 8 }, () => sync([added, email])))
+
+      expect(await stored()).toMatchObject([email, added])
+    })
+  })
+
   it('clears config channels when given an empty routing', async () => {
     const { raw, orgId, projectId } = await seedToken()
     await prisma.notificationChannel.create({
