@@ -65,21 +65,23 @@ flakemetry: ignoring the config — /work/web/flakemetry.yml is not valid YAML:
 
 ## `flakemetry flaky`
 
-Lists flaky tests for the project, worst first. Needs a token with the **`read`** scope — see
+Lists flaky tests for the project, worst first. A test that never failed and never needed a retry is
+not one of them, and `--all` shows it too. Needs a token with the **`read`** scope — see
 the [read API](/reference/api).
 
 ```bash
 flakemetry flaky --limit 10
 flakemetry flaky --quarantined
 flakemetry flaky --min-score 0.7 --owner @acme/web
+flakemetry flaky --all
 flakemetry flaky --json | jq '.[] | select(.score > 0.8) | .title'
 ```
 
 `--quarantined` is filtered on the server before `--limit`, so `--limit 10 --quarantined` lists
-up to ten quarantined tests. The last column of each row is the test's id, which is what
+up to ten quarantined tests, also those a person quarantined before any failure. The last column of each row is the test's id, which is what
 `flakemetry quarantine` takes.
 
-`--json` prints the rows unchanged, for scripting.
+`--json` prints the same tests with every field the API gives, for scripting.
 
 ## `flakemetry quarantine`
 

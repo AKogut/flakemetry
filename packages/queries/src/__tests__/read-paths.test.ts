@@ -595,12 +595,12 @@ describe.skipIf(!hasDb)('queries read paths', () => {
     const newer = await add('newer', 0.2, new Date('2026-07-10T00:00:00Z'))
     const clean = await add('clean', 0.9, null)
 
-    const signal = await flakyBoard(
-      prisma,
-      s.projectId,
-      { limit: 20, minScore: 0, includeQuarantined: true },
-      { withSignalOnly: true },
-    )
+    const signal = await flakyBoard(prisma, s.projectId, {
+      limit: 20,
+      minScore: 0,
+      includeQuarantined: true,
+      withSignalOnly: true,
+    })
     expect(signal.items.map((item) => item.testIdentityId)).toEqual([
       s.flakyIdentityId,
       newer,
