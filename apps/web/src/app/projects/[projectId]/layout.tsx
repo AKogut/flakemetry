@@ -17,7 +17,7 @@ const READ_SECTIONS: ProjectSection[] = [
   { path: 'cost', label: 'Cost' },
 ]
 
-const MEMBER_SECTIONS: ProjectSection[] = [
+const MEMBER_SETTINGS: ProjectSection[] = [
   { path: 'settings/policy', label: 'Policy' },
   { path: 'settings/tokens', label: 'Ingest tokens' },
   { path: 'settings/notifications', label: 'Notifications' },
@@ -37,9 +37,9 @@ export default async function ProjectLayout({
   const { projectId } = await params
   const { project, user, isMember } = await requireProjectViewer(projectId)
   const showTestCases = await hasTestCaseComparison(prisma, projectId)
-  const sections: ProjectSection[] = [
-    ...READ_SECTIONS.filter(({ path }) => path !== 'test-cases' || showTestCases),
-    ...(isMember ? MEMBER_SECTIONS : []),
+  const sections = READ_SECTIONS.filter(({ path }) => path !== 'test-cases' || showTestCases)
+  const settings = [
+    ...(isMember ? MEMBER_SETTINGS : []),
     ...(isMember && canManage(project.orgRole)
       ? [{ path: 'settings/audit', label: 'Audit log' }]
       : []),
@@ -62,6 +62,7 @@ export default async function ProjectLayout({
         <ProjectNav
           project={`/projects/${projectId}`}
           sections={sections}
+          settings={settings}
           linksToProjects={isMember}
         />
 

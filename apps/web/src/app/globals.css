@@ -74,6 +74,20 @@ a {
   gap: 0.15rem;
 }
 
+.nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  margin-top: 0.6rem;
+}
+
+.nav-label {
+  padding: 0.2rem 0.6rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+  text-transform: uppercase;
+}
+
 .nav a {
   padding: 0.45rem 0.6rem;
   border-radius: 6px;
@@ -985,6 +999,14 @@ label {
 
   .nav::-webkit-scrollbar {
     display: none;
+  }
+
+  .nav-group {
+    flex: none;
+    flex-direction: row;
+    align-items: center;
+    margin: 0 0 0 0.3rem;
+    border-left: 1px solid var(--border);
   }
 
   .nav a {
