@@ -8,20 +8,24 @@ export interface ErrorSignatureResult {
   normalizedHash: string
   template: string
   stackTemplate: string
-  formerHash: string | null
+  formerHashes: string[]
 }
 
 export interface ErrorSignatureOptions {
   filePath?: string | null
 }
 
+const UUID = /[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/g
+const JAVA_OBJECT_ID = /(?<=[\w$;\]])@[0-9a-f]{5,8}(?![\w-]|\.\w)/g
+const HEX_ID = /(?<![0-9a-zA-Z])(?=[0-9a-f]*[0-9])(?=[0-9a-f]*[a-f])[0-9a-f]{12,}(?![0-9a-zA-Z])/gi
+
+const withoutHexIds = (input: string): string =>
+  input.replace(UUID, '<uuid>').replace(JAVA_OBJECT_ID, '@N').replace(HEX_ID, 'N')
+
 const normalize = (input: string): string =>
   input
     .replace(/0x[0-9a-fA-F]+/g, '0xN')
-    .replace(
-      /[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/g,
-      '<uuid>',
-    )
+    .replace(UUID, '<uuid>')
     .replace(/"[^"]*"|'[^']*'/g, '<str>')
     .replace(/\d+/g, 'N')
     .replace(/\s+/g, ' ')
@@ -46,7 +50,7 @@ const withoutLibraryFrames = (stack: string): string => {
   return hasOwnFrame ? kept.join('\n') : stack
 }
 
-const sign = (message: string, stack: string): Omit<ErrorSignatureResult, 'formerHash'> => {
+const sign = (message: string, stack: string): Omit<ErrorSignatureResult, 'formerHashes'> => {
   const template = normalize(message)
   const stackTemplate = normalize(stack).slice(0, 500)
   const details = [comparedStatusCodes(message), stackTemplate].filter(Boolean)
@@ -61,10 +65,10 @@ export const computeErrorSignature = (
   { filePath }: ErrorSignatureOptions = {},
 ): ErrorSignatureResult => {
   const kept = stack ? withoutLibraryFrames(stack) : ''
-  const former = sign(message, kept)
   const roots = stack ? checkoutRoots(stack, filePath) : []
-  if (roots.length === 0) return { ...former, formerHash: null }
-  const signature = sign(withoutCheckout(message, roots), withoutCheckout(kept, roots))
-  const isSame = signature.normalizedHash === former.normalizedHash
-  return { ...signature, formerHash: isSame ? null : former.normalizedHash }
+  const local = [withoutCheckout(message, roots), withoutCheckout(kept, roots)] as const
+  const signature = sign(withoutHexIds(local[0]), withoutHexIds(local[1]))
+  const former = [sign(...local), sign(message, kept)].map((each) => each.normalizedHash)
+  const formerHashes = [...new Set(former)].filter((hash) => hash !== signature.normalizedHash)
+  return { ...signature, formerHashes }
 }
