@@ -157,10 +157,11 @@ describe.each([
       { testResults: [{ testFilePath: '/repo/t/retries.test.js', testResults }] },
       ROOT,
       START,
-    ).map(({ title, status, attempt, error }) => ({
+    ).map(({ title, status, attempt, retryOfIndex, error }) => ({
       title,
       status,
       attempt,
+      ...(retryOfIndex != null && { retryOfIndex }),
       error: error?.message ?? null,
     }))
 
@@ -192,7 +193,7 @@ describe.each([
     ])
   })
 
-  it('adds the error of the first failed try when logErrorsBeforeRetry keeps it', () => {
+  it('records every failed try with its error when logErrorsBeforeRetry keeps them', () => {
     expect(
       record([
         {
@@ -213,9 +214,60 @@ describe.each([
         steady,
       ]),
     ).toEqual([
-      { title: 'passes on the third try', status: 'flaky', attempt: 1, error: 'Error: first 1' },
-      { title: 'fails every time', status: 'fail', attempt: 1, error: 'Error: always 3' },
+      { title: 'passes on the third try', status: 'fail', attempt: 1, error: 'Error: first 1' },
+      {
+        title: 'passes on the third try',
+        status: 'fail',
+        attempt: 2,
+        retryOfIndex: 0,
+        error: 'Error: first 2',
+      },
+      {
+        title: 'passes on the third try',
+        status: 'flaky',
+        attempt: 3,
+        retryOfIndex: 0,
+        error: null,
+      },
+      { title: 'fails every time', status: 'fail', attempt: 1, error: 'Error: always 1' },
+      {
+        title: 'fails every time',
+        status: 'fail',
+        attempt: 2,
+        retryOfIndex: 3,
+        error: 'Error: always 2',
+      },
+      {
+        title: 'fails every time',
+        status: 'fail',
+        attempt: 3,
+        retryOfIndex: 3,
+        error: 'Error: always 3',
+      },
       { title: 'no retry needed', status: 'pass', attempt: 1, error: null },
+    ])
+  })
+
+  it('counts a try whose test and afterEach both failed once', () => {
+    expect(
+      record([
+        {
+          ...emitted,
+          title: 'fails twice in one try',
+          status: 'passed',
+          invocations: 2,
+          retryReasons: [stackOf('body', '4:45'), stackOf('after each', '9:2')],
+        },
+      ]),
+    ).toEqual([
+      { title: 'fails twice in one try', status: 'fail', attempt: 1, error: 'Error: body' },
+      {
+        title: 'fails twice in one try',
+        status: 'flaky',
+        attempt: 2,
+        retryOfIndex: 0,
+        error: null,
+      },
     ])
   })
 })
@@ -244,6 +296,7 @@ describe('retries of an entire describe block', () => {
   it('keeps a test that was only run again as a pass when Jest names the one that failed', () => {
     expect(statuses([stackOf('first 1', '5:52')])).toEqual([
       'always passes: pass',
+      'fails once: fail',
       'fails once: flaky',
       'skipped: skip',
       'outside: pass',
@@ -256,6 +309,46 @@ describe('retries of an entire describe block', () => {
       'fails once: flaky',
       'skipped: skip',
       'outside: pass',
+    ])
+  })
+})
+
+describe('the time of a test', () => {
+  const record = (startAt: number | null | undefined) =>
+    mapJestResults(
+      {
+        testResults: [
+          {
+            testFilePath: '/repo/t/time.test.js',
+            testResults: [
+              {
+                ...jest30,
+                title: 'pays',
+                status: 'passed',
+                duration: 40,
+                invocations: 2,
+                retryReasons: [stackOf('first', '3:55')],
+                startAt,
+              },
+            ],
+          },
+        ],
+      },
+      ROOT,
+      START,
+    ).map(({ startedAt, durationMs }) => [startedAt.getTime() - START.getTime(), durationMs])
+
+  it('is the start of its last try, the only one Jest 30 measures', () => {
+    expect(record(START.getTime() + 250)).toEqual([
+      [250, 0],
+      [250, 40],
+    ])
+  })
+
+  it.each([undefined, null])('is the start of the run when Jest gives %s', (startAt) => {
+    expect(record(startAt)).toEqual([
+      [0, 0],
+      [0, 40],
     ])
   })
 })

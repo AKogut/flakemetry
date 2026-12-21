@@ -1,11 +1,14 @@
 import type { TestStatus } from '@flakemetry/contracts'
 import {
+  errorOfEachTry,
   FAILED_TO_LOAD,
+  type FailedTry,
   type FailureOutsideTests,
   failuresOutsideTests,
   OUTSIDE_THE_TESTS,
   type RecordedError,
   type RecordedTest,
+  withFailedTries,
 } from '@flakemetry/sdk'
 
 export interface JestAssertionResult {
@@ -13,6 +16,7 @@ export interface JestAssertionResult {
   ancestorTitles?: string[]
   status: string
   duration?: number | null
+  startAt?: number | null
   failureMessages?: string[]
   invocations?: number
   retryReasons?: string[]
@@ -46,15 +50,6 @@ const hasRetryReasons = ({ retryReasons }: JestAssertionResult): boolean =>
 const failedBefore = (assertion: JestAssertionResult, reasonsKept: boolean): boolean =>
   (assertion.invocations ?? 1) > 1 && (!reasonsKept || hasRetryReasons(assertion))
 
-const failureFrom = (
-  status: TestStatus,
-  { failureMessages, retryReasons }: JestAssertionResult,
-): string | undefined => {
-  if (status === 'fail') return failureMessages?.[0]
-  if (status === 'flaky') return retryReasons?.[0]
-  return undefined
-}
-
 const ANSI = /\[[0-9;]*m/g
 const STACK_FRAME = /^\s*at\s/
 const MAX_MESSAGE_LENGTH = 1000
@@ -84,6 +79,16 @@ const recordedError = (failure: string, stack = failure): RecordedError => ({
   message: summarizeFailure(failure),
   stack: stack.replace(ANSI, ''),
 })
+
+const failedTriesOf = (
+  { invocations = 1, retryReasons = [] }: JestAssertionResult,
+  startedAt: Date,
+): FailedTry[] =>
+  errorOfEachTry(retryReasons, invocations - 1).map((reason) => ({
+    error: reason === null ? null : recordedError(reason),
+    startedAt,
+    durationMs: 0,
+  }))
 
 const errorOutsideTests = ({ testExecError, failureMessage }: JestFileResult): RecordedError => {
   const { message, stack } = testExecError ?? {}
@@ -115,19 +120,20 @@ export const mapJestResults = (
     const reasonsKept = assertions.some(hasRetryReasons)
     for (const assertion of assertions) {
       const status = statusFromJest(assertion.status, failedBefore(assertion, reasonsKept))
-      const failure = failureFrom(status, assertion)
-      out.push({
+      const [failure] = status === 'fail' ? (assertion.failureMessages ?? []) : []
+      const startedAt = assertion.startAt != null ? new Date(assertion.startAt) : fallbackStart
+      const test: RecordedTest = {
         filePath,
         suite: (assertion.ancestorTitles ?? []).filter((title) => title.length > 0).join(' > '),
         title: assertion.title,
         variant,
         status,
-        attempt: 1,
-        retryOfIndex: null,
-        startedAt: fallbackStart,
+        startedAt,
         durationMs: Math.max(0, Math.round(assertion.duration ?? 0)),
         error: failure ? recordedError(failure) : null,
-      })
+      }
+      const failedTries = status === 'skip' ? [] : failedTriesOf(assertion, startedAt)
+      out.push(...withFailedTries(test, failedTries, out.length))
     }
     if (file.testExecError) {
       outside.push({

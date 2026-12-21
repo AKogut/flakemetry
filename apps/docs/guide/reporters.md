@@ -63,12 +63,22 @@ export default defineConfig({
 })
 ```
 
+Each failed try of a retried test is its own execution, with its error, so a flaky test says why it
+failed the first time.
+
 ## Jest
 
 ```js
 export default {
   reporters: ['default', '@flakemetry/jest-reporter'],
 }
+```
+
+Jest drops the error of a try it repeats. Tell it to keep them, and a flaky test says why it failed
+the first time:
+
+```js
+jest.retryTimes(2, { logErrorsBeforeRetry: true })
 ```
 
 ## WebdriverIO
