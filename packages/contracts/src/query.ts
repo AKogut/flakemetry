@@ -204,6 +204,12 @@ export const flakyBoardInputSchema = z.object({
     .boolean()
     .optional()
     .describe('`true` returns only quarantined tests (default `false`)'),
+  withSignalOnly: z
+    .boolean()
+    .optional()
+    .describe(
+      '`true` leaves out the tests that never failed and never needed a retry (default `false`). A failure in a run where most of the suite failed does not count',
+    ),
   owner: storableTextSchema.min(1).optional().describe('Restrict to a CODEOWNERS owner'),
 })
 

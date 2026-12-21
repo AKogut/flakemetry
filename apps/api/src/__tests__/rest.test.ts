@@ -168,9 +168,14 @@ describe.skipIf(!hasDb)('read API', () => {
     expect(response.statusCode).toBe(200)
   })
 
-  it('filters the flaky board to quarantined tests before the limit', async () => {
+  it('filters the flaky board before the limit', async () => {
     const { raw, orgId, projectId } = await seed(['read'])
-    const add = async (fingerprint: string, score: number, quarantined: boolean) => {
+    const add = async (
+      fingerprint: string,
+      score: number,
+      quarantined: boolean,
+      lastFlakedAt: Date | null = null,
+    ) => {
       const identity = await prisma.testIdentity.create({
         data: {
           orgId,
@@ -195,11 +200,13 @@ describe.skipIf(!hasDb)('read API', () => {
           failIsolation: 0,
           modelVersion: 'test',
           reasonCodes: [] as Prisma.InputJsonValue,
+          lastFlakedAt,
         },
       })
       return identity.id
     }
     await add('fp-loud', 0.9, false)
+    const flaked = await add('fp-flaked', 0.2, false, new Date())
     const held = await add('fp-held', 0.4, true)
 
     const response = await app.inject({
@@ -211,6 +218,16 @@ describe.skipIf(!hasDb)('read API', () => {
     expect(response.statusCode).toBe(200)
     expect(response.json().items).toHaveLength(1)
     expect(response.json().items[0].testIdentityId).toBe(held)
+
+    const withSignal = await app.inject({
+      method: 'GET',
+      url: '/v1/flaky?withSignalOnly=true&limit=1',
+      headers: bearer(raw),
+    })
+
+    expect(
+      withSignal.json().items.map((item: { testIdentityId: string }) => item.testIdentityId),
+    ).toEqual([flaked])
   })
 
   it('rejects a quarantinedOnly that is not true or false', async () => {

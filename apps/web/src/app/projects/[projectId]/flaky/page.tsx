@@ -23,17 +23,13 @@ export default async function FlakyBoardPage({
   await requireProjectViewer(projectId)
 
   const [board, policy, withoutSignal] = await Promise.all([
-    flakyBoard(
-      prisma,
-      projectId,
-      {
-        limit: BOARD_LIMIT,
-        minScore: 0,
-        includeQuarantined: true,
-        ...(owner ? { owner } : {}),
-      },
-      { withSignalOnly: true },
-    ),
+    flakyBoard(prisma, projectId, {
+      limit: BOARD_LIMIT,
+      minScore: 0,
+      includeQuarantined: true,
+      withSignalOnly: true,
+      ...(owner ? { owner } : {}),
+    }),
     getEffectiveProjectPolicy(prisma, projectId),
     countTestsWithoutSignal(prisma, projectId),
   ])

@@ -387,6 +387,38 @@ describe('fetchFlaky', () => {
     )
   })
 
+  it.each([
+    [{}, 'withSignalOnly=true'],
+    [{ all: true }, 'limit=20'],
+    [{ quarantinedOnly: true }, 'quarantinedOnly=true'],
+  ])('asks for tests with a failure on record unless told otherwise: %j', async (query, last) => {
+    const fetchImpl = jsonResponse({ items: [] })
+
+    await fetchFlaky({ ...base, fetchImpl, ...query })
+
+    expect(fetchImpl).toHaveBeenCalledWith(
+      expect.stringMatching(new RegExp(`[?&]${last}$`)),
+      expect.anything(),
+    )
+  })
+
+  it('leaves out tests that never failed when an older server sends them', async () => {
+    const row = { suite: 's', filePath: 'f', score: 0.1, quarantined: false }
+    const items = [
+      { ...row, testIdentityId: '1', title: 'a', lastFlakedAt: '2026-12-21T10:00:00Z' },
+      { ...row, testIdentityId: '2', title: 'b', lastFlakedAt: null },
+      { ...row, testIdentityId: '3', title: 'c', lastFlakedAt: null, quarantined: true },
+    ]
+    const shown = async (query: object) => {
+      const outcome = await fetchFlaky({ ...base, fetchImpl: jsonResponse({ items }), ...query })
+      return outcome.ok ? outcome.rows.map((shownRow) => shownRow.title) : null
+    }
+
+    await expect(shown({})).resolves.toEqual(['a'])
+    await expect(shown({ all: true })).resolves.toEqual(['a', 'b', 'c'])
+    await expect(shown({ quarantinedOnly: true })).resolves.toEqual(['c'])
+  })
+
   it('still filters to quarantined when an older server ignores the parameter', async () => {
     const fetchImpl = jsonResponse({
       items: [

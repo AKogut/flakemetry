@@ -12,6 +12,7 @@ export interface FlakyRow {
   filePath: string
   score: number
   quarantined: boolean
+  lastFlakedAt?: string | null
   owner?: string | null
 }
 
@@ -21,6 +22,7 @@ export interface FlakyQuery {
   limit?: number
   minScore?: number
   quarantinedOnly?: boolean
+  all?: boolean
   owner?: string
   fetchImpl?: typeof fetch
 }
@@ -33,7 +35,9 @@ export const fetchFlaky = async (query: FlakyQuery): Promise<FlakyOutcome> => {
   url.searchParams.set('limit', String(query.limit ?? 20))
   if (query.minScore !== undefined) url.searchParams.set('minScore', String(query.minScore))
   if (query.owner) url.searchParams.set('owner', query.owner)
+  const withSignalOnly = !query.quarantinedOnly && !query.all
   if (query.quarantinedOnly) url.searchParams.set('quarantinedOnly', 'true')
+  if (withSignalOnly) url.searchParams.set('withSignalOnly', 'true')
 
   let response: Response
   try {
@@ -64,7 +68,11 @@ export const fetchFlaky = async (query: FlakyQuery): Promise<FlakyOutcome> => {
   const rows = body?.items ?? []
   return {
     ok: true,
-    rows: query.quarantinedOnly ? rows.filter((row) => row.quarantined) : rows,
+    rows: rows.filter(
+      (row) =>
+        (!query.quarantinedOnly || row.quarantined) &&
+        (!withSignalOnly || row.lastFlakedAt !== null),
+    ),
   }
 }
 
@@ -93,6 +101,7 @@ export const flakyCommand: CommandModule = {
       .option('--min-score <n>', 'only tests at or above this score')
       .option('--owner <owner>', 'restrict to a CODEOWNERS owner')
       .option('--quarantined', 'only tests that are quarantined', false)
+      .option('--all', 'also tests that never failed and never needed a retry', false)
       .option('--json', 'machine-readable output', false)
       .option('--endpoint <url>', 'API endpoint (overrides FLAKEMETRY_ENDPOINT)')
       .option('--token <token>', 'read token (overrides FLAKEMETRY_TOKEN)')
@@ -102,6 +111,7 @@ export const flakyCommand: CommandModule = {
           minScore?: string
           owner?: string
           quarantined?: boolean
+          all?: boolean
           json?: boolean
           endpoint?: string
           token?: string
@@ -127,6 +137,7 @@ export const flakyCommand: CommandModule = {
             ...(options.minScore ? { minScore: Number(options.minScore) } : {}),
             ...(options.owner ? { owner: options.owner } : {}),
             quarantinedOnly: Boolean(options.quarantined),
+            all: Boolean(options.all),
           })
 
           if (!outcome.ok) {

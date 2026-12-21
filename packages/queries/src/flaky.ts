@@ -67,10 +67,6 @@ const trendByIdentity = async (
   return result
 }
 
-export interface FlakyBoardOptions {
-  withSignalOnly?: boolean
-}
-
 const quarantineFilter = (input: FlakyBoardInput): Prisma.FlakyScoreWhereInput => {
   if (input.quarantinedOnly) return { identity: { quarantined: true } }
   if (!input.includeQuarantined) return { identity: { quarantined: false } }
@@ -84,7 +80,6 @@ export const flakyBoard = async (
   prisma: PrismaClient,
   projectId: string,
   input: FlakyBoardInput,
-  options: FlakyBoardOptions = {},
 ): Promise<FlakyBoardResult> => {
   const project = await prisma.project.findUnique({
     where: { id: projectId },
@@ -95,10 +90,10 @@ export const flakyBoard = async (
   const where: Prisma.FlakyScoreWhereInput = {
     projectId,
     score: { gte: input.minScore },
-    ...(options.withSignalOnly ? { lastFlakedAt: { not: null } } : {}),
+    ...(input.withSignalOnly ? { lastFlakedAt: { not: null } } : {}),
     ...quarantineFilter(input),
   }
-  const orderBy: Prisma.FlakyScoreOrderByWithRelationInput[] = options.withSignalOnly
+  const orderBy: Prisma.FlakyScoreOrderByWithRelationInput[] = input.withSignalOnly
     ? [{ score: 'desc' }, { lastFlakedAt: 'desc' }, { testIdentityId: 'asc' }]
     : [{ score: 'desc' }, { testIdentityId: 'asc' }]
 
