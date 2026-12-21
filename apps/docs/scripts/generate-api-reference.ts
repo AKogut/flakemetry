@@ -97,7 +97,7 @@ const collectAnswer = ({ name, schema }: RestBody): void => {
   const { $defs = {}, ...json } = restJsonSchema(schema, 'output') as JsonSchemaNode
   for (const [own, node] of [[name, json] as const, ...Object.entries($defs)]) {
     const isDescribed = optionsOf(node).length > 0 || node.anyOf?.some(ownName)
-    if (isDescribed && !own.startsWith('__') && own !== 'JsonValue') answers.set(own, node)
+    if (isDescribed && !own.startsWith('__')) answers.set(own, node)
   }
 }
 

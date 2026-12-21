@@ -271,6 +271,25 @@ describe('the document is one OpenAPI 3.1 allows', () => {
 })
 
 describe('every reference in the document resolves', () => {
+  it('has no schema that refers to itself, which generated TypeScript cannot express', () => {
+    const { components } = openApiDocument('0.0.0') as {
+      components: { schemas: Record<string, unknown> }
+    }
+    const refersTo = (name: string): string[] =>
+      [
+        ...JSON.stringify(components.schemas[name]).matchAll(/"#\/components\/schemas\/([^"]+)"/g),
+      ].map((match) => match[1]!)
+    const reaches = (name: string, target: string, seen = new Set<string>()): boolean =>
+      refersTo(name).some((next) => {
+        if (next === target) return true
+        if (seen.has(next)) return false
+        seen.add(next)
+        return reaches(next, target, seen)
+      })
+
+    expect(Object.keys(components.schemas).filter((name) => reaches(name, name))).toEqual([])
+  })
+
   it('leaves no $ref pointing at nothing', () => {
     const document = openApiDocument('0.0.0') as Record<string, unknown>
     const text = JSON.stringify(document)

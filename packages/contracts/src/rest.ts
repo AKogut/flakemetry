@@ -12,7 +12,7 @@ import {
   runSummaryAnswerSchema,
   tokenAnswerSchema,
 } from './answers'
-import { idSchema, MAX_NESTING } from './common'
+import { idSchema, JSON_VALUE_ID, MAX_NESTING } from './common'
 import { notificationRoutingSchema } from './config'
 import {
   artifactPresignRequestSchema,
@@ -85,8 +85,8 @@ export const API_ERROR: RestBody = { name: 'ApiError', schema: apiErrorSchema }
 export const restJsonSchema = (
   schema: ZodTypeAny,
   io: 'input' | 'output',
-): Record<string, unknown> =>
-  z.toJSONSchema(schema, {
+): Record<string, unknown> => {
+  const json = z.toJSONSchema(schema, {
     io,
     unrepresentable: 'any',
     override: ({ zodSchema, jsonSchema }) => {
@@ -99,7 +99,10 @@ export const restJsonSchema = (
         delete jsonSchema.additionalProperties
       }
     },
-  }) as Record<string, unknown>
+  })
+  if (json.$defs?.[JSON_VALUE_ID]) json.$defs[JSON_VALUE_ID] = { description: 'Any JSON value' }
+  return json as Record<string, unknown>
+}
 
 export const restPathNames = (path: string): string[] =>
   [...path.matchAll(/:(\w+)/g)].map((match) => match[1]!)

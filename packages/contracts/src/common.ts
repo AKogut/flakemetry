@@ -28,6 +28,8 @@ export const runTriggerSchema = z.enum(['push', 'pull_request', 'schedule', 'man
 export type JsonValue =
   string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue }
 
+export const JSON_VALUE_ID = 'JsonValue'
+
 export const jsonValueSchema: z.ZodType<JsonValue> = z
   .lazy(() =>
     z.union([
@@ -39,7 +41,7 @@ export const jsonValueSchema: z.ZodType<JsonValue> = z
       z.record(z.string(), jsonValueSchema),
     ]),
   )
-  .meta({ id: 'JsonValue' })
+  .meta({ id: JSON_VALUE_ID })
 
 export const MAX_NESTING = 200
 
