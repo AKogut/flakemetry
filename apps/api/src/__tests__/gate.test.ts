@@ -105,6 +105,53 @@ describe.skipIf(!hasDb)('GET /v1/runs/gate', () => {
     await app.close()
   })
 
+  const ask = async (raw: string, query: Record<string, string>) => {
+    const app = buildApp({ prisma })
+    const res = await app.inject({
+      method: 'GET',
+      url: '/v1/runs/gate',
+      query: { commitSha: PR_COMMIT, baseBranch: 'main', ...query },
+      headers: { authorization: `Bearer ${raw}` },
+    })
+    await app.close()
+    return { status: res.statusCode, body: res.json() }
+  }
+
+  it('compares with a base branch of any name Git allows', async () => {
+    const { raw } = await seedRun()
+    for (const baseBranch of ['feature/#12-login', 'release+1', 'user@topic', 'реліз/2']) {
+      const { status, body } = await ask(raw, { baseBranch })
+      expect(status, baseBranch).toBe(200)
+      expect(body.gate.baseBranch).toBe(baseBranch)
+      expect(body.markdown).toContain(baseBranch)
+    }
+  })
+
+  it.each(['', 'main\nother', 'x'.repeat(1001)])(
+    'refuses %j as a base branch',
+    async (baseBranch) => {
+      const { raw } = await seedRun()
+      expect(await ask(raw, { baseBranch })).toEqual({
+        status: 400,
+        body: { error: 'invalid_base_branch' },
+      })
+    },
+  )
+
+  it('refuses a strictness it does not know instead of taking a weaker one', async () => {
+    const { raw } = await seedRun()
+    expect(await ask(raw, { strictness: 'Any' })).toEqual({
+      status: 400,
+      body: { error: 'invalid_strictness', message: 'strictness must be off, new or any' },
+    })
+  })
+
+  it('blocks new failures when no strictness is given', async () => {
+    const { raw } = await seedRun()
+    expect((await ask(raw, {})).body.gate.strictness).toBe('new')
+    expect((await ask(raw, { strictness: '' })).body.gate.strictness).toBe('new')
+  })
+
   it('blocks an unseen new failure and renders a gate comment', async () => {
     const { raw } = await seedRun()
     const app = buildApp({ prisma })

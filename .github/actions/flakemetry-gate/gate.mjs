@@ -7,6 +7,7 @@ import { commitsOf, findRun, isConfigured, prNumberOf, readEvent } from '../shar
 const MARKER = '<!-- flakemetry:pr-gate -->'
 const STATUS_CONTEXT = 'flakemetry/gate'
 const STATUS_DESCRIPTION_LIMIT = 140
+const STRICTNESS = ['off', 'new', 'any']
 
 const githubToken = process.env.GITHUB_TOKEN || ''
 const strictness = process.env.FLAKEMETRY_STRICTNESS || 'new'
@@ -26,6 +27,17 @@ const summary = (text) => {
       appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${text}\n`)
     } catch {}
   }
+}
+
+const annotationText = (value) => inOneLine(value).replace(/::+/g, ':')
+
+const emitCommand = (line) => process.stdout.write(`${line}\n`)
+
+if (!STRICTNESS.includes(strictness)) {
+  const mistake = `strictness must be off, new or any, not "${annotationText(strictness)}"`
+  emitCommand(`::error title=Flakemetry — nothing was gated::${mistake}`)
+  note(`refused — ${mistake}`)
+  process.exit(failOnGate ? 1 : 0)
 }
 
 if (!isConfigured) skip('endpoint and token are required')
@@ -69,10 +81,6 @@ if (!run) skip(reason)
 
 const { gate } = run
 const missing = gate.progress?.complete === false ? shortLine(gate.progress.reason) : null
-
-const annotationText = (value) => inOneLine(value).replace(/::+/g, ':')
-
-const emitCommand = (line) => process.stdout.write(`${line}\n`)
 
 const sparedNote =
   gate.verdict === 'block' && strictness === 'any' ? '' : ' — not blocking this build'

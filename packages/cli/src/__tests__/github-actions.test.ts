@@ -38,6 +38,7 @@ let asked: string[]
 let written: string[]
 let bodies: string[]
 let stages: Progress[]
+let exitCode: number | null
 
 beforeEach(async () => {
   asked = []
@@ -107,7 +108,10 @@ const run = (script: string, overrides: Record<string, string> = {}): Promise<st
       output += chunk.toString()
     })
     child.on('error', failed)
-    child.on('close', () => done(output))
+    child.on('close', (code) => {
+      exitCode = code
+      done(output)
+    })
   })
 }
 
@@ -179,6 +183,28 @@ describe.each([
 })
 
 describe('the gate', () => {
+  it.each([
+    { failOnGate: 'true', code: 1 },
+    { failOnGate: 'false', code: 0 },
+  ])(
+    'refuses a strictness it does not know, and exits $code with fail-on-gate $failOnGate',
+    async ({ failOnGate, code }) => {
+      stored = MERGE
+
+      const output = await run(gate, {
+        FLAKEMETRY_STRICTNESS: 'Any',
+        FLAKEMETRY_FAIL_ON_GATE: failOnGate,
+      })
+
+      expect(output).toContain('::error title=Flakemetry — nothing was gated::')
+      expect(output).toContain('strictness must be off, new or any, not "Any"')
+      expect(output).not.toContain('passed')
+      expect(exitCode).toBe(code)
+      expect(asked).toEqual([])
+      expect(written).toEqual([])
+    },
+  )
+
   it('posts its status on the head commit, where the pull request shows it', async () => {
     stored = MERGE
 

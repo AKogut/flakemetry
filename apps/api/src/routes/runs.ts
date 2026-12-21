@@ -1,5 +1,5 @@
+import { runGateInputSchema } from '@flakemetry/contracts'
 import {
-  type GateStrictness,
   getPrGate,
   getProgressWithoutRun,
   getRunSummaryByCommit,
@@ -60,17 +60,20 @@ export const registerRunRoutes = (app: FastifyInstance, deps: RouteDeps): void =
     if (!query.commitSha || !/^[0-9a-f]{7,40}$/i.test(query.commitSha)) {
       return reply.code(400).send({ error: 'invalid_commit_sha' })
     }
-    if (!query.baseBranch || !/^[\w./-]{1,255}$/.test(query.baseBranch)) {
+    const baseBranch = runGateInputSchema.shape.baseBranch.safeParse(query.baseBranch)
+    if (!baseBranch.success) {
       return reply.code(400).send({ error: 'invalid_base_branch' })
     }
-    const strictnessValues: GateStrictness[] = ['off', 'new', 'any']
-    const strictness = strictnessValues.includes(query.strictness as GateStrictness)
-      ? (query.strictness as GateStrictness)
-      : 'new'
+    const strictness = runGateInputSchema.shape.strictness.safeParse(query.strictness || undefined)
+    if (!strictness.success) {
+      return reply
+        .code(400)
+        .send({ error: 'invalid_strictness', message: 'strictness must be off, new or any' })
+    }
 
     const gate = await getPrGate(prisma, project.projectId, query.commitSha, {
-      baseBranch: query.baseBranch,
-      strictness,
+      baseBranch: baseBranch.data,
+      strictness: strictness.data,
     })
     if (!gate) {
       const progress = await getProgressWithoutRun(prisma, project.projectId, query.commitSha)
