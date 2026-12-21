@@ -1,4 +1,5 @@
 import { RESOURCE_ATTR } from '@flakemetry/contracts'
+import { storedName } from '@flakemetry/core'
 import { createPrismaClient, IngestionQueue, OtlpStaging } from '@flakemetry/db'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 
@@ -84,14 +85,18 @@ const store = async (
   })
 }
 
-const stage = (tenant: Tenant, commitSha = COMMIT, extra: { run?: boolean } = {}) =>
+const stage = (
+  tenant: Tenant,
+  commitSha = COMMIT,
+  extra: { run?: boolean; ciRunId?: string } = {},
+) =>
   new OtlpStaging(prisma).receive({
     ...tenant,
     traceId: 'a'.repeat(32),
     resources: {
       r1: [
         { key: RESOURCE_ATTR.commitSha, value: { stringValue: commitSha } },
-        { key: RESOURCE_ATTR.ciRunId, value: { stringValue: '9001' } },
+        { key: RESOURCE_ATTR.ciRunId, value: { stringValue: extra.ciRunId ?? '9001' } },
         { key: RESOURCE_ATTR.shardIndex, value: { intValue: '2' } },
         { key: RESOURCE_ATTR.shardTotal, value: { stringValue: '3' } },
       ],
@@ -130,6 +135,24 @@ describe.skipIf(!hasDb)('the progress of a commit in the queue', () => {
     await store(tenant, 'run-1')
     const summary = await getRunSummaryByCommit(prisma, tenant.projectId, COMMIT)
     expect(summary?.progress).toMatchObject({ complete: true, queuedBatches: 0 })
+  })
+
+  it('puts the shards of a CI run with a long id together, stored, queued and held', async () => {
+    const tenant = await seedProject()
+    const ciRunId = 'nightly build '.repeat(400)
+    const shard = (shardIndex: number, id = ciRunId) => ({ ciRunId: id, shardIndex, shardTotal: 3 })
+    await store(tenant, 'shard-1', shard(1, storedName(ciRunId)))
+    await stage(tenant, COMMIT, { ciRunId })
+
+    const progress = async () =>
+      (await getRunSummaryByCommit(prisma, tenant.projectId, COMMIT))?.progress
+    expect(await progress()).toMatchObject({
+      queuedBatches: 1,
+      missingShards: [{ missing: [3], missingCount: 1 }],
+    })
+
+    await enqueue(tenant, 'shard-3', shard(3))
+    expect(await progress()).toMatchObject({ queuedBatches: 2, missingShards: [] })
   })
 
   it('names the shard that has not come, and not the one in the queue', async () => {

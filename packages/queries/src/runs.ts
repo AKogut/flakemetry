@@ -5,6 +5,7 @@ import type {
   RunsListInput,
   RunsListResult,
 } from '@flakemetry/contracts'
+import { storedName } from '@flakemetry/core'
 import type { CiProvider, PrismaClient } from '@flakemetry/db'
 
 import { analysedExecutionIds } from './rca'
@@ -116,7 +117,7 @@ export const listRuns = async (
   const runs = await prisma.run.findMany({
     where: {
       projectId,
-      ...(input.branch ? { branch: input.branch } : {}),
+      ...(input.branch ? { branch: storedName(input.branch) } : {}),
       ...(input.status ? { status: input.status } : {}),
       ...(input.since || input.until
         ? {
