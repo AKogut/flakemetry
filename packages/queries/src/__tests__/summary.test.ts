@@ -65,6 +65,64 @@ describe('renderPrComment', () => {
   })
 })
 
+describe('renderPrComment of an outage', () => {
+  const LIMIT_OF_GITHUB = 65_536
+
+  const outage = (count: number, lengthOfTitle = 80): RunSummary => {
+    const one = summary('', 'a.spec.ts')
+    return {
+      ...one,
+      failed: count,
+      tests: Array.from({ length: count }, (_, index) => ({
+        ...one.tests[0]!,
+        testIdentityId: `t${index}`,
+        title: `${index}`.padEnd(lengthOfTitle, '-'),
+      })),
+    }
+  }
+
+  const rowsOf = (comment: string): string[] =>
+    comment.split('\n').filter((line) => line.startsWith('| `'))
+
+  it('lists every test while they fit', () => {
+    const comment = renderPrComment(outage(400))
+
+    expect(rowsOf(comment)).toHaveLength(400)
+    expect(comment).not.toContain('not listed')
+  })
+
+  it('fits in one comment and counts the tests it does not list', () => {
+    const comment = renderPrComment(outage(2000))
+    const listed = rowsOf(comment).length
+
+    expect(comment.length).toBeLessThanOrEqual(LIMIT_OF_GITHUB)
+    expect(comment.length).toBeGreaterThan(LIMIT_OF_GITHUB - 200)
+    expect(comment).toContain('**2000 failed**')
+    expect(comment).toContain(`\n\n**${2000 - listed} more tests are not listed**`)
+    expect(comment).toContain('<sub>Why: ')
+    expect(comment.startsWith('<!-- flakemetry:pr-comment -->')).toBe(true)
+    expect(rowsOf(comment)[0]).toContain('`0---')
+  })
+
+  it('uses the whole room of a comment, and not one character more', () => {
+    const [short, long] = [1, 2].map((length) => renderPrComment(outage(1, length)).length)
+    const perCharacter = long! - short!
+    const longest = (LIMIT_OF_GITHUB - short!) / perCharacter + 1
+
+    expect(renderPrComment(outage(1, longest))).toHaveLength(LIMIT_OF_GITHUB)
+    expect(renderPrComment(outage(1, longest + 1))).toContain('**1 more test is not listed**')
+  })
+
+  it('leaves out only the test whose name is too long', () => {
+    const three = outage(3)
+    three.tests[1]!.variant = 'x'.repeat(100_000)
+    const comment = renderPrComment(three)
+
+    expect(rowsOf(comment)).toHaveLength(2)
+    expect(comment).toContain('**1 more test is not listed**')
+  })
+})
+
 describe('renderPrComment of an incomplete commit', () => {
   it('says what is missing and does not call the commit clean', () => {
     const comment = renderPrComment({

@@ -74,6 +74,9 @@ const annotationText = (value) => inOneLine(value).replace(/::+/g, ':')
 
 const emitCommand = (line) => process.stdout.write(`${line}\n`)
 
+const sparedNote =
+  gate.verdict === 'block' && strictness === 'any' ? '' : ' — not blocking this build'
+
 const annotate = () => {
   for (const test of gate.tests || []) {
     const where = `file=${annotationText(test.filePath)},line=1`
@@ -85,21 +88,19 @@ const annotate = () => {
       )
     } else if (test.quarantined) {
       emitCommand(
-        `::notice ${where},title=Flakemetry — quarantined::${title} is quarantined${score} — not blocking this build`,
+        `::notice ${where},title=Flakemetry — quarantined::${title} is quarantined${score}${sparedNote}`,
       )
     } else {
       emitCommand(
-        `::warning ${where},title=Flakemetry — known flake::${title} is a known flake${score} — not blocking this build`,
+        `::warning ${where},title=Flakemetry — known flake::${title} is a known flake${score}${sparedNote}`,
       )
     }
   }
 }
 
 annotate()
-const counts =
-  gate.verdict === 'block'
-    ? `${gate.newFailures} new failure(s), ${gate.knownFlakes} known flake(s)`
-    : `no new failures, ${gate.knownFlakes} known flake(s)`
+const newFailures = gate.newFailures > 0 ? `${gate.newFailures} new failure(s)` : 'no new failures'
+const counts = `${newFailures}, ${gate.knownFlakes} known flake(s)`
 const description = missing ? `${counts}, incomplete: ${missing}` : counts
 
 const stateOfGate = () => {
@@ -120,4 +121,9 @@ if (gate.verdict === 'block') {
   process.exit(0)
 }
 
-note(`${missing ? 'no verdict yet' : 'passed'} — ${description}`)
+const outcomeOf = () => {
+  if (gate.newFailures > 0) return 'report only'
+  return missing ? 'no verdict yet' : 'passed'
+}
+
+note(`${outcomeOf()} — ${description}`)

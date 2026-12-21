@@ -542,10 +542,11 @@ describe('the comment', () => {
 
 describe('the gate', () => {
   it.each([
-    { verdict: 'pass', code: 0, line: 'passed' },
-    { verdict: 'block', code: 1, line: 'blocked' },
+    { verdict: 'pass', newFailures: 0, code: 0, line: 'passed' },
+    { verdict: 'block', newFailures: 1, code: 1, line: 'blocked' },
   ])('ends as the verdict says when GitHub refuses everything: $verdict', async (expected) => {
-    run.gate = { verdict: expected.verdict, newFailures: 1, knownFlakes: 0, tests: [] }
+    const { verdict, newFailures } = expected
+    run.gate = { verdict, newFailures, knownFlakes: 0, tests: [] }
     refuse = () => ({ status: 403, body: NOT_ACCESSIBLE })
 
     const { output, code } = await start(GATE.script)
@@ -564,6 +565,38 @@ describe('the gate', () => {
     await start(GATE.script)
 
     expect(requests.filter(isStatus)).toHaveLength(1)
+  })
+
+  const known = { title: 'pays', filePath: 'a.ts', classification: 'known_flake', status: 'fail' }
+
+  it('names the new failures when it only reports', async () => {
+    run.gate = {
+      verdict: 'pass',
+      newFailures: 2,
+      knownFlakes: 1,
+      tests: [known],
+      progress: { complete: true, waiting: false, reason: null },
+    }
+
+    const { output } = await start(GATE.script, { FLAKEMETRY_STRICTNESS: 'off' })
+
+    expect(output).toContain('flakemetry-gate: report only — 2 new failure(s), 1 known flake(s)')
+    expect(output).toContain('pays is a known flake — not blocking this build')
+  })
+
+  it('does not say that a known flake is harmless when it blocks', async () => {
+    run.gate = {
+      verdict: 'block',
+      newFailures: 0,
+      knownFlakes: 2,
+      tests: [known, { ...known, quarantined: true }],
+      progress: { complete: true, waiting: false, reason: null },
+    }
+
+    const { output } = await start(GATE.script, { FLAKEMETRY_STRICTNESS: 'any' })
+
+    expect(output).toContain('flakemetry-gate: blocked — no new failures, 2 known flake(s)')
+    expect(output).not.toContain('not blocking this build')
   })
 
   it('lets no name of a test start a workflow command', async () => {

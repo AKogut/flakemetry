@@ -1,6 +1,7 @@
 import { storedName } from '@flakemetry/core'
 import type { PrismaClient, RunStatus } from '@flakemetry/db'
 
+import { fitComment } from './comment'
 import type { CommitProgress } from './commit-progress'
 import { codeCell, inlineCode } from './markdown'
 import { getRunSummaryByCommit, incompleteNote, type RunSummaryTest, testLabel } from './summary'
@@ -116,7 +117,9 @@ const shortSha = (sha: string): string => sha.slice(0, 7)
 const displayPath = (filePath: string): string => filePath.replaceAll('\\', '/')
 
 const describeVerdict = (gate: PrGate): string => {
-  if (gate.verdict === 'block') return `🚫 **Blocked** — ${gate.newFailures} new failure(s)`
+  const counts = `${gate.newFailures} new failure(s), ${gate.knownFlakes} known flake(s)`
+  if (gate.verdict === 'block') return `🚫 **Blocked** — ${counts}`
+  if (gate.newFailures > 0) return `**Report only** — ${counts}`
   const passed = gate.progress.complete ? '✅ **Passed**' : '**No verdict yet**'
   const soFar = gate.progress.complete ? '' : ' so far'
   return gate.newFailures + gate.knownFlakes === 0
@@ -125,19 +128,23 @@ const describeVerdict = (gate: PrGate): string => {
 }
 
 export const renderGateComment = (gate: PrGate): string => {
-  const lines: string[] = [
+  const head: string[] = [
     GATE_COMMENT_MARKER,
     '',
     '### Flakemetry — PR quality gate',
     '',
     `${inlineCode(shortSha(gate.commitSha))} on ${inlineCode(gate.branch)} vs ${inlineCode(gate.baseBranch)} — ${describeVerdict(gate)}`,
   ]
-  if (!gate.progress.complete) lines.push('', incompleteNote(gate.progress))
+  if (!gate.progress.complete) head.push('', incompleteNote(gate.progress))
 
-  if (gate.tests.length === 0) return lines.join('\n')
+  if (gate.tests.length === 0) return head.join('\n')
 
-  lines.push('', '| Test | In this run | Verdict | On base |', '| --- | --- | --- | --- |')
-  for (const test of gate.tests) {
+  head.push('', '| Test | In this run | Verdict | On base |', '| --- | --- | --- | --- |')
+  const newFirst = [...gate.tests].sort(
+    (a, b) =>
+      Number(b.classification === 'new_failure') - Number(a.classification === 'new_failure'),
+  )
+  const rows = newFirst.map((test) => {
     const label = `${codeCell(displayPath(test.filePath))} › ${codeCell(testLabel(test))}`
     const state = test.status === 'fail' ? 'failed' : 'flaked'
     const flag =
@@ -150,8 +157,8 @@ export const renderGateComment = (gate: PrGate): string => {
       test.baseSampleSize === 0
         ? 'unseen'
         : `${Math.round(test.baseFailRate * 100)}% of ${test.baseSampleSize}`
-    lines.push(`| ${label} | ${state} | ${flag} | ${base} |`)
-  }
+    return `| ${label} | ${state} | ${flag} | ${base} |`
+  })
 
-  return lines.join('\n')
+  return fitComment({ head, rows })
 }
