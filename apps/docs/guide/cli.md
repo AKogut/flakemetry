@@ -84,7 +84,8 @@ up to ten quarantined tests. The last column of each row is the test's id, which
 ## `flakemetry quarantine`
 
 Quarantines a test so it stops failing the build, releases one, or hands it back to the
-scorer. Needs a token with the **`quarantine`** scope.
+scorer. Needs a token with the **`quarantine`** scope: tick **quarantine** when you create one on
+the **Ingest tokens** page.
 
 ```bash
 flakemetry quarantine <testIdentityId> --reason "known bad, tracked in JIRA-123"

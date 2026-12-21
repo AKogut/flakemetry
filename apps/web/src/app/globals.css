@@ -513,6 +513,31 @@ label {
   margin-bottom: 1.25rem;
 }
 
+.scopes {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0.85rem 0 1rem;
+  padding: 0;
+  border: none;
+}
+
+.scopes legend {
+  margin-bottom: 0.4rem;
+  padding: 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.scopes label {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.scopes strong {
+  color: var(--text);
+}
+
 .form-error {
   color: var(--fail);
   font-size: 0.85rem;

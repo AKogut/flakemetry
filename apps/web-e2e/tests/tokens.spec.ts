@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 
 import type { Page } from '@playwright/test'
 
+import { API_URL } from '../support/addresses'
 import { expect, test } from '../support/fixtures'
 import { sendTheFormOf } from '../support/forged'
 
@@ -37,6 +38,47 @@ test('a new ingest token is shown with a warning and listed by its name', async 
   await expect(page.getByText(TOKEN)).toHaveCount(1)
   await expect(page.getByText(TOKEN)).toBeVisible()
   await expect(page.getByRole('row').filter({ hasText: name })).toContainText('active')
+})
+
+test('a token that may quarantine a test can be made, and the list says what each may do', async ({
+  page,
+  request,
+  seeded,
+}) => {
+  const name = tokenName()
+  await page.goto(`${seeded.project}/settings/tokens`)
+  await page.getByRole('textbox', { name: 'Token name' }).fill(name)
+  await page.getByRole('checkbox', { name: /^ingest/ }).uncheck()
+  await page.getByRole('checkbox', { name: /^quarantine/ }).check()
+  await page.getByRole('button', { name: 'Create token' }).click()
+
+  const token = await page.getByText(TOKEN).textContent()
+  await expect(page.getByRole('row').filter({ hasText: name }).getByRole('cell').nth(1)).toHaveText(
+    'quarantine',
+  )
+
+  const answer = await request.get(`${API_URL}/v1/token`, {
+    headers: { authorization: `Bearer ${token}` },
+  })
+  expect(await answer.json()).toEqual({ scopes: ['quarantine'] })
+})
+
+test('a token with nothing to do is refused, and the form keeps the name', async ({
+  page,
+  seeded,
+}) => {
+  const name = tokenName()
+  await page.goto(`${seeded.project}/settings/tokens`)
+  await page.getByRole('textbox', { name: 'Token name' }).fill(name)
+  await page.getByRole('checkbox', { name: /^ingest/ }).uncheck()
+  await page.getByRole('button', { name: 'Create token' }).click()
+
+  await expect(page.getByRole('main').getByRole('alert')).toHaveText(
+    'Choose at least one thing the token may do.',
+  )
+  await expect(page.getByRole('textbox', { name: 'Token name' })).toHaveValue(name)
+  await expect(page.getByRole('checkbox', { name: /^ingest/ })).not.toBeChecked()
+  await expect(page.getByRole('row').filter({ hasText: name })).toHaveCount(0)
 })
 
 test('a new ingest token is gone after a reload', async ({ page, seeded }) => {

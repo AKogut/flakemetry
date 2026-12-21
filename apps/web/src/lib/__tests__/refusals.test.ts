@@ -113,7 +113,7 @@ const FORBIDDEN_TO_MEMBERS: Record<string, [Refusable, Record<string, string>]> 
   ],
   createIngestToken: [
     asRefusable(async (formData) => {
-      await createIngestToken(null, formData)
+      await createIngestToken({ token: null, refusal: null }, formData)
     }),
     { name: 'ci' },
   ],

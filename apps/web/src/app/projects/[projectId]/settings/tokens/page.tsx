@@ -5,6 +5,7 @@ import { NewTokenForm } from '@/components/new-token-form'
 import { revokeIngestToken } from '@/lib/actions/tokens'
 import { requireUser } from '@/lib/session'
 import { requireProjectAccess } from '@/lib/tenant'
+import { shownScopes } from '@/lib/token-scopes'
 
 const prisma = getPrismaClient()
 
@@ -24,14 +25,21 @@ export default async function TokensPage({ params }: { params: Promise<{ project
   const tokens = await prisma.ingestToken.findMany({
     where: { projectId },
     orderBy: { createdAt: 'desc' },
-    select: { id: true, name: true, lastUsedAt: true, revokedAt: true, createdAt: true },
+    select: {
+      id: true,
+      name: true,
+      scopes: true,
+      lastUsedAt: true,
+      revokedAt: true,
+      createdAt: true,
+    },
   })
 
   return (
     <>
       <h1 className="page-title">Ingest tokens</h1>
       <p className="page-subtitle">
-        A token authorizes one project to send test runs. Store it as{' '}
+        A token lets a CI job or a script work with this project, and with no other. Store it as{' '}
         <span className="mono">FLAKEMETRY_TOKEN</span> in your CI secrets.
       </p>
 
@@ -51,6 +59,7 @@ export default async function TokensPage({ params }: { params: Promise<{ project
             <thead>
               <tr>
                 <th>Name</th>
+                <th>May</th>
                 <th>Created</th>
                 <th>Last used</th>
                 <th>Status</th>
@@ -61,6 +70,7 @@ export default async function TokensPage({ params }: { params: Promise<{ project
               {tokens.map((token) => (
                 <tr key={token.id}>
                   <td className="name">{token.name}</td>
+                  <td className="muted">{shownScopes(token.scopes)}</td>
                   <td className="muted nowrap">{formatDate(token.createdAt)}</td>
                   <td className="muted nowrap">{formatDate(token.lastUsedAt)}</td>
                   <td>
