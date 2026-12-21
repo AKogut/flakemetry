@@ -79,7 +79,11 @@ def test_a_body_that_is_not_json_leaves_the_status(line, body: bytes) -> None:
     assert line(answer(502, body)) == "flakemetry: upload rejected (502)"
 
 
-@pytest.mark.parametrize(("piece", "pause"), [(b" ", 0.05), (b"x" * 1024 * 1024, 0), (b"", 0.2)])
+@pytest.mark.parametrize(
+    ("piece", "pause"),
+    [(b" ", 0.05), (b"x" * 1024 * 1024, 0), (b"", 0.2)],
+    ids=["a slow trickle", "a flood", "silence"],
+)
 def test_a_body_that_never_ends_does_not_hold_the_run(line, piece: bytes, pause: float) -> None:
     started = time.monotonic()
 
