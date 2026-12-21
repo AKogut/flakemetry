@@ -37,6 +37,8 @@ const MAX_FIELD_VALUE = 1024
 const MAX_TOTAL = 6000
 const MAX_DESCRIPTION = 2000
 const MAX_TEST_NAME = 240
+const MAX_FIRST_ERROR = 160
+const MIN_FIRST_ERROR = 24
 const MAX_SUITE_NAME = 80
 const MAX_ERRORS = 10
 const MAX_TESTS_PER_FIELD = 10
@@ -134,10 +136,25 @@ const colorOf = ({ suites }: RunReport): number => {
   return suites.some((suite) => suite.flaky > 0) ? AMBER : GREEN
 }
 
-const testLines = (tests: readonly ReportedTest[], severalSuites: boolean): string => {
-  const lines = tests.map(({ name, suite }) => {
+const testLines = (
+  tests: readonly ReportedTest[],
+  severalSuites: boolean,
+  beforeError: string,
+): string => {
+  const names = tests.map(({ name, suite }) => {
     const origin = severalSuites ? ` (${plainText(suite, MAX_SUITE_NAME)})` : ''
     return `• ${plainText(name, MAX_TEST_NAME)}${origin}`
+  })
+  const listed = names.slice(0, MAX_TESTS_PER_FIELD)
+  const explained = tests.slice(0, listed.length).filter((test) => test.firstError).length
+  const taken = listed.reduce((sum, name) => sum + name.length + 1, ROOM_FOR_MORE)
+  const share = Math.floor((MAX_FIELD_VALUE - taken) / explained) - beforeError.length - 1
+  const room = Math.min(MAX_FIRST_ERROR, share)
+  const lines = names.map((name, index) => {
+    const error = tests[index]?.firstError
+    return error && room >= MIN_FIRST_ERROR
+      ? `${name}${beforeError}${plainText(error, room)}`
+      : name
   })
   return fitLines(lines, MAX_FIELD_VALUE, MAX_TESTS_PER_FIELD)
 }
@@ -155,7 +172,7 @@ const failureFields = (
     const count = `${tests.length} failed: `
     const field = {
       name: `${count}${plainText(error, MAX_FIELD_NAME - count.length)}`,
-      value: testLines(tests, severalSuites),
+      value: testLines(tests, severalSuites, ', first try: '),
     }
     if (sizeOf([...fields, field]) > room - ROOM_FOR_MORE_ERRORS) break
     fields.push(field)
@@ -201,7 +218,7 @@ export const buildDiscordMessage = (
   if (report.flaky.length > 0) {
     closing.push({
       name: `${report.flaky.length} flaky, passed only on a retry`,
-      value: testLines(report.flaky, severalSuites),
+      value: testLines(report.flaky, severalSuites, ': '),
     })
   }
   if (links.length > 0) {

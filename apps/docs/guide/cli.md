@@ -216,6 +216,9 @@ failed, which is what a global timeout looks like.
 
 - **The last attempt decides.** A test that failed and then passed is flaky. WebdriverIO writes a
   second try of a spec file to its own `…-retry1.json`, and those files are read as one.
+- **The first error is named too.** A flaky test stands with the error of its first failed try. So
+  does a failed test whose tries failed for different reasons, because the last error is often only
+  a result of the first.
 - **A folder or a glob** reads the `.json` and `.xml` files it finds. When some of them come from a
   Flakemetry reporter, the others are left out, because they usually hold the same run, and stderr
   names them. Give a suite of its own to results that are not a copy.
