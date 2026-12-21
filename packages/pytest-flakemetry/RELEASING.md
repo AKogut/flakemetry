@@ -64,6 +64,20 @@ uv pip compile --universal --python-version 3.10 --generate-hashes --no-header -
 uv pip compile --python-version 3.12 --generate-hashes --no-header --no-annotate requirements/release.in -o requirements/release.txt
 ```
 
+## The oldest versions
+
+The pins run the newest pytest, and users may have any from the range in `pyproject.toml`. Before a
+release run the tests with the oldest ones as well, from this directory:
+
+```bash
+uv venv --python 3.10 /tmp/oldest
+uv pip install --python /tmp/oldest --resolution lowest-direct hatchling editables -e '.[dev]'
+/tmp/oldest/bin/python -m pytest -q -p no:cacheprovider
+```
+
+CI does not do it, because a file that pins pytest 7 brings back a security alert that the newest
+pytest closed (#529).
+
 ## Verifying
 
 ```bash
