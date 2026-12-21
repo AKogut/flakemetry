@@ -202,6 +202,36 @@ describe.skipIf(!hasDb)('PUT /v1/notifications/routing', () => {
     await app.close()
   })
 
+  it('says which channel is wrong, and keeps the ones that were stored', async () => {
+    const { raw, orgId, projectId } = await seedToken()
+    await prisma.notificationChannel.create({
+      data: { orgId, projectId, kind: 'discord', target: 'https://old', source: 'config' },
+    })
+    const app = buildApp({ prisma })
+
+    const res = await app.inject({
+      method: 'PUT',
+      url: '/v1/notifications/routing',
+      headers: { authorization: `Bearer ${raw}` },
+      payload: {
+        channels: [
+          { kind: 'slack', target: 'https://new' },
+          { kind: 'pigeon', target: 'x' },
+        ],
+      },
+    })
+
+    expect(res.statusCode).toBe(400)
+    expect(res.json()).toMatchObject({
+      error: 'invalid_payload',
+      issues: [{ path: 'channels.1.kind', message: expect.stringContaining('slack') }],
+    })
+    expect(await prisma.notificationChannel.findMany({ where: { projectId } })).toMatchObject([
+      { kind: 'discord', target: 'https://old' },
+    ])
+    await app.close()
+  })
+
   it('rejects an unauthenticated request', async () => {
     const app = buildApp({ prisma })
     const res = await app.inject({
