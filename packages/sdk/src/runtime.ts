@@ -10,7 +10,7 @@ import {
   UNKNOWN_COMMIT,
 } from '@flakemetry/contracts'
 
-import { uploadArtifacts } from './artifacts'
+import { describeRefused, uploadArtifacts } from './artifacts'
 import { IngestClient, type IngestResult } from './client'
 import { findCodeowners, uploadCodeowners } from './codeowners'
 import { deliverSafely, notice, reasonOf } from './guard'
@@ -259,13 +259,14 @@ const deliverArtifacts = async (
   rootDir: string,
 ): Promise<Skipped[]> => {
   try {
-    const { uploaded, skipped, outOfTime } = await uploadArtifacts({
+    const { uploaded, skipped, refused, outOfTime } = await uploadArtifacts({
       ...target,
       idempotencyKey,
       rootDir,
       executions: recorder.recorded,
     })
     if (uploaded > 0) notice(`uploaded ${uploaded} artifact(s)`)
+    if (refused) notice(describeRefused(refused))
     if (outOfTime) return [{ what: `${skipped} artifact(s)`, why: outOfTime }]
     if (skipped > 0) {
       notice(

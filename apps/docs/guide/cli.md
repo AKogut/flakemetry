@@ -292,7 +292,8 @@ flakemetry upload flakemetry-results.json
 
 Screenshots, videos and traces named in the file are sent with it, so upload from the checkout the
 tests ran in, before they are cleaned up. A file over 50 MB, one that is gone and one outside the
-repository are left out, and the command says how many. Hidden files and anything in `.git` are never
+repository are left out, and the command says how many. When the storage refuses a file, the command
+says what it answered, such as `403: SignatureDoesNotMatch` for a wrong key. Hidden files and anything in `.git` are never
 sent. A problem with an artifact does not stop the results.
 
 A file with more than 5,000 executions is sent [in parts](/guide/reporters#large-runs).

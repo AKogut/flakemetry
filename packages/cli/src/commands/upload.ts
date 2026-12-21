@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs'
 
 import { type IngestRunBatch, MAX_ARTIFACT_BYTES, recordedRunSchema } from '@flakemetry/contracts'
 import {
+  describeRefused,
   IngestClient,
   reasonOf,
   resultsRootDir,
@@ -31,9 +32,10 @@ export interface ArtifactOutcome extends UploadArtifactsResult {
 }
 
 export const describeArtifacts = (artifacts: ArtifactOutcome | undefined): string => {
-  const { uploaded = 0, skipped = 0, error } = artifacts ?? {}
+  const { uploaded = 0, skipped = 0, refused, error } = artifacts ?? {}
   return [
     ...(uploaded > 0 ? [`flakemetry: uploaded ${uploaded} artifact(s)\n`] : []),
+    ...(refused ? [`flakemetry: ${describeRefused(refused)}\n`] : []),
     ...(skipped > 0
       ? [
           `flakemetry: ${skipped} artifact(s) not sent, missing, outside the workspace or over ${MAX_ARTIFACT_BYTES / 1024 / 1024} MB\n`,

@@ -33,9 +33,15 @@ export interface UploadArtifactsParams {
   deps?: UploadArtifactsDeps
 }
 
+export interface RefusedArtifacts {
+  count: number
+  reason: string
+}
+
 export interface UploadArtifactsResult {
   uploaded: number
   skipped: number
+  refused?: RefusedArtifacts
   outOfTime?: string
 }
 
@@ -46,6 +52,9 @@ interface PendingArtifact {
   body: Uint8Array<ArrayBuffer>
 }
 
+export const describeRefused = ({ count, reason }: RefusedArtifacts): string =>
+  `${count} artifact(s) refused by the storage with ${reason}`
+
 const withinLimit = (name: string): string =>
   name.length > MAX_ARTIFACT_NAME_LENGTH ? sanitizeObjectKeySegment(name) : name
 
@@ -53,6 +62,7 @@ const uploadChunk = async (
   params: UploadArtifactsParams,
   requests: Requests,
   pending: readonly PendingArtifact[],
+  refusals: string[],
 ): Promise<void> => {
   const presign: ArtifactPresignResponse = await requests.send(
     `${trimTrailingSlashes(params.endpoint)}/v1/artifacts/presign`,
@@ -84,12 +94,15 @@ const uploadChunk = async (
     )
     if (!match) continue
 
-    const stored = await requests.send(
+    const refusal = await requests.send(
       item.uploadUrl,
       { method: 'PUT', headers: { 'content-type': match.ref.contentType }, body: match.body },
-      (response) => response.ok,
+      (response) => (response.ok ? null : describeRefusal(response, params.token)),
     )
-    if (!stored) continue
+    if (refusal) {
+      refusals.push(refusal)
+      continue
+    }
 
     match.ref.key = item.key
     match.ref.sizeBytes = match.body.byteLength
@@ -124,6 +137,7 @@ export const uploadArtifacts = async (
     }))
     .filter(({ ref }) => !ref.key && isAllowedArtifactContentType(ref.contentType))
 
+  const refusals: string[] = []
   const uploadAll = async (): Promise<void> => {
     let pending: PendingArtifact[] = []
     for (const artifact of wanted) {
@@ -131,10 +145,10 @@ export const uploadArtifacts = async (
       if (!body) continue
       pending.push({ ...artifact, body })
       if (pending.length < MAX_ARTIFACTS_PER_PRESIGN) continue
-      await uploadChunk(params, requests, pending)
+      await uploadChunk(params, requests, pending, refusals)
       pending = []
     }
-    if (pending.length > 0) await uploadChunk(params, requests, pending)
+    if (pending.length > 0) await uploadChunk(params, requests, pending, refusals)
   }
 
   let outOfTime: string | undefined
@@ -146,5 +160,11 @@ export const uploadArtifacts = async (
   }
 
   const uploaded = wanted.filter(({ ref }) => ref.key).length
-  return { uploaded, skipped: wanted.length - uploaded, ...(outOfTime ? { outOfTime } : {}) }
+  const [reason] = refusals
+  return {
+    uploaded,
+    skipped: wanted.length - uploaded - refusals.length,
+    ...(reason ? { refused: { count: refusals.length, reason } } : {}),
+    ...(outOfTime ? { outOfTime } : {}),
+  }
 }
