@@ -1,0 +1,148 @@
+name: demo-check
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'examples/public-demo/**'
+      - 'apps/api/**'
+      - 'apps/web/**'
+      - 'apps/worker/**'
+      - 'packages/**'
+      - '!packages/cli/**'
+      - '!packages/eslint-config/**'
+      - '!packages/jest-reporter/**'
+      - '!packages/pytest-flakemetry/**'
+      - '!packages/reporter/**'
+      - '!packages/sdk/**'
+      - '!packages/vitest-reporter/**'
+      - '!packages/wdio-reporter/**'
+      - '!**/__tests__/**'
+      - '!**/*.md'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/demo-check.yml'
+  pull_request:
+    paths:
+      - 'examples/public-demo/**'
+      - 'apps/api/**'
+      - 'apps/web/**'
+      - 'apps/worker/**'
+      - 'packages/**'
+      - '!packages/cli/**'
+      - '!packages/eslint-config/**'
+      - '!packages/jest-reporter/**'
+      - '!packages/pytest-flakemetry/**'
+      - '!packages/reporter/**'
+      - '!packages/sdk/**'
+      - '!packages/vitest-reporter/**'
+      - '!packages/wdio-reporter/**'
+      - '!**/__tests__/**'
+      - '!**/*.md'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/demo-check.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: demo-check-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  TURBO_TELEMETRY_DISABLED: '1'
+
+jobs:
+  build:
+    name: build the demo from a small history
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: flakemetry
+          POSTGRES_PASSWORD: flakemetry
+          POSTGRES_DB: flakemetry
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U flakemetry"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+    env:
+      DATABASE_URL: postgresql://flakemetry:flakemetry@localhost:5432/flakemetry?schema=public
+      FLAKEMETRY_ENDPOINT: http://localhost:4000
+      DEMO_WEB_URL: http://localhost:3000
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Apply migrations
+        run: pnpm --filter @flakemetry/db exec prisma migrate deploy
+
+      - name: Build the API, the worker and the dashboard
+        run: pnpm turbo run build --filter @flakemetry/api... --filter @flakemetry/worker... --filter @flakemetry/web...
+
+      - name: Write the small history
+        run: pnpm --filter flakemetry-public-demo small-history "$RUNNER_TEMP/history"
+
+      - name: Start the API, the worker and the dashboard
+        env:
+          AUTH_SECRET: not-a-secret-nobody-signs-in-during-this-job
+          AUTH_TRUST_HOST: 'true'
+        run: |
+          PORT=4000 pnpm --filter @flakemetry/api start > "$RUNNER_TEMP/api.log" 2>&1 &
+          pnpm --filter @flakemetry/worker start > "$RUNNER_TEMP/worker.log" 2>&1 &
+          pnpm --filter @flakemetry/web start > "$RUNNER_TEMP/web.log" 2>&1 &
+          for _ in $(seq 1 60); do
+            if curl -sf http://localhost:4000/health > /dev/null && curl -sf http://localhost:3000/sign-in > /dev/null; then
+              echo 'ready'
+              exit 0
+            fi
+            sleep 2
+          done
+          echo 'the stack never became healthy'
+          cat "$RUNNER_TEMP/api.log" "$RUNNER_TEMP/web.log"
+          exit 1
+
+      - name: Replay the history
+        run: pnpm --filter flakemetry-public-demo load "$RUNNER_TEMP/history" "$RUNNER_TEMP/provisioned.json"
+
+      - name: Put back the saved analyses
+        run: pnpm --filter @flakemetry/worker demo-rca --history "$RUNNER_TEMP/history" --limit 0
+
+      - name: Write the site and refuse a page the demo cannot publish
+        run: pnpm --filter flakemetry-public-demo snapshot "$RUNNER_TEMP/provisioned.json" "$RUNNER_TEMP/site"
+
+      - name: Check that the site shows what the history has
+        run: pnpm --filter flakemetry-public-demo check-small-site "$RUNNER_TEMP/site"
+
+      - name: Service logs
+        if: failure()
+        run: |
+          echo '--- api ---'; cat "$RUNNER_TEMP/api.log" || true
+          echo '--- worker ---'; cat "$RUNNER_TEMP/worker.log" || true
+          echo '--- web ---'; cat "$RUNNER_TEMP/web.log" || true
+
+      - name: Keep the site to look at
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: demo-check
+          path: ${{ runner.temp }}/site
+          if-no-files-found: ignore
+          retention-days: 7
