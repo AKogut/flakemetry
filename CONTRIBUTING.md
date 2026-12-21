@@ -152,6 +152,23 @@ merge made with the workflow's token starts no `push` workflow, so the run then 
 `main` needs. The rules are in `scripts/dependency-updates.mjs`, and CI runs their tests with
 `node --test 'scripts/**/*.test.mjs'`.
 
+## Scheduled runs
+
+A failure in a pull request is seen there. A failed scheduled run has no such place, so the
+[`scheduled-alert`](.github/workflows/scheduled-alert.yml) workflow watches every workflow that has a
+`schedule`. When a scheduled run does not succeed, it opens an issue with the job, the step, the run
+and the commit, and assigns it to the owner of the repository.
+
+- A workflow has one open issue at a time. The next failure adds a comment, and the next scheduled
+  run that succeeds closes it. So does the same run, when you start it again and it succeeds.
+- A run started by hand, by a push or by a pull request opens nothing. Neither does a run that was
+  cancelled because a newer one replaced it.
+- When you give a workflow a `schedule`, add its name to the list in `scheduled-alert.yml`. A test
+  fails until you do.
+
+To see what it says about one run, start the workflow by hand with the id of the run. It posts
+nothing unless you clear `dry-run`. The rules are in `scripts/scheduled-alert.mjs`.
+
 ## Code style
 
 - Code should read clearly on its own. Do not add comments that narrate what the code does.
