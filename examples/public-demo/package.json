@@ -7,8 +7,10 @@
   "scripts": {
     "backfill": "node backfill.mjs",
     "collect": "node collect.mjs",
+    "small-history": "node small-history.mjs",
     "load": "node load.mjs",
     "snapshot": "node snapshot.mjs",
+    "check-small-site": "node check-small-site.mjs",
     "test": "vitest run",
     "record": "node record-gif.mjs",
     "record:video": "node record-video.mjs"

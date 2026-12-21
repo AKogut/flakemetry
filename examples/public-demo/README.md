@@ -89,3 +89,32 @@ pnpm --filter flakemetry-public-demo snapshot /tmp/provisioned.json /tmp/site
 ```
 
 With `--limit 0` the saved analyses are shown and no model is called.
+
+## Checking a change
+
+[`demo-check.yml`](../../.github/workflows/demo-check.yml) builds the same site from a small history
+on every pull request that touches what the demo is made of. It replays 73 made-up runs instead of
+the real ones, needs no key and publishes nothing.
+
+[`lib/small-history.mjs`](lib/small-history.mjs) describes those runs. They are dated back from the
+moment the job starts, so every window has runs on any day. They hold what the checks of
+`snapshot.mjs` can get wrong: a test and a file named after the sign-in page, markup in the name of
+a test, a suite and a step, and the address of the dashboard in an error. One of the two saved
+analyses is under an old hash, so it has to move to the new one.
+
+`check-small-site.mjs` then checks that those names, the analyses and the main pages of each project
+are in the site, because a site with nothing in it has nothing to refuse. When a page of the
+dashboard changes, its list in [`lib/small-site.mjs`](lib/small-site.mjs) may have to change too.
+
+To run it, start the API, the worker and the dashboard on an empty database as above, then:
+
+```bash
+pnpm --filter flakemetry-public-demo small-history /tmp/small-history
+pnpm --filter flakemetry-public-demo load /tmp/small-history /tmp/provisioned.json
+pnpm --filter @flakemetry/worker demo-rca --history /tmp/small-history --limit 0
+pnpm --filter flakemetry-public-demo snapshot /tmp/provisioned.json /tmp/site
+pnpm --filter flakemetry-public-demo check-small-site /tmp/site
+```
+
+If the dashboard is not on port 3000 or the API not on 4000, set `DEMO_WEB_URL` and
+`FLAKEMETRY_ENDPOINT` for all five.
