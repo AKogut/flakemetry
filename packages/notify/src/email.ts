@@ -2,6 +2,7 @@ import { createTransport, type Transporter } from 'nodemailer'
 
 import { fieldsOf, type NotificationEvent } from './message'
 import type { SendResult } from './notifier'
+import { mailReason } from './reason'
 
 export interface EmailMessage {
   subject: string
@@ -63,12 +64,16 @@ export const createSmtpSender = (
   }),
 ): EmailSender => {
   return async (to, message) => {
-    await transport.sendMail({
-      from: config.from,
-      to,
-      subject: message.subject,
-      text: message.text,
-    })
+    try {
+      await transport.sendMail({
+        from: config.from,
+        to,
+        subject: message.subject,
+        text: message.text,
+      })
+    } catch (error) {
+      return { ok: false, status: 0, error: String(error), reason: mailReason(error) }
+    }
     return { ok: true, status: 200 }
   }
 }

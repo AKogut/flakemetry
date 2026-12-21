@@ -58,7 +58,7 @@ export const EXPORT_DATASETS: readonly ExportDataset[] = [
     table: 'notification_channel',
     filterColumn: 'project_id',
     keys: byId,
-    omit: ['secret', 'target'],
+    omit: ['secret', 'target', 'last_failure', 'test_state', 'test_requested_at'],
   },
   {
     name: 'ingest_token',

@@ -1,6 +1,13 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { lookup as dnsLookup } from 'node:dns/promises'
 
+import {
+  connectionReason,
+  PRIVATE_HOST_REASON,
+  PRIVATE_URL_REASON,
+  statusReason,
+  timeoutReason,
+} from './reason'
 import { addressInHost, isPublicAddress, isSafeWebhookUrl, WEBHOOK_TIMEOUT_MS } from './webhook'
 
 export const SIGNATURE_HEADER = 'x-flakemetry-signature'
@@ -79,6 +86,7 @@ export interface WebhookDelivery {
   ok: boolean
   status?: number
   error?: string
+  reason?: string
 }
 
 export interface PostToPublicUrlOptions {
@@ -94,16 +102,25 @@ export const postToPublicUrl = async (
   options: PostToPublicUrlOptions,
 ): Promise<WebhookDelivery> => {
   if (!isSafeWebhookUrl(options.url)) {
-    return { ok: false, error: 'url must be https and must not name a private address' }
+    return {
+      ok: false,
+      error: 'url must be https and must not name a private address',
+      reason: PRIVATE_URL_REASON,
+    }
   }
 
   const target = new URL(options.url)
   if (!(await resolvesToPublicAddress(target.hostname, options.lookup))) {
-    return { ok: false, error: 'hostname does not resolve or resolves to a private address' }
+    return {
+      ok: false,
+      error: 'hostname does not resolve or resolves to a private address',
+      reason: PRIVATE_HOST_REASON,
+    }
   }
 
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? WEBHOOK_TIMEOUT_MS)
+  const timeoutMs = options.timeoutMs ?? WEBHOOK_TIMEOUT_MS
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
 
   try {
     const response = await (options.fetchImpl ?? fetch)(options.url, {
@@ -116,19 +133,32 @@ export const postToPublicUrl = async (
       body: options.body,
     })
 
-    if (response.status >= 300 && response.status < 400) {
-      return { ok: false, status: response.status, error: 'redirects are not followed' }
+    const { status } = response
+    if (status >= 300 && status < 400) {
+      return {
+        ok: false,
+        status,
+        error: 'redirects are not followed',
+        reason: statusReason(status),
+      }
     }
     if (!response.ok) {
       // Read a little of the body for the operator, never enough to be a place to stash data,
       // and never parsed.
       const detail = await response.text().catch(() => '')
-      return { ok: false, status: response.status, error: detail.slice(0, MAX_RESPONSE_CHARS) }
+      return {
+        ok: false,
+        status,
+        error: detail.slice(0, MAX_RESPONSE_CHARS),
+        reason: statusReason(status),
+      }
     }
-    return { ok: true, status: response.status }
+    return { ok: true, status }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    return { ok: false, error: controller.signal.aborted ? 'timed out' : message }
+    return controller.signal.aborted
+      ? { ok: false, error: 'timed out', reason: timeoutReason(timeoutMs) }
+      : { ok: false, error: message, reason: connectionReason(error) }
   } finally {
     clearTimeout(timer)
   }

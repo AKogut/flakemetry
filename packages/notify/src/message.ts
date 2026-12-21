@@ -15,13 +15,15 @@ export const NOTIFICATION_TYPES: readonly NotificationType[] = [
   'ai_budget_spent',
 ]
 
+export const CHANNEL_TEST = 'channel_test'
+
 export interface NotificationField {
   label: string
   value: string
 }
 
 export interface NotificationEvent {
-  type: NotificationType
+  type: NotificationType | typeof CHANNEL_TEST
   projectId: string
   projectName?: string
   heading: string

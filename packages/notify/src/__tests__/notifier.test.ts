@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { formatDiscord } from '../discord'
 import type { EmailSender } from '../email'
-import type { NotificationEvent } from '../message'
+import { isNotificationType, NOTIFICATION_TYPES, type NotificationEvent } from '../message'
 import { type Channel, createDispatcher, type NotificationSender } from '../notifier'
 import type { Lookup } from '../outbound'
 import { formatSlack } from '../slack'
@@ -312,6 +312,117 @@ describe('createDispatcher', () => {
     await dispatcher.dispatch(flakyEvent)
 
     expect(errors).toHaveLength(1)
+  })
+})
+
+describe('what a dispatcher tells about each attempt', () => {
+  const failing: Channel = { ...slackChannel, id: 'db:failing', webhookUrl: 'https://down.test/x' }
+  const send: NotificationSender = async (url) =>
+    url === failing.webhookUrl
+      ? { ok: false, status: 404, reason: 'the server answered 404' }
+      : { ok: true, status: 200 }
+
+  it('names the channel and why it failed, for every channel it tried', async () => {
+    const attempts: [string, string | null][] = []
+    const dispatcher = createDispatcher({
+      channels: [failing, slackChannel, { ...slackChannel, id: 'other', types: ['rca_ready'] }],
+      send,
+      onAttempt: (channel, { failure }) => {
+        attempts.push([channel.id, failure])
+      },
+    })
+
+    await dispatcher.dispatch(flakyEvent)
+
+    expect(attempts).toEqual([
+      ['db:failing', 'the server answered 404'],
+      ['slack-1', null],
+    ])
+  })
+
+  it('does not wait for the one it tells', async () => {
+    const reached: string[] = []
+    const dispatcher = createDispatcher({
+      channels: [failing, slackChannel],
+      send: async (url) => {
+        reached.push(url)
+        return { ok: true, status: 200 }
+      },
+      onAttempt: () => new Promise(() => undefined),
+    })
+
+    await dispatcher.dispatch(flakyEvent)
+
+    expect(reached).toEqual([failing.webhookUrl, slackChannel.webhookUrl])
+  })
+
+  it.each([
+    [
+      'throws',
+      (): void => {
+        throw new Error('no database')
+      },
+    ],
+    ['rejects', () => Promise.reject(new Error('no database'))],
+  ])('goes on when the one it tells %s', async (_name, onAttempt) => {
+    const errors: string[] = []
+    const reached: string[] = []
+    const dispatcher = createDispatcher({
+      channels: [slackChannel, { ...slackChannel, id: 'slack-2' }],
+      send: async (url) => {
+        reached.push(url)
+        return { ok: true, status: 200 }
+      },
+      onAttempt,
+      onError: (error) => errors.push(String(error)),
+    })
+
+    await expect(dispatcher.dispatch(flakyEvent)).resolves.toBeUndefined()
+    await vi.waitFor(() => expect(errors).toEqual(Array(2).fill('Error: no database')))
+
+    expect(reached).toHaveLength(2)
+  })
+})
+
+describe('sending to one channel', () => {
+  it('ignores the events the channel chose and the window for repeats', async () => {
+    const send = vi.fn<NotificationSender>(async () => ({ ok: true, status: 200 }))
+    const { sendTo } = createDispatcher({ channels: [], send })
+    const event: NotificationEvent = { ...flakyEvent, type: 'channel_test' }
+
+    expect(await sendTo(slackChannel, event)).toEqual({ failure: null })
+    expect(await sendTo(slackChannel, event)).toEqual({ failure: null })
+
+    expect(send).toHaveBeenCalledTimes(2)
+  })
+
+  it('answers with a failure instead of rejecting, whatever goes wrong', async () => {
+    const errors: string[] = []
+    const { sendTo } = createDispatcher({
+      channels: [],
+      send: async () => {
+        throw new Error('cable cut')
+      },
+      onError: (error) => errors.push(String(error)),
+    })
+
+    expect(await sendTo(slackChannel, flakyEvent)).toEqual({
+      failure: 'the message could not be sent',
+    })
+    expect(errors).toEqual(['Error: cable cut'])
+  })
+
+  it('never sends a test as one of the events a channel takes', async () => {
+    const send = vi.fn<NotificationSender>(async () => ({ ok: true, status: 200 }))
+    const everything: Channel = { ...slackChannel, types: NOTIFICATION_TYPES }
+
+    await createDispatcher({ channels: [everything], send }).dispatch({
+      ...flakyEvent,
+      type: 'channel_test',
+    })
+
+    expect(isNotificationType('channel_test')).toBe(false)
+    expect(send).not.toHaveBeenCalled()
   })
 })
 

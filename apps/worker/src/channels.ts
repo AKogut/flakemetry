@@ -1,11 +1,13 @@
 import type { PrismaClient } from '@flakemetry/db'
 import {
+  type Attempt,
   type Channel,
   type ChannelKind,
   isNotificationType,
   NOTIFICATION_TYPES,
   type NotificationType,
 } from '@flakemetry/notify'
+import { recordChannelAttempt } from '@flakemetry/queries'
 
 import type { ProjectChannelLoader, ProjectNameLoader } from './notify'
 
@@ -17,7 +19,7 @@ const CHANNEL_KINDS: readonly string[] = [
   'webhook',
 ] satisfies ChannelKind[]
 
-const isChannelKind = (kind: string): kind is ChannelKind => CHANNEL_KINDS.includes(kind)
+export const isChannelKind = (kind: string): kind is ChannelKind => CHANNEL_KINDS.includes(kind)
 
 export interface ChannelRow {
   id: string
@@ -25,6 +27,19 @@ export interface ChannelRow {
   target: string
   events: string[]
   secret?: string | null
+}
+
+const ROW_ID = 'db:'
+
+export const toChannel = (row: ChannelRow): Channel => {
+  const types = row.events.filter(isNotificationType) as NotificationType[]
+  return {
+    id: `${ROW_ID}${row.id}`,
+    kind: row.kind as ChannelKind,
+    webhookUrl: row.target,
+    types: types.length > 0 ? types : NOTIFICATION_TYPES,
+    ...(row.secret ? { secret: row.secret } : {}),
+  }
 }
 
 export const mapChannelRows = (rows: readonly ChannelRow[]): Channel[] =>
@@ -37,16 +52,14 @@ export const mapChannelRows = (rows: readonly ChannelRow[]): Channel[] =>
         row.target.length > 0 &&
         (row.kind !== 'webhook' || Boolean(row.secret)),
     )
-    .map((row) => {
-      const types = row.events.filter(isNotificationType) as NotificationType[]
-      return {
-        id: `db:${row.id}`,
-        kind: row.kind as ChannelKind,
-        webhookUrl: row.target,
-        types: types.length > 0 ? types : NOTIFICATION_TYPES,
-        ...(row.secret ? { secret: row.secret } : {}),
-      }
-    })
+    .map(toChannel)
+
+export const createAttemptRecorder =
+  (prisma: PrismaClient) =>
+  async (channel: Channel, { failure }: Attempt): Promise<void> => {
+    if (!channel.id.startsWith(ROW_ID)) return
+    await recordChannelAttempt(prisma, { channelId: channel.id.slice(ROW_ID.length), failure })
+  }
 
 export const createProjectNameLoader =
   (prisma: PrismaClient): ProjectNameLoader =>

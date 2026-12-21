@@ -202,16 +202,21 @@ model Project {
 }
 
 model NotificationChannel {
-  id        String   @id @default(uuid()) @db.Uuid
-  orgId     String   @map("org_id") @db.Uuid
-  projectId String   @map("project_id") @db.Uuid
-  kind      String
-  target    String
-  secret    String?
-  events    String[]
-  enabled   Boolean  @default(true)
-  source    String   @default("dashboard")
-  createdAt DateTime @default(now()) @map("created_at")
+  id              String    @id @default(uuid()) @db.Uuid
+  orgId           String    @map("org_id") @db.Uuid
+  projectId       String    @map("project_id") @db.Uuid
+  kind            String
+  target          String
+  secret          String?
+  events          String[]
+  enabled         Boolean   @default(true)
+  source          String    @default("dashboard")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  lastDeliveredAt DateTime? @map("last_delivered_at")
+  lastAttemptAt   DateTime? @map("last_attempt_at")
+  lastFailure     String?   @map("last_failure")
+  testState       String?   @map("test_state")
+  testRequestedAt DateTime? @map("test_requested_at")
 
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
