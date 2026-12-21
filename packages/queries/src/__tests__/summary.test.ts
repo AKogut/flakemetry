@@ -1,6 +1,7 @@
+import type { RunSummary } from '@flakemetry/contracts'
 import { describe, expect, it } from 'vitest'
 
-import { renderPrComment, type RunSummary } from '../summary'
+import { renderPrComment } from '../summary'
 
 const summary = (title: string, filePath: string): RunSummary => ({
   commitSha: 'deadbeefcafe',

@@ -1,25 +1,9 @@
-import { RESOURCE_ATTR } from '@flakemetry/contracts'
+import { type CommitProgress, RESOURCE_ATTR, type ShardGap } from '@flakemetry/contracts'
 import { storedName } from '@flakemetry/core'
 import { Prisma, type PrismaClient } from '@flakemetry/db'
 
 const LISTED_SHARDS = 20
 const QUIET_TRACE = '5 minutes'
-
-export interface ShardGap {
-  variant: string | null
-  total: number
-  missing: number[]
-  missingCount: number
-}
-
-export interface CommitProgress {
-  complete: boolean
-  waiting: boolean
-  queuedBatches: number
-  failedBatches: number
-  missingShards: ShardGap[]
-  reason: string | null
-}
 
 export interface ShardPosition {
   shardIndex: number | null

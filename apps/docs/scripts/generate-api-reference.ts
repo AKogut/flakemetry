@@ -6,20 +6,22 @@ const AUTH_LABELS: Record<string, string> = {
   none: 'none',
   'ingest-token': 'project token with the `ingest` scope (`Authorization: Bearer …`)',
   'read-token': 'project token with the `read` scope (`Authorization: Bearer …`)',
+  'ingest-or-read-token':
+    'project token with the `ingest` or the `read` scope (`Authorization: Bearer …`)',
   'quarantine-token': 'project token with the `quarantine` scope (`Authorization: Bearer …`)',
   'any-token': 'any project token, whatever its scopes (`Authorization: Bearer …`)',
 }
 
 import {
+  API_ERROR,
   OTLP_GRPC,
   REST_ENDPOINTS,
+  type RestBody,
   type RestEndpoint,
+  restJsonSchema,
   restParameters,
   TRPC_PROCEDURES,
 } from '@flakemetry/contracts'
-import type { ZodTypeAny } from 'zod'
-import { z } from 'zod'
-
 interface JsonSchemaNode {
   type?: string | string[]
   description?: string
@@ -30,13 +32,25 @@ interface JsonSchemaNode {
   properties?: Record<string, JsonSchemaNode>
   required?: string[]
   anyOf?: JsonSchemaNode[]
-  allOf?: JsonSchemaNode[]
+  oneOf?: JsonSchemaNode[]
   additionalProperties?: boolean | JsonSchemaNode
   $ref?: string
+  $defs?: Record<string, JsonSchemaNode>
 }
+
+const ownName = (node: JsonSchemaNode): string | undefined => {
+  const name = node.$ref?.split('/').at(-1)
+  return name?.startsWith('__') ? undefined : name
+}
+
+const answers = new Map<string, JsonSchemaNode>()
+
+const linkTo = (name: string): string => `[\`${name}\`](#${name.toLowerCase()})`
 
 const describeType = (node: JsonSchemaNode | undefined): string => {
   if (!node) return 'unknown'
+  const name = ownName(node)
+  if (name && answers.has(name)) return linkTo(name)
   if (node.enum) return node.enum.map((value) => `\`${JSON.stringify(value)}\``).join(' \\| ')
   if (node.const !== undefined) return `\`${JSON.stringify(node.const)}\``
   if (node.anyOf) {
@@ -45,36 +59,52 @@ const describeType = (node: JsonSchemaNode | undefined): string => {
     return nullable ? `${parts.join(' \\| ')} \\| null` : parts.join(' \\| ')
   }
   if (node.$ref) return 'object'
-  if (node.type === 'array') return `${describeType(node.items)}[]`
+  if (node.type === 'array') {
+    const item = describeType(node.items)
+    return item.includes(' ') && !item.startsWith('string (') ? `(${item})[]` : `${item}[]`
+  }
   if (node.type === 'object') return 'object'
   if (Array.isArray(node.type)) return node.type.join(' \\| ')
   if (node.format === 'date-time' || node.format === 'uuid') return `string (${node.format})`
   return node.type ?? 'unknown'
 }
 
-const fieldTable = (name: string, schema: ZodTypeAny): string => {
-  const json = z.toJSONSchema(schema, {
-    io: 'input',
-    unrepresentable: 'any',
-  }) as JsonSchemaNode
-  const properties = json.properties
-  if (!properties) return ''
+const noteOf = (node: JsonSchemaNode): string =>
+  node.description ?? node.anyOf?.find((option) => option.description)?.description ?? ''
 
-  const required = new Set(json.required ?? [])
-  const rows = Object.entries(properties).map(([field, node]) => {
-    const requiredMark = required.has(field) ? 'yes' : 'no'
-    const description = node.description ?? ''
-    return `| \`${field}\` | ${describeType(node)} | ${requiredMark} | ${description} |`
-  })
-
-  return [
-    `**${name}**`,
-    '',
-    '| Field | Type | Required | Notes |',
+const fieldsTable = (
+  { properties = {}, required = [] }: JsonSchemaNode,
+  requiredColumn: string,
+): string =>
+  [
+    `| Field | Type | ${requiredColumn} | Notes |`,
     '| --- | --- | --- | --- |',
-    ...rows,
-    '',
+    ...Object.entries(properties).map(
+      ([field, node]) =>
+        `| \`${field}\` | ${describeType(node)} | ${required.includes(field) ? 'yes' : 'no'} | ${noteOf(node)} |`,
+    ),
   ].join('\n')
+
+const fieldTable = ({ name, schema }: RestBody): string => {
+  const json: JsonSchemaNode = restJsonSchema(schema, 'input')
+  return json.properties ? [`**${name}**`, '', fieldsTable(json, 'Required'), ''].join('\n') : ''
+}
+
+const optionsOf = (node: JsonSchemaNode): JsonSchemaNode[] =>
+  [node, ...(node.oneOf ?? []), ...(node.anyOf ?? [])].filter((option) => option.properties)
+
+const collectAnswer = ({ name, schema }: RestBody): void => {
+  const { $defs = {}, ...json } = restJsonSchema(schema, 'output') as JsonSchemaNode
+  for (const [own, node] of [[name, json] as const, ...Object.entries($defs)]) {
+    const isDescribed = optionsOf(node).length > 0 || node.anyOf?.some(ownName)
+    if (isDescribed && !own.startsWith('__')) answers.set(own, node)
+  }
+}
+
+const answerSection = ([name, node]: [string, JsonSchemaNode]): string => {
+  const tables = optionsOf(node).map((option) => fieldsTable(option, 'Always there'))
+  const body = tables.length > 0 ? tables.join('\n\nor\n\n') : describeType(node)
+  return [`#### \`${name}\``, '', body, ''].join('\n')
 }
 
 const parameterTable = (endpoint: RestEndpoint): string[] => {
@@ -104,6 +134,9 @@ const endpointSection = (endpoint: RestEndpoint): string => {
     ...parameterTable(endpoint),
     `**Returns:** ${endpoint.response}`,
     '',
+    ...(endpoint.answer && answers.has(endpoint.answer.name)
+      ? [`**Body:** ${linkTo(endpoint.answer.name)}`, '']
+      : []),
     ...Object.entries(endpoint.errors ?? {}).flatMap(([status, reason]) => [
       `**\`${status}\`:** ${reason}`,
       '',
@@ -120,10 +153,16 @@ const endpointSection = (endpoint: RestEndpoint): string => {
         '',
       )
     }
-    lines.push(fieldTable(endpoint.request.name, endpoint.request.schema))
+    lines.push(fieldTable(endpoint.request))
   }
   return lines.join('\n')
 }
+
+for (const { answer, errorAnswer } of REST_ENDPOINTS) {
+  if (answer) collectAnswer(answer)
+  if (errorAnswer) collectAnswer(errorAnswer)
+}
+collectAnswer(API_ERROR)
 
 const render = (): string =>
   [
@@ -151,7 +190,16 @@ const render = (): string =>
     'An endpoint that takes the id of a run, a test or an execution answers `404` when the id is not a',
     'UUID. Every `429` has a `Retry-After` header with the number of seconds to wait.',
     '',
+    `An error has the body ${linkTo(API_ERROR.name)}. The same description for a machine is at`,
+    '`/openapi.json` of your server, in OpenAPI 3.1. It needs no token, so a client can be generated',
+    'from it, such as the types of `npx openapi-typescript https://<your-api>/openapi.json -o api.ts`.',
+    '',
     ...REST_ENDPOINTS.map(endpointSection),
+    '### What the answers hold',
+    '',
+    'A later release can add a field to an answer, so a client has to ignore the fields it does not know.',
+    '',
+    ...[...answers].map(answerSection),
     '## OTLP over gRPC',
     '',
     `With \`FLAKEMETRY_OTLP_GRPC_PORT\` set, ${OTLP_GRPC.conventionalPort} by convention, the API also serves`,
@@ -181,7 +229,7 @@ const render = (): string =>
         '',
         procedure.summary,
         '',
-        procedure.input ? fieldTable(procedure.input.name, procedure.input.schema) : '',
+        procedure.input ? fieldTable(procedure.input) : '',
       ].join('\n'),
     ),
   ].join('\n')

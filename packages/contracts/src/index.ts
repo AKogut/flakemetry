@@ -1,4 +1,5 @@
 export * from './allure'
+export * from './answers'
 export * from './common'
 export * from './config'
 export * from './entities/error-signature'

@@ -1,42 +1,17 @@
-import { type JsonRecord, type ReasonCode, testLabel } from '@flakemetry/contracts'
-import type { CiProvider, PrismaClient, RunStatus } from '@flakemetry/db'
-
-import { fitComment } from './comment'
 import {
   type CommitProgress,
-  findUnreportedBatches,
-  isOutsideCi,
-  progressOf,
-  shardKeyOf,
-} from './commit-progress'
+  type JsonRecord,
+  type ReasonCode,
+  type RunSummary,
+  type RunSummaryTest,
+  testLabel,
+} from '@flakemetry/contracts'
+import type { CiProvider, PrismaClient } from '@flakemetry/db'
+
+import { fitComment } from './comment'
+import { findUnreportedBatches, isOutsideCi, progressOf, shardKeyOf } from './commit-progress'
 import { codeCell, inlineCode } from './markdown'
 import { variantOf } from './params'
-
-export interface RunSummaryTest {
-  testIdentityId: string
-  filePath: string
-  suite: string
-  title: string
-  variant: string | null
-  params: JsonRecord | null
-  status: 'fail' | 'flaky'
-  errorMessage: string | null
-  score: number | null
-  quarantined: boolean
-  topReason: string | null
-  knownIssueRef: string | null
-}
-
-export interface RunSummary {
-  commitSha: string
-  branch: string
-  prNumber: number | null
-  runStatus: RunStatus
-  failed: number
-  flaky: number
-  tests: RunSummaryTest[]
-  progress: CommitProgress
-}
 
 const PR_COMMENT_MARKER = '<!-- flakemetry:pr-comment -->'
 

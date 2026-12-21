@@ -1,37 +1,12 @@
-import { testLabel } from '@flakemetry/contracts'
+import { type GateStrictness, type GateTest, type PrGate, testLabel } from '@flakemetry/contracts'
 import { storedName } from '@flakemetry/core'
-import type { PrismaClient, RunStatus } from '@flakemetry/db'
+import type { PrismaClient } from '@flakemetry/db'
 
 import { fitComment } from './comment'
-import type { CommitProgress } from './commit-progress'
 import { codeCell, inlineCode } from './markdown'
-import { getRunSummaryByCommit, incompleteNote, type RunSummaryTest } from './summary'
+import { getRunSummaryByCommit, incompleteNote } from './summary'
 
 const DAY_MS = 24 * 60 * 60 * 1000
-
-export type GateStrictness = 'off' | 'new' | 'any'
-export type GateClassification = 'new_failure' | 'known_flake'
-export type GateVerdict = 'pass' | 'block'
-
-export interface GateTest extends RunSummaryTest {
-  classification: GateClassification
-  baseFailRate: number
-  baseSampleSize: number
-}
-
-export interface PrGate {
-  commitSha: string
-  branch: string
-  baseBranch: string
-  prNumber: number | null
-  runStatus: RunStatus
-  newFailures: number
-  knownFlakes: number
-  strictness: GateStrictness
-  verdict: GateVerdict
-  tests: GateTest[]
-  progress: CommitProgress
-}
 
 export interface PrGateOptions {
   baseBranch: string

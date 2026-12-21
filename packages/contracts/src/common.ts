@@ -4,7 +4,7 @@ export const CONTRACT_VERSION = '0.1.0'
 
 export const idSchema = z.string().uuid()
 export const timestampSchema = z.coerce.date()
-export const commitShaSchema = z.string().regex(/^[0-9a-f]{7,40}$/i)
+export const commitShaSchema = z.string().regex(/^[0-9a-fA-F]{7,40}$/)
 export const UNKNOWN_COMMIT = '0000000'
 export const isKnownCommit = (commitSha: string): boolean => !/^0+$/.test(commitSha)
 export const storableTextSchema = z
@@ -28,16 +28,20 @@ export const runTriggerSchema = z.enum(['push', 'pull_request', 'schedule', 'man
 export type JsonValue =
   string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue }
 
-export const jsonValueSchema: z.ZodType<JsonValue> = z.lazy(() =>
-  z.union([
-    z.string(),
-    z.number(),
-    z.boolean(),
-    z.null(),
-    z.array(jsonValueSchema),
-    z.record(z.string(), jsonValueSchema),
-  ]),
-)
+export const JSON_VALUE_ID = 'JsonValue'
+
+export const jsonValueSchema: z.ZodType<JsonValue> = z
+  .lazy(() =>
+    z.union([
+      z.string(),
+      z.number(),
+      z.boolean(),
+      z.null(),
+      z.array(jsonValueSchema),
+      z.record(z.string(), jsonValueSchema),
+    ]),
+  )
+  .meta({ id: JSON_VALUE_ID })
 
 export const MAX_NESTING = 200
 

@@ -237,7 +237,9 @@ additive: the self-hosted upgrade path is "rebuild and restart", with no manual 
 
 **A REST route.** Describe it in `REST_ENDPOINTS` (`packages/contracts/src/rest.ts`) and
 register it in `apps/api`. The API reference and `/openapi.json` are generated from that
-table, and a test fails if the table and the registered routes disagree.
+table, and a test fails if the table and the registered routes disagree. Describe the body of its
+answer in `answer`: the API tests fail when an answer has a field, a type or a status that the
+description does not, and `answers.test.ts` needs a request and data that fill every field.
 
 **A notification event.** Add it to `NOTIFICATION_EVENTS` in `packages/contracts` and
 `NOTIFICATION_TYPES` in `packages/notify` (a test keeps them equal), emit it from the worker,
