@@ -88,7 +88,7 @@ describe.skipIf(!hasDb)('analyzer plugins', () => {
       plugin: 'slow-outlier',
       identity: { title: 'pays by card' },
     })
-    expect(raised[0]?.message).toMatch(/took 4\.0s, 5\.0× its median of 0\.8s/)
+    expect(raised[0]?.message).toMatch(/took 4\.0s, 5\.0× its median of 800ms/)
 
     await processJob(prisma, run(7, { 'pays by card': 820, 'applies a coupon': 700 }), ctx)
     expect(await signalsFor(tenant.projectId)).toEqual([])

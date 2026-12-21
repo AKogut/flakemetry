@@ -490,7 +490,7 @@ export default async function TestDetailPage({
                             <ActionForm action={unmergeTestIdentity}>
                               <input type="hidden" name="projectId" value={projectId} />
                               <input type="hidden" name="testId" value={testId} />
-                              <button type="submit" className="btn btn-ghost">
+                              <button type="submit" className="btn btn-secondary">
                                 undo merge
                               </button>
                             </ActionForm>
@@ -508,7 +508,7 @@ export default async function TestDetailPage({
                               name="fingerprint"
                               value={stitch.fromFingerprint}
                             />
-                            <button type="submit" className="btn btn-ghost">
+                            <button type="submit" className="btn btn-secondary">
                               split
                             </button>
                           </ActionForm>
@@ -562,7 +562,7 @@ export default async function TestDetailPage({
                     </option>
                   ))}
                 </FormSelect>
-                <button type="submit" className="btn btn-ghost">
+                <button type="submit" className="btn btn-secondary">
                   merge
                 </button>
               </ActionForm>
