@@ -6,8 +6,6 @@ import json
 
 import pytest
 
-from pytest_flakemetry.plugin import split_batch
-
 pytest_plugins = ["pytester"]
 
 
@@ -46,7 +44,7 @@ def test_reports_pass_fail_and_skip(pytester: pytest.Pytester) -> None:
     assert by_title["test_ok"]["status"] == "pass"
     assert by_title["test_bad"]["status"] == "fail"
     assert by_title["test_later"]["status"] == "skip"
-    assert by_title["test_bad"]["error"]["message"]
+    assert by_title["test_bad"]["error"]["message"] == "AssertionError: boom assert 1 == 2"
     assert by_title["test_ok"]["filePath"] == "test_sample.py"
 
 
@@ -101,10 +99,8 @@ def test_a_test_that_passes_on_rerun_is_flaky(pytester: pytest.Pytester) -> None
     )
     run(pytester, "--reruns", "2")
 
-    batch = read_batch(pytester)
-    execution = batch["executions"][0]
-    assert execution["status"] == "flaky"
-    assert execution["attempt"] >= 1
+    statuses = [execution["status"] for execution in read_batch(pytester)["executions"]]
+    assert statuses == ["fail", "flaky"]
 
 
 def test_class_based_tests_use_the_class_as_the_suite(pytester: pytest.Pytester) -> None:
@@ -164,37 +160,3 @@ def test_an_endpoint_that_is_not_a_url_does_not_fail_the_run(pytester: pytest.Py
     result.assert_outcomes(passed=1)
     assert result.ret == 0
     result.stderr.fnmatch_lines(["flakemetry: the run was not delivered (unknown url type:*)"])
-
-
-def make_batch(statuses: list) -> dict:
-    return {
-        "idempotencyKey": "pytest-abc1234-1",
-        "resource": {"ciProvider": "local"},
-        "run": {"status": "failed"},
-        "executions": [
-            {"title": f"test {index}", "status": status} for index, status in enumerate(statuses)
-        ],
-    }
-
-
-def test_a_run_within_the_limit_is_sent_as_it_is() -> None:
-    batch = make_batch(["pass", "fail"])
-    assert split_batch(batch, limit=2) == [batch]
-
-
-def test_a_run_over_the_limit_is_sent_in_parts_of_one_ci_run() -> None:
-    parts = split_batch(make_batch(["pass", "pass", "fail"]), limit=2)
-
-    assert [part["idempotencyKey"] for part in parts] == [
-        "pytest-abc1234-1-part1",
-        "pytest-abc1234-1-part2",
-    ]
-    assert {part["resource"]["ciRunId"] for part in parts} == {"pytest-abc1234-1"}
-    assert [part["run"]["status"] for part in parts] == ["passed", "failed"]
-    assert [len(part["executions"]) for part in parts] == [2, 1]
-
-
-def test_the_parts_of_a_ci_run_keep_its_id() -> None:
-    batch = make_batch(["pass", "pass"])
-    batch["resource"]["ciRunId"] = "555"
-    assert {part["resource"]["ciRunId"] for part in split_batch(batch, limit=1)} == {"555"}

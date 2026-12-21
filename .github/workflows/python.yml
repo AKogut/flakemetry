@@ -84,8 +84,14 @@ jobs:
 
           def test_fails():
               assert 1 == 2
+
+          tries = []
+
+          def test_passes_on_a_retry():
+              tries.append(1)
+              assert len(tries) == 2, "not yet"
           PY
-          cd /tmp/sample && pytest -q --flakemetry-output /tmp/sample/batch.json || true
+          cd /tmp/sample && pytest -q --reruns 1 --flakemetry-output /tmp/sample/batch.json || true
 
       - name: Validate the emitted batch against the TypeScript contract
         working-directory: .

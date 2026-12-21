@@ -9,6 +9,7 @@ from typing import Any, Callable, Dict, Iterator, List, Optional
 import pytest
 
 SERVER_LIMIT = 8 * 1024 * 1024
+CI_VARIABLES = ("FLAKEMETRY_", "GITHUB_", "GITLAB_", "CI_", "CIRCLE", "JENKINS_")
 
 
 class IngestServer:
@@ -59,7 +60,7 @@ class IngestServer:
 @pytest.fixture(autouse=True)
 def outside_ci(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in list(os.environ):
-        if name.startswith(("FLAKEMETRY_", "GITHUB_")):
+        if name.startswith(CI_VARIABLES):
             monkeypatch.delenv(name)
 
 
