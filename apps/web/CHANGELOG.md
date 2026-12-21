@@ -1,5 +1,48 @@
 # @flakemetry/web
 
+## 0.2.0
+
+### Minor Changes
+
+- 12a8432: The page Notifications shows whether a channel works. Before, a channel with a wrong address or without mail settings looked like one that works, and only the log of the worker knew.
+  
+  - **Send test.** An owner or an admin can send a test message to any channel and sees within seconds whether it arrived. The worker sends it, so it takes the same way as a real message. The limit is one test in ten seconds for a channel, and each one is in the audit log.
+  - **State.** For each channel the page shows when a message was last delivered, and that the last one failed. Owners and admins also see why, for example `the server answered 404` or `no SMTP settings on the worker`. No address and no secret is in it.
+  - **Signed webhooks.** A test is a signed delivery with the event `channel_test`. A receiver that acts on every event it gets should skip this one.
+  
+  Update the worker together with the dashboard. An older worker does not know about tests, and the page then says that no worker took the test.
+
+### Patch Changes
+
+- 9564ecc: The audit log names who did it, also after they left the workspace, and whom or what an entry is about: the person, token, invitation, team or test instead of an id nobody can look up. A deleted notification channel leaves its kind. Entries older than the first page are now a click away; the page used to end after 200.
+- ba5997e: The menu of the dashboard marks the open page, also for screen readers. Tests that differ only in their parameters show them on every list. Long names stay inside the page. A date in another year names the year. The runs list calls its numbers attempts, which they are, and names each one. When a run could not be processed or a deletion failed, only owners and admins see the technical reason, so a visitor of a public project no longer reads the text of a database error.
+- 8c9d4ee: The address of a webhook cannot hold a name and a password (`https://user:password@host`) any more. No message ever arrived at such an address, because a request cannot be sent to it, and each attempt wrote the whole address into the log of the worker. The dashboard refuses it now, and the page Notifications says what is wrong with one that is already stored.
+- 59c4c3c: An address or a request with a value nobody can use gets a normal answer instead of an error of the server. The Runs page shows the newest runs when its address holds a broken `cursor` or `branch`, and the sign-in page opens when `next` is in the address twice. The API answers `400` to text with a NUL character in the reason of a quarantine and in the channels of `flakemetry.yml`, and says in words which parameter is wrong.
+  
+  When the API does fail, for example because it cannot reach its database, the answer is `internal_error` with the id of the request, and the reason is in the log under that id. Before, the answer held the text of the database driver.
+- f142d8a: The Policy page shows for every setting which value applies and where it comes from. Eight settings did not say it: when a `FLAKEMETRY_*` variable on the server overrode the CI cost, the developer cost, the minutes lost or the tracker settings, the page kept showing the saved value and never said that it had no effect. It now names the variable. The page also says that retention works the other way round: there the variable is only the default. The Data page shows how long artifacts are really kept, which is never shorter than the executions they belong to.
+- 8c9d4ee: On the page of a test, the buttons that split a test, merge one into it or undo a merge look like the secondary actions they are. They had no style of their own and were as loud as the main button of the page.
+- 991183b: The menu of a project has a Settings group, which is where the guides and the command line send people. The Usage page links back to the projects.
+- b99b47d: The Ingest tokens page can make a token with the quarantine scope. `flakemetry quarantine` and `POST /v1/tests/:id/quarantine` ask for one, but the page only offered ingest and read, so nobody could use them. The form says what each scope is for, the list shows the scopes of every token, and a token with nothing ticked is refused instead of quietly getting ingest.
+- Updated dependencies [9d105cf]
+- Updated dependencies [9564ecc]
+- Updated dependencies [a2191fd]
+- Updated dependencies [12a8432]
+- Updated dependencies [2120a2d]
+- Updated dependencies [3032555]
+- Updated dependencies [3032555]
+- Updated dependencies [3032555]
+- Updated dependencies [8c9d4ee]
+- Updated dependencies [59c4c3c]
+- Updated dependencies [6edec2d]
+- Updated dependencies [f142d8a]
+  - @flakemetry/contracts@1.4.0
+  - @flakemetry/queries@0.1.0
+  - @flakemetry/notify@0.2.0
+  - @flakemetry/db@0.0.5
+  - @flakemetry/core@1.3.1
+  - @flakemetry/storage@0.0.15
+
 ## 0.1.0
 
 ### Minor Changes

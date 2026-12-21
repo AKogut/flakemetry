@@ -1,5 +1,26 @@
 # @flakemetry/vitest-reporter
 
+## 1.2.2
+
+### Patch Changes
+
+- 3032555: A run whose date cannot be real no longer spoils the lists. Before, a run in the year 1, which some tools write when they do not know the time, had no row in the health of suites, and a run in 2090 stayed the first in the list of runs for good.
+  
+  - **Reports.** A JUnit or Allure report with a time before the year 2000 or more than one day ahead of now counts as a report without a time, so it is dated by its upload. `flakemetry import` passes such a date over and takes the next one it knows. Real old dates are kept, so old history can still be imported.
+  - **API.** `POST /v1/ingest` and OTLP answer `400` for such a date, name the field or the span, and say to check the clock. A clock that is a few hours wrong is still accepted. A run that was accepted by an older version is still stored.
+  - **Reporters.** A run from a device whose clock was not set gets its time from its end or from the moment of the upload, so it is not refused.
+  
+  `@flakemetry/contracts` has the check as `isRealDate`.
+- e3598c9: When the storage refuses a screenshot, a video or a trace, `flakemetry upload` and the reporters say so and name its answer, for example `2 artifact(s) refused by the storage with status 403: SignatureDoesNotMatch`. Before, they said that the files were missing or too large.
+- Updated dependencies [9d105cf]
+- Updated dependencies [3032555]
+- Updated dependencies [3032555]
+- Updated dependencies [59c4c3c]
+- Updated dependencies [f142d8a]
+- Updated dependencies [e3598c9]
+  - @flakemetry/contracts@1.4.0
+  - @flakemetry/sdk@1.3.2
+
 ## 1.2.1
 
 ### Patch Changes

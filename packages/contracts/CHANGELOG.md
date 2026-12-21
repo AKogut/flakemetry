@@ -1,5 +1,26 @@
 # @flakemetry/contracts
 
+## 1.4.0
+
+### Minor Changes
+
+- 3032555: A run whose date cannot be real no longer spoils the lists. Before, a run in the year 1, which some tools write when they do not know the time, had no row in the health of suites, and a run in 2090 stayed the first in the list of runs for good.
+  
+  - **Reports.** A JUnit or Allure report with a time before the year 2000 or more than one day ahead of now counts as a report without a time, so it is dated by its upload. `flakemetry import` passes such a date over and takes the next one it knows. Real old dates are kept, so old history can still be imported.
+  - **API.** `POST /v1/ingest` and OTLP answer `400` for such a date, name the field or the span, and say to check the clock. A clock that is a few hours wrong is still accepted. A run that was accepted by an older version is still stored.
+  - **Reporters.** A run from a device whose clock was not set gets its time from its end or from the moment of the upload, so it is not refused.
+  
+  `@flakemetry/contracts` has the check as `isRealDate`.
+- 3032555: The API refuses what it cannot store. Parameters of a test and attributes of a step with more than 200 levels of objects and arrays inside each other get `400` with the path of the field. Before, they got `500`, or `202` and the run was lost. An OTLP trace id or span id of more than 128 characters gets `400` too, where it was `500` for a run that came in several exports. The limits are listed in the docs, under Usage and limits.
+
+### Patch Changes
+
+- 9d105cf: The gate works for a base branch with any name Git allows, such as `feature/#12-login` or `release+1`. Until now the server refused such a name and the GitHub Action skipped the pull request with a green step. `GET /v1/runs/gate` answers 400 for a `strictness` it does not know instead of taking `new`, and the GitHub Action refuses it before it asks: with `strictness: Any` it used to pass commits that `any` blocks.
+- 59c4c3c: An address or a request with a value nobody can use gets a normal answer instead of an error of the server. The Runs page shows the newest runs when its address holds a broken `cursor` or `branch`, and the sign-in page opens when `next` is in the address twice. The API answers `400` to text with a NUL character in the reason of a quarantine and in the channels of `flakemetry.yml`, and says in words which parameter is wrong.
+  
+  When the API does fail, for example because it cannot reach its database, the answer is `internal_error` with the id of the request, and the reason is in the log under that id. Before, the answer held the text of the database driver.
+- f142d8a: The Policy page shows for every setting which value applies and where it comes from. Eight settings did not say it: when a `FLAKEMETRY_*` variable on the server overrode the CI cost, the developer cost, the minutes lost or the tracker settings, the page kept showing the saved value and never said that it had no effect. It now names the variable. The page also says that retention works the other way round: there the variable is only the default. The Data page shows how long artifacts are really kept, which is never shorter than the executions they belong to.
+
 ## 1.3.0
 
 ### Minor Changes

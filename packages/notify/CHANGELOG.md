@@ -1,5 +1,22 @@
 # @flakemetry/notify
 
+## 0.2.0
+
+### Minor Changes
+
+- 12a8432: The page Notifications shows whether a channel works. Before, a channel with a wrong address or without mail settings looked like one that works, and only the log of the worker knew.
+  
+  - **Send test.** An owner or an admin can send a test message to any channel and sees within seconds whether it arrived. The worker sends it, so it takes the same way as a real message. The limit is one test in ten seconds for a channel, and each one is in the audit log.
+  - **State.** For each channel the page shows when a message was last delivered, and that the last one failed. Owners and admins also see why, for example `the server answered 404` or `no SMTP settings on the worker`. No address and no secret is in it.
+  - **Signed webhooks.** A test is a signed delivery with the event `channel_test`. A receiver that acts on every event it gets should skip this one.
+  
+  Update the worker together with the dashboard. An older worker does not know about tests, and the page then says that no worker took the test.
+
+### Patch Changes
+
+- a2191fd: A slow notification channel no longer holds up the others. The worker sent a message to one channel after another, so a mail server that took the connection and then went silent kept the Slack or Teams message of the same event back for up to ten minutes. Now every channel gets the message at the same time, and the worker gives a mail server a minute at most between two answers. A line about a failed message in the log of the worker starts with `notify:` once, not twice.
+- 8c9d4ee: The address of a webhook cannot hold a name and a password (`https://user:password@host`) any more. No message ever arrived at such an address, because a request cannot be sent to it, and each attempt wrote the whole address into the log of the worker. The dashboard refuses it now, and the page Notifications says what is wrong with one that is already stored.
+
 ## 0.1.1
 
 ### Patch Changes
