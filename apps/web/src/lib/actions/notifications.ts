@@ -2,10 +2,18 @@
 
 import { getPrismaClient } from '@flakemetry/db'
 import { generateWebhookSecret, isEmailAddress, isSafeWebhookUrl } from '@flakemetry/notify'
-import { canManage, recordAudit } from '@flakemetry/queries'
+import {
+  canManage,
+  CHANNEL_TEST_PAUSE_SECONDS,
+  recordAudit,
+  requestChannelTest,
+} from '@flakemetry/queries'
 import { revalidatePath } from 'next/cache'
+import { headers } from 'next/headers'
+import { redirect } from 'next/navigation'
 
 import { type FormState, refuse } from '../form-state'
+import { isId } from '../ids'
 import { NOTIFY_EVENTS } from '../notify-events'
 import { requireUser } from '../session'
 import { requireProjectAccess } from '../tenant'
@@ -61,6 +69,42 @@ export const createNotificationChannel = async (
   })
 
   revalidatePath(`/projects/${projectId}/settings/notifications`)
+  return null
+}
+
+export const testNotificationChannel = async (
+  _previous: FormState,
+  formData: FormData,
+): Promise<FormState> => {
+  const user = await requireUser()
+  const projectId = String(formData.get('projectId') ?? '')
+  const channelId = String(formData.get('channelId') ?? '')
+  const project = await requireProjectAccess(user.id, projectId)
+  if (!canManage(project.role)) throw new Error('only owners and admins can manage notifications')
+
+  const channel = isId(channelId)
+    ? await prisma.notificationChannel.findFirst({
+        where: { id: channelId, projectId },
+        select: { kind: true },
+      })
+    : null
+  if (!channel) return refuse(formData, 'This channel is no longer in the project.')
+  if (!(await requestChannelTest(prisma, { projectId, channelId }))) {
+    return refuse(formData, `Wait ${CHANNEL_TEST_PAUSE_SECONDS} seconds between two tests.`)
+  }
+  await recordAudit(prisma, {
+    orgId: project.orgId,
+    projectId,
+    actorId: user.id,
+    action: 'channel.tested',
+    target: channel.kind,
+    details: { channel: channelId },
+  })
+
+  const page = `/projects/${projectId}/settings/notifications`
+  revalidatePath(page)
+  const isSentByScript = (await headers()).has('next-action')
+  if (!isSentByScript) redirect(page)
   return null
 }
 
