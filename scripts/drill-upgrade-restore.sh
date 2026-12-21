@@ -7,7 +7,9 @@ cd "$(dirname "$0")/.."
 
 CURRENT=drill
 WORKDIR="$(mktemp -d)"
-export FLAKEMETRY_COMPOSE="docker compose -p flakemetry-drill -f deploy/compose/docker-compose.yml"
+SETTINGS="$WORKDIR/settings"
+printf '%s\n' POSTGRES_USER=drill_user POSTGRES_DB=drill_db S3_BUCKET=drill-artifacts > "$SETTINGS"
+export FLAKEMETRY_COMPOSE="docker compose -p flakemetry-drill -f deploy/compose/docker-compose.yml --env-file $SETTINGS"
 export WEB_DOMAIN=web.localhost API_DOMAIN=api.localhost ARTIFACTS_DOMAIN=artifacts.localhost
 export AUTH_SECRET=drill AUTH_GITHUB_ID=drill AUTH_GITHUB_SECRET=drill
 export POSTGRES_PASSWORD=drill MINIO_ROOT_USER=flakemetry MINIO_ROOT_PASSWORD=flakemetry-drill
@@ -17,7 +19,7 @@ compose() {
 }
 
 sql() {
-  compose exec -T postgres psql -U flakemetry -d flakemetry -qtAc "$1" </dev/null
+  compose exec -T postgres psql -U drill_user -d drill_db -qtAc "$1" </dev/null
 }
 
 fail() {
@@ -65,6 +67,19 @@ dump_into() {
   rm -rf "$1"
   sh deploy/backup/backup.sh "$1" >&2
   find "$1" -name '*.dump'
+}
+
+in_the_store() {
+  compose run --rm -T "${@:2}" --entrypoint /bin/sh createbuckets -c "
+    mc alias set local http://minio:9000 \"\$MINIO_ROOT_USER\" \"\$MINIO_ROOT_PASSWORD\" >/dev/null && $1" </dev/null
+}
+
+mirror_holds_the_artifact() {
+  in_the_store 'echo drill | mc pipe local/drill-artifacts/org/marker.txt'
+  FLAKEMETRY_BACKUP_MIRROR="$WORKDIR/mirror" sh deploy/backup/backup.sh "$WORKDIR/mirrored" ||
+    fail 'the artifacts were not mirrored'
+  grep -qx drill "$WORKDIR/mirror/org/marker.txt" || fail 'the mirror does not hold the artifact'
+  in_the_store 'rm -rf /work/mirror' -v "$WORKDIR:/work"
 }
 
 restore_must_fail() {
@@ -119,3 +134,8 @@ sql "insert into _prisma_migrations (id, checksum, migration_name, started_at) v
 unfinished="$(dump_into "$WORKDIR/unfinished")"
 sql "delete from _prisma_migrations where id = 'half'"
 restore_must_fail 'a dump whose migrations fail' "$unfinished"
+
+mirror_holds_the_artifact
+
+compose stop postgres
+if sh deploy/backup/verify.sh; then fail 'verify.sh counted the rows of a database that is stopped'; fi

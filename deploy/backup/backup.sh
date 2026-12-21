@@ -68,12 +68,14 @@ done
 
 if [ -n "${FLAKEMETRY_BACKUP_MIRROR:-}" ]; then
   MC_SERVICE="${FLAKEMETRY_MC_SERVICE:-createbuckets}"
-  BUCKET="${FLAKEMETRY_S3_BUCKET:-${S3_BUCKET:-flakemetry-artifacts}}"
+  BUCKET="${FLAKEMETRY_S3_BUCKET:-${S3_BUCKET:-}}"
   mkdir -p "$FLAKEMETRY_BACKUP_MIRROR"
   MIRROR="$(cd "$FLAKEMETRY_BACKUP_MIRROR" && pwd)"
-  echo "backup: mirroring artifacts from $BUCKET to $MIRROR"
-  $COMPOSE run --rm -T -v "$MIRROR:/mirror" -e "S3_BUCKET=$BUCKET" --entrypoint /bin/sh \
+  echo "backup: mirroring artifacts to $MIRROR"
+  $COMPOSE run --rm -T -v "$MIRROR:/mirror" -e "MIRROR_BUCKET=$BUCKET" --entrypoint /bin/sh \
     "$MC_SERVICE" -c \
-    'mc alias set local http://minio:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null &&
-     mc mirror --overwrite "local/$S3_BUCKET" /mirror' </dev/null
+    'BUCKET="${MIRROR_BUCKET:-${S3_BUCKET:-flakemetry-artifacts}}"
+     echo "backup: the bucket is $BUCKET"
+     mc alias set local http://minio:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null &&
+     mc mirror --overwrite "local/$BUCKET" /mirror' </dev/null
 fi

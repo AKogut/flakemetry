@@ -223,8 +223,10 @@ This stack has been run end to end — not only `docker compose config`:
 | OTLP over gRPC through Caddy | with this Caddyfile in `caddy:2-alpine` 2.11.9 and the api image, a collector's `otlp_grpc` exporter over TLS stored a run, and one split into four exports, identical to the same runs sent over HTTP; a client that failed 100 tokens while claiming the collector's address in `x-forwarded-for` was refused, and the collector was not |
 | The object store refuses unsigned requests | `403 AccessDenied` on a plain `GET` |
 
-That run built the images from source. Pulling the published images has not been run end to
-end yet, on either architecture.
+That run built the images from source. The published images were pulled and started on arm64 on
+2026-12-21, with a user, a database and a bucket of other names. Both apps answered `/health` through
+Caddy, the cron line of the runbook wrote a dump, and `restore.sh` brought back a row deleted after
+it. CI starts the published amd64 images of older releases in its restore drill.
 
 **A presigned upload is bound to the size it was issued for.** A body larger than the
 declared `sizeBytes` is refused with `403`, so a grant for a screenshot cannot be spent on a
