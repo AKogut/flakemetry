@@ -119,6 +119,60 @@ describe('computeErrorSignature', () => {
   })
 
   it.each([
+    [
+      'a Java object',
+      'expected:<com.app.User@1a2b3c4> but was:<null>',
+      'expected:<com.app.User@5e9f23b4> but was:<null>',
+    ],
+    [
+      'a Java object at the end of a sentence',
+      'Cannot save com.app.User@1a2b3c4.',
+      'Cannot save com.app.User@61664211.',
+    ],
+    [
+      'a Java array',
+      'arrays differ: [I@6d06d69c, [Ljava.lang.String;@7852e922',
+      'arrays differ: [I@4e25154f, [Ljava.lang.String;@70dea4e',
+    ],
+    [
+      'an id of MongoDB',
+      'User 507f1f77bcf86cd799439011 not found',
+      'User 65a1f0c2e4b0d73f1c9a8e21 not found',
+    ],
+    [
+      'the SHA of a commit',
+      'no commit 1a93d1d73eee3f6b31985e06d3bcf0bd49bc7392',
+      'no commit 8c9d4ee62aec01000ea4975c771782bc839d4dae',
+    ],
+    [
+      'a trace id inside a name',
+      'no file trace_4bf92f3577b34da6a3ce929d0e0e4736.json',
+      'no file trace_0AF7651916CD43DD8448EB211C80319C.json',
+    ],
+  ])('does not split a failure on %s', (_, first, second) => {
+    const [a, b] = [computeErrorSignature(first), computeErrorSignature(second)]
+    expect(a).toMatchObject({ normalizedHash: b.normalizedHash, template: b.template })
+    expect(computeErrorSignature('boom', first).normalizedHash).toBe(
+      computeErrorSignature('boom', second).normalizedHash,
+    )
+  })
+
+  it.each([
+    ['two mailboxes', 'no mail for a@facade.com', 'no mail for a@decade.com'],
+    ['two hosts', 'ssh root@db failed', 'ssh root@cafe failed'],
+    ['two words', 'the facade is gone', 'the decade is gone'],
+    ['two annotations', '@BeforeEach failed', '@AfterEach failed'],
+    ['two classes', 'Cannot save com.app.User@1a2b3c4', 'Cannot save com.app.Cart@1a2b3c4'],
+  ])('keeps %s apart', (_, first, second) => {
+    expect(computeErrorSignature(first).template).not.toBe(computeErrorSignature(second).template)
+  })
+
+  it('takes a very long text of hexadecimal digits', () => {
+    const text = `${'a'.repeat(500_000)} ${'a1'.repeat(250_000)}g ${'x@'.repeat(250_000)}`
+    expect(computeErrorSignature(text).template).toContain('x@x@')
+  }, 5_000)
+
+  it.each([
     ['Timeout 30000ms exceeded', undefined, '3371a696eeef0a8503d7aedf19848852aac203ac'],
     [
       'expected 3 to be 5',

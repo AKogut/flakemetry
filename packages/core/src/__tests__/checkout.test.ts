@@ -122,7 +122,7 @@ describe('checkoutRoots', () => {
     expect(checkoutRoots(stack, filePath)).toEqual([])
     const signature = computeErrorSignature('x', stack, { filePath })
     expect(signature).toEqual(computeErrorSignature('x', stack))
-    expect(signature.formerHash).toBeNull()
+    expect(signature.formerHashes).toEqual([])
   })
 
   it('takes very long input', () => {
@@ -135,11 +135,31 @@ describe('checkoutRoots', () => {
   }, 5_000)
 })
 
-describe('formerHash', () => {
-  it('is the hash the same failure had before', () => {
+describe('formerHashes', () => {
+  it('has the hash the same failure had before', () => {
     const stack = `AssertionError: ${MESSAGE}\n    at /home/ci/shop/${TEST}:12:30`
-    const { formerHash, normalizedHash } = computeErrorSignature(MESSAGE, stack, { filePath: TEST })
-    expect(formerHash).toBe(computeErrorSignature(MESSAGE, stack).normalizedHash)
-    expect(formerHash).not.toBe(normalizedHash)
+    const { formerHashes, normalizedHash } = computeErrorSignature(MESSAGE, stack, {
+      filePath: TEST,
+    })
+    expect(formerHashes).toEqual([computeErrorSignature(MESSAGE, stack).normalizedHash])
+    expect(formerHashes).not.toContain(normalizedHash)
+  })
+
+  it('has the hash of each earlier release, the newest first', () => {
+    const stack = 'AssertionError: x\n    at /ci/shop/tests/cart.test.ts:1:2'
+    const message = 'Cannot save com.app.User@1a2b3c4.'
+    const { formerHashes } = computeErrorSignature(message, stack, {
+      filePath: 'tests/cart.test.ts',
+    })
+    expect(formerHashes).toEqual([
+      'bbd0aa37fa898413605a675c1f71f79771646c7d',
+      'a6ed7ecd55614b85f35b9366e77a988856e38ff4',
+    ])
+  })
+
+  it('has the hash a message with an id had before', () => {
+    expect(computeErrorSignature('Cannot save com.app.User@1a2b3c4.').formerHashes).toEqual([
+      'bcdd92b584217409004e2d482724e524989985a8',
+    ])
   })
 })
