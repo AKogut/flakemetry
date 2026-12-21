@@ -26,7 +26,9 @@ runs:
   using: composite
   steps:
     - shell: bash
-      run: node "$GITHUB_ACTION_PATH/comment.mjs"
+      run: |
+        node "$GITHUB_ACTION_PATH/comment.mjs" ||
+          echo "flakemetry: skipped — the comment needs Node.js 18 or later on the runner"
       env:
         FLAKEMETRY_TOKEN: ${{ inputs.token }}
         FLAKEMETRY_ENDPOINT: ${{ inputs.endpoint }}

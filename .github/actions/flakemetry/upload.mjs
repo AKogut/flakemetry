@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path'
-import { stripVTControlCharacters } from 'node:util'
+
+import { describeFailure, describeRefusal, speakerFor } from '../shared/answers.mjs'
 
 const endpoint = (process.env.FLAKEMETRY_ENDPOINT || '').replace(/\/+$/, '')
 const token = process.env.FLAKEMETRY_TOKEN || ''
@@ -21,67 +22,11 @@ const ARTIFACT_CONTENT_TYPES = [
   'text/html',
 ]
 
-const MAX_LINE_LENGTH = 300
-const MAX_REFUSAL_BYTES = 1024 * 1024
-const MAX_REFUSAL_MS = 2_000
-
-const withoutToken = (text) =>
-  (token.trim() ? text.replaceAll(token.trim(), '***') : text).replace(/fmk_\w+/g, '***')
-
-const oneLine = (text) =>
-  stripVTControlCharacters(withoutToken(text))
-    .replace(/[\p{Cc}\s]+/gu, ' ')
-    .trim()
-    .slice(0, MAX_LINE_LENGTH)
-
-const say = (message) => process.stdout.write(`flakemetry: ${message}\n`)
+const say = speakerFor('flakemetry')
 
 const finish = (ok, message) => {
   say(message)
   process.exit(!ok && failOnError ? 1 : 0)
-}
-
-const readShortBody = async (response) => {
-  const reader = response.body?.getReader()
-  if (!reader) return ''
-  let timer
-  const late = new Promise((resolve) => {
-    timer = setTimeout(() => resolve(null), MAX_REFUSAL_MS)
-  })
-  const chunks = []
-  let size = 0
-  try {
-    for (;;) {
-      const next = await Promise.race([reader.read(), late])
-      if (!next) return ''
-      if (next.done) return Buffer.concat(chunks).toString('utf8')
-      chunks.push(next.value)
-      size += next.value.byteLength
-      if (size > MAX_REFUSAL_BYTES) return ''
-    }
-  } catch {
-    return ''
-  } finally {
-    clearTimeout(timer)
-    reader.cancel().catch(() => undefined)
-  }
-}
-
-const joined = (...texts) =>
-  texts
-    .map((text) => (typeof text === 'string' ? text.trim() : ''))
-    .filter(Boolean)
-    .join(': ')
-
-const describeRefusal = async (response) => {
-  let answer
-  try {
-    answer = JSON.parse(await readShortBody(response))
-  } catch {}
-  const issues = Array.isArray(answer?.issues) ? answer.issues : []
-  const issue = joined(issues[0]?.path, issues[0]?.message)
-  const others = issue && issues.length > 1 ? `, and ${issues.length - 1} more` : ''
-  return oneLine(joined(String(response.status), answer?.error, answer?.message, issue + others))
 }
 
 if (!endpoint || !token) finish(false, 'skipped — endpoint and token are required')
@@ -91,7 +36,7 @@ let batch
 try {
   batch = JSON.parse(readFileSync(file, 'utf8'))
 } catch (error) {
-  finish(false, `failed — could not parse ${file}: ${error.message}`)
+  finish(false, `failed — could not parse ${file}: ${describeFailure(error)}`)
 }
 
 if (!batch || typeof batch.idempotencyKey !== 'string')
@@ -155,6 +100,8 @@ const distinctNames = (names) => {
 
 const withinLimit = (name) => (name.length > MAX_ARTIFACT_NAME_LENGTH ? objectNameOf(name) : name)
 
+const refused = { count: 0, reason: '' }
+
 const sendChunk = async (artifacts) => {
   const presign = await fetch(`${endpoint}/v1/artifacts/presign`, {
     method: 'POST',
@@ -183,7 +130,11 @@ const sendChunk = async (artifacts) => {
       headers: { 'content-type': artifact.ref.contentType },
       body: artifact.body,
     })
-    if (!put.ok) continue
+    if (!put.ok) {
+      if (refused.count === 0) refused.reason = await describeRefusal(put)
+      refused.count += 1
+      continue
+    }
     artifact.ref.key = item.key
     artifact.ref.sizeBytes = artifact.body.byteLength
     sent += 1
@@ -214,16 +165,19 @@ const sendArtifacts = async () => {
   if (chunk.length > 0) sent += await sendChunk(chunk)
 
   if (sent > 0) say(`uploaded ${sent} artifact(s)`)
-  if (wanted > sent)
+  if (refused.count > 0)
+    say(`${refused.count} artifact(s) refused by the storage, which answered ${refused.reason}`)
+  const unread = wanted - sent - refused.count
+  if (unread > 0)
     say(
-      `${wanted - sent} artifact(s) not sent, missing, outside the workspace or over ${MAX_ARTIFACT_MB} MB`,
+      `${unread} artifact(s) not sent, missing, outside the workspace or over ${MAX_ARTIFACT_MB} MB`,
     )
 }
 
 try {
   await sendArtifacts()
 } catch (error) {
-  say(`artifact upload skipped (${oneLine(error.message)})`)
+  say(`artifact upload skipped (${describeFailure(error)})`)
 }
 
 try {
@@ -243,5 +197,5 @@ try {
   const accepted = ack.acceptedExecutions ?? batch.executions?.length ?? 0
   finish(true, `uploaded ${accepted} execution(s) (receipt ${ack.receiptId ?? 'n/a'})`)
 } catch (error) {
-  finish(false, `failed — ${oneLine(error.message)}`)
+  finish(false, `failed — ${describeFailure(error)}`)
 }
