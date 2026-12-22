@@ -33,12 +33,12 @@
     "@arethetypeswrong/core": "^0.18.5",
     "@changesets/cli": "^3.2.0",
     "eslint": "^10.17.0",
-    "prettier": "^3.10.2",
+    "prettier": "^3.10.3",
     "publint": "^0.3.25",
     "tsdown": "0.23.10",
-    "turbo": "^2.11.14",
+    "turbo": "^2.11.17",
     "typescript": "^6.0.3",
-    "vite": "^8.4.2"
+    "vite": "^8.4.4"
   },
   "pnpm": {
     "overrides": {
