@@ -86,6 +86,8 @@ notifications:
 
 `kind` is `slack`, `discord`, `teams` or `email`. `teams` needs a server, a reporter and a CLI that know it, so update them before you add it.
 
+The `target` of an `email` channel is an address, several with commas between them, or a name with an address: `QA <qa@acme.com>`. When a part of it is no address, the server refuses the whole list and keeps the channels it had, and the reporter names the wrong one in the log of the run.
+
 They appear on the Notifications page, where you can test them but not change them. A run that syncs the same channel again leaves it as it is, with what the page knows about its last message. A new address is a new channel. Do not commit a webhook URL to a public repository.
 
 ## Which events

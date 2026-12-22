@@ -232,6 +232,61 @@ describe.skipIf(!hasDb)('PUT /v1/notifications/routing', () => {
     await app.close()
   })
 
+  it('refuses an email address that nobody gets mail at, and keeps what was stored', async () => {
+    const { raw, orgId, projectId } = await seedToken()
+    await prisma.notificationChannel.create({
+      data: { orgId, projectId, kind: 'email', target: 'old@acme.com', source: 'config' },
+    })
+    const app = buildApp({ prisma })
+
+    const res = await app.inject({
+      method: 'PUT',
+      url: '/v1/notifications/routing',
+      headers: { authorization: `Bearer ${raw}` },
+      payload: {
+        channels: [
+          { kind: 'email', target: 'qa@acme.com' },
+          { kind: 'email', target: 'a@acme.com b@acme.com' },
+          { kind: 'slack', target: 'https://hooks.test/x' },
+          { kind: 'email', target: 'https://hooks.test/token' },
+        ],
+      },
+    })
+
+    expect(res.statusCode).toBe(400)
+    const message = expect.stringContaining('needs an address such as qa@acme.com')
+    expect(res.json()).toEqual({
+      error: 'invalid_payload',
+      issues: [
+        { path: 'channels.1.target', message },
+        { path: 'channels.3.target', message },
+      ],
+    })
+    expect(res.body).not.toContain('token')
+    expect(await prisma.notificationChannel.findMany({ where: { projectId } })).toMatchObject([
+      { kind: 'email', target: 'old@acme.com' },
+    ])
+    await app.close()
+  })
+
+  it('stores a list of addresses and a named one as they are', async () => {
+    const { raw, projectId } = await seedToken()
+    const app = buildApp({ prisma })
+    const targets = ['QA <qa@acme.com>', 'a@acme.com, b@acme.com']
+
+    const res = await app.inject({
+      method: 'PUT',
+      url: '/v1/notifications/routing',
+      headers: { authorization: `Bearer ${raw}` },
+      payload: { channels: targets.map((target) => ({ kind: 'email', target })) },
+    })
+
+    expect(res.statusCode).toBe(200)
+    const stored = await prisma.notificationChannel.findMany({ where: { projectId } })
+    expect(stored.map(({ target }) => target).sort()).toEqual(targets)
+    await app.close()
+  })
+
   it('rejects an unauthenticated request', async () => {
     const app = buildApp({ prisma })
     const res = await app.inject({

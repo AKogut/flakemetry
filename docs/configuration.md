@@ -30,7 +30,7 @@ notifications:
 | Key | Type | Default | Description |
 |---|---|---|---|
 | `endpoint` | url | — | Ingestion endpoint |
-| `notifications.channels` | array | `[]` | Notification channels declared in code. Each is `{ kind: slack \| discord \| teams \| email, target, events? }` — `target` is a webhook URL (Slack/Discord/Teams) or address (email); `events` filters by type (default: all). Synced to the project on each run and shown in **Settings → Notifications** alongside dashboard-added channels, where they can be tested but not changed. |
+| `notifications.channels` | array | `[]` | Notification channels declared in code. Each is `{ kind: slack \| discord \| teams \| email, target, events? }` — `target` is a webhook URL (Slack/Discord/Teams) or an address (email), or several with commas between them; `events` filters by type (default: all). Synced to the project on each run and shown in **Settings → Notifications** alongside dashboard-added channels, where they can be tested but not changed. |
 
 ### Keys with no effect
 

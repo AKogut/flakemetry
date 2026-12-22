@@ -1,9 +1,21 @@
 import { type NotificationChannelConfig, notificationRoutingSchema } from '@flakemetry/contracts'
 import type { PrismaClient } from '@flakemetry/db'
+import { reachesEveryRecipient } from '@flakemetry/notify'
 import type { FastifyInstance } from 'fastify'
 
 import { authenticateProject, hasScope } from '../auth'
 import type { RouteDeps } from './deps'
+
+const badAddresses = (channels: readonly NotificationChannelConfig[]) =>
+  channels.flatMap(({ kind, target }, index) =>
+    kind !== 'email' || reachesEveryRecipient(target)
+      ? []
+      : {
+          path: `channels.${index}.target`,
+          message:
+            'an email channel needs an address such as qa@acme.com, or several with commas between them',
+        },
+  )
 
 const syncConfigChannels = (
   prisma: PrismaClient,
@@ -81,6 +93,9 @@ export const registerNotificationRoute = (app: FastifyInstance, deps: RouteDeps)
         })),
       })
     }
+
+    const issues = badAddresses(parsed.data.channels)
+    if (issues.length > 0) return reply.code(400).send({ error: 'invalid_payload', issues })
 
     await syncConfigChannels(
       prisma,
