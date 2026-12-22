@@ -48,6 +48,7 @@
     "@fastify/rate-limit": "^11.3.0",
     "@flakemetry/contracts": "workspace:*",
     "@flakemetry/db": "workspace:*",
+    "@flakemetry/notify": "workspace:*",
     "@flakemetry/plugin-host": "workspace:*",
     "@flakemetry/queries": "workspace:*",
     "@flakemetry/sdk": "workspace:*",

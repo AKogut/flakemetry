@@ -1,4 +1,5 @@
 import { createTransport, type Transporter } from 'nodemailer'
+import addressparser from 'nodemailer/lib/addressparser'
 
 import { fieldsOf, type NotificationEvent } from './message'
 import type { SendResult } from './notifier'
@@ -26,6 +27,19 @@ const EMAIL_PATTERN = /^[^\s@]+@([^\s@]+)$/
 export const isEmailAddress = (value: string): boolean => {
   const domain = EMAIL_PATTERN.exec(value)?.[1]
   return domain !== undefined && domain.slice(1, -1).includes('.')
+}
+
+const RECIPIENT = /^[^\s@]+@[^\s@]+$/
+
+export const reachesEveryRecipient = (target: string): boolean => {
+  const recipients = addressparser(target, { flatten: true })
+  return (
+    recipients.length > 0 &&
+    recipients.every(({ name, address }) => {
+      const hidesAnother = name.includes('@') && !target.includes(`<${address}>`)
+      return RECIPIENT.test(address) && !hidesAnother
+    })
+  )
 }
 
 export interface SmtpConfig {

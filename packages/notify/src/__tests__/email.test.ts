@@ -1,7 +1,13 @@
 import { createTransport } from 'nodemailer'
 import { describe, expect, it } from 'vitest'
 
-import { createSmtpSender, formatEmail, isEmailAddress, parseSmtpConfig } from '../email'
+import {
+  createSmtpSender,
+  formatEmail,
+  isEmailAddress,
+  parseSmtpConfig,
+  reachesEveryRecipient,
+} from '../email'
 import type { NotificationEvent } from '../message'
 
 const event: NotificationEvent = {
@@ -51,6 +57,54 @@ describe('isEmailAddress', () => {
     expect(isEmailAddress(`!@!.${'!.'.repeat(100_000)} `)).toBe(false)
     expect(performance.now() - started).toBeLessThan(1_000)
   }, 5_000)
+})
+
+describe('reachesEveryRecipient', () => {
+  const envelopeOf = async (to: string): Promise<string[]> => {
+    const transport = createTransport({ streamTransport: true })
+    const { envelope } = await transport.sendMail({ from: 'flakemetry@test', to, text: 'body' })
+    return envelope.to
+  }
+
+  it.each([
+    ['qa@acme.com', ['qa@acme.com']],
+    ['ops@localhost', ['ops@localhost']],
+    ['a@acme.com, b@acme.com', ['a@acme.com', 'b@acme.com']],
+    ['a@acme.com;b@acme.com', ['a@acme.com', 'b@acme.com']],
+    ['a@acme.com,', ['a@acme.com']],
+    ['QA <qa@acme.com>', ['qa@acme.com']],
+    ['"QA, web" <qa@acme.com>, b@acme.com', ['qa@acme.com', 'b@acme.com']],
+    ['"old@acme.com" <new@acme.com>', ['new@acme.com']],
+  ])('takes %s, which the mail client sends to everyone in it', async (target, everyone) => {
+    expect(reachesEveryRecipient(target)).toBe(true)
+    expect(await envelopeOf(target)).toEqual(everyone)
+  })
+
+  it.each([
+    '',
+    ' ',
+    'qa',
+    'not an address',
+    'https://hooks.slack.com/services/T/B/x',
+    'a@acme.com b@acme.com',
+    'a@acme.com, broken',
+    'a@b@acme.com',
+    '@acme.com',
+    'qa@',
+    'team:;',
+  ])('refuses "%s"', (target) => {
+    expect(reachesEveryRecipient(target)).toBe(false)
+  })
+
+  it.each(['a@b ', 'a@b,', 'a:', '<', '"', '('])(
+    'reads many repeats of %s fast',
+    (part) => {
+      const started = performance.now()
+      reachesEveryRecipient(part.repeat(30_000))
+      expect(performance.now() - started).toBeLessThan(2_000)
+    },
+    5_000,
+  )
 })
 
 describe('parseSmtpConfig', () => {
