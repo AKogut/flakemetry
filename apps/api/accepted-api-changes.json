@@ -1,0 +1,15 @@
+{
+  "release": "v2026.12.21.2",
+  "changes": {
+    "POST /v1/ingest, body resource.commitSha: it has to match ^[0-9a-fA-F]{7,40}$ now": "the server always took capital letters too, only the document did not say so",
+    "POST /v1/ingest/junit, body resource.commitSha: it has to match ^[0-9a-fA-F]{7,40}$ now": "the server always took capital letters too, only the document did not say so",
+    "POST /v1/ingest/plugin/{name}, body resource.commitSha: it has to match ^[0-9a-fA-F]{7,40}$ now": "the server always took capital letters too, only the document did not say so",
+    "GET /v1/runs/summary, query parameter commitSha: it has to match ^[0-9a-fA-F]{7,40}$ now": "the server always took capital letters too, only the document did not say so",
+    "GET /v1/runs/gate, query parameter commitSha: it has to match ^[0-9a-fA-F]{7,40}$ now": "the server always took capital letters too, only the document did not say so",
+    "POST /v1/ingest, body run.startedAt: it is string (date-time) now, it was any value": "the server always needed a date, only the document did not say so",
+    "POST /v1/ingest, body run.finishedAt: it is string (date-time) now, it was any value": "the server always needed a date, only the document did not say so",
+    "POST /v1/ingest, body executions[].startedAt: it is string (date-time) now, it was any value": "the server always needed a date, only the document did not say so",
+    "POST /v1/ingest, body executions[].spans[].startedAt: it is string (date-time) now, it was any value": "the server always needed a date, only the document did not say so",
+    "PUT /v1/notifications/routing, body: it is required now": "the server always needed the body, only the document did not describe it"
+  }
+}

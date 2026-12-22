@@ -241,6 +241,20 @@ table, and a test fails if the table and the registered routes disagree. Describ
 answer in `answer`: the API tests fail when an answer has a field, a type or a status that the
 description does not, and `answers.test.ts` needs a request and data that fill every field.
 
+**A change to an existing REST route.** The `api-compatibility` workflow compares `/openapi.json`
+with that of the newest product release and names each change that breaks a client. To see it
+locally, build `@flakemetry/api...` in this checkout and in one of the release, then:
+
+```bash
+node scripts/openapi-document.mjs ../release /tmp/before.json
+node scripts/openapi-document.mjs . /tmp/after.json
+node scripts/openapi-compatibility.mjs v2026.12.21.2 /tmp/before.json /tmp/after.json
+```
+
+A real break belongs in `/v2`. When only the description got more exact and the server answers as
+before, copy the line of the change into `apps/api/accepted-api-changes.json` with the reason. The
+list counts for the release it names, so after the next product release it has no effect.
+
 **A notification event.** Add it to `NOTIFICATION_EVENTS` in `packages/contracts` and
 `NOTIFICATION_TYPES` in `packages/notify` (a test keeps them equal), emit it from the worker,
 and give it a label on the notifications settings page.
