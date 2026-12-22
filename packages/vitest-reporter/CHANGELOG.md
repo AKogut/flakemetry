@@ -1,5 +1,14 @@
 # @flakemetry/vitest-reporter
 
+## 1.3.1
+
+### Patch Changes
+
+- Updated dependencies [39662fa]
+- Updated dependencies [1bd8b5b]
+  - @flakemetry/contracts@1.6.0
+  - @flakemetry/sdk@1.4.1
+
 ## 1.3.0
 
 ### Minor Changes

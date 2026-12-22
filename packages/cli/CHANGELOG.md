@@ -1,5 +1,21 @@
 # @flakemetry/cli
 
+## 1.5.0
+
+### Minor Changes
+
+- db1257b: `flakemetry discord` says why a flaky test failed: the error of its first failed try stands next to its name. Before, the message had only the name, and the reason was in the artifacts of the run.
+  
+  A failed test whose tries failed for different reasons has the first one too, as `first try: …`. The last error, which the message groups by, is often only a result of the first. When there is little room, the errors get shorter before a test is left out.
+
+### Patch Changes
+
+- Updated dependencies [39662fa]
+- Updated dependencies [1bd8b5b]
+  - @flakemetry/contracts@1.6.0
+  - @flakemetry/core@1.4.0
+  - @flakemetry/sdk@1.4.1
+
 ## 1.4.0
 
 ### Minor Changes

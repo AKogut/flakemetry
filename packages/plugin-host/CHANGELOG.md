@@ -1,5 +1,13 @@
 # @flakemetry/plugin-host
 
+## 0.0.14
+
+### Patch Changes
+
+- Updated dependencies [39662fa]
+- Updated dependencies [1bd8b5b]
+  - @flakemetry/contracts@1.6.0
+
 ## 0.0.13
 
 ### Patch Changes
