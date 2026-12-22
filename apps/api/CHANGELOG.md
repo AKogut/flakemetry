@@ -1,5 +1,18 @@
 # @flakemetry/api
 
+## 0.5.1
+
+### Patch Changes
+
+- Updated dependencies [39662fa]
+- Updated dependencies [1bd8b5b]
+  - @flakemetry/contracts@1.6.0
+  - @flakemetry/db@0.0.7
+  - @flakemetry/plugin-host@0.0.14
+  - @flakemetry/queries@0.1.2
+  - @flakemetry/sdk@1.4.1
+  - @flakemetry/storage@0.0.17
+
 ## 0.5.0
 
 ### Minor Changes
