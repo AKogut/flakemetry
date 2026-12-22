@@ -628,6 +628,67 @@ describe.skipIf(!hasDb)('queries read paths', () => {
     expect(flakyRow?.topReason).toBe('passes when retried')
   })
 
+  it('getRunSummaryByCommit keeps the first error and the last one of a test', async () => {
+    const org = await prisma.org.create({ data: { name: 'Tries', slug: `t-${Date.now()}` } })
+    const project = await prisma.project.create({
+      data: { orgId: org.id, name: 'Web', slug: 'web' },
+    })
+    const tenant = { orgId: org.id, projectId: project.id }
+    const startedAt = new Date('2026-07-16T10:00:00Z')
+    const run = await prisma.run.create({
+      data: {
+        ...tenant,
+        idempotencyKey: 'tries',
+        commitSha: 'tries0000',
+        branch: 'main',
+        ciProvider: 'github_actions',
+        trigger: 'push',
+        status: 'failed',
+        startedAt,
+      },
+    })
+    const tries = {
+      'fails for two reasons': [
+        ['fail', ''],
+        ['fail', 'answer was 503'],
+        ['fail', 'order 17 already exists'],
+      ],
+      'passes on the third try': [
+        ['fail', 'answer was 503'],
+        ['fail', 'order 17 already exists'],
+        ['flaky', null],
+      ],
+      'says why only in the rescued try': [['flaky', 'answer was 503']],
+    } as const
+    for (const [title, attempts] of Object.entries(tries)) {
+      const identity = await prisma.testIdentity.create({
+        data: { ...tenant, fingerprint: title, filePath: 'cart.spec.ts', suite: '', title },
+      })
+      await prisma.testExecution.createMany({
+        data: attempts.map(([status, errorMessage], index) => ({
+          ...tenant,
+          runId: run.id,
+          testIdentityId: identity.id,
+          attempt: index + 1,
+          status,
+          errorMessage,
+          durationMs: 10,
+          startedAt,
+        })),
+      })
+    }
+
+    const summary = await getRunSummaryByCommit(prisma, project.id, 'tries0000')
+    const errors = Object.fromEntries(
+      summary!.tests.map((test) => [test.title, [test.firstErrorMessage, test.errorMessage]]),
+    )
+    expect(errors).toEqual({
+      'fails for two reasons': ['answer was 503', 'order 17 already exists'],
+      'passes on the third try': ['answer was 503', 'order 17 already exists'],
+      'says why only in the rescued try': ['answer was 503', null],
+    })
+  })
+
   describe('a CI run with several jobs', () => {
     const CI_COMMIT = 'matrix0000000'
 

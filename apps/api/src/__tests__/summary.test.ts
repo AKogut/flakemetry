@@ -197,10 +197,15 @@ describe.skipIf(!hasDb)('GET /v1/runs/summary', () => {
     expect(body.summary.prNumber).toBe(42)
     expect(body.summary.tests[0]?.status).toBe('fail')
     expect(body.summary.tests.map((t) => t.title)).toEqual(['pays', 'logs in'])
+    expect(body.summary.tests.map((t) => t.firstErrorMessage)).toEqual([
+      'Assertion failed',
+      'Timeout',
+    ])
 
     expect(body.markdown).toContain('<!-- flakemetry:pr-comment -->')
     expect(body.markdown).toContain('e2e/checkout.spec.ts')
     expect(body.markdown).toContain('0.82 🔒')
+    expect(body.markdown).toContain('`logs in`<br>`Timeout` | flaked')
     await app.close()
   })
 })
@@ -246,6 +251,7 @@ describe('renderPrComment', () => {
           params: null,
           status: 'fail',
           errorMessage: 'x',
+          firstErrorMessage: 'x',
           score: null,
           quarantined: false,
           topReason: null,
@@ -260,6 +266,7 @@ describe('renderPrComment', () => {
           params: null,
           status: 'flaky',
           errorMessage: null,
+          firstErrorMessage: null,
           score: 0.66,
           quarantined: true,
           topReason: 'same commit, different result',
@@ -268,7 +275,7 @@ describe('renderPrComment', () => {
       ],
     })
     expect(md).toContain('**1 failed**')
-    expect(md).toContain('| `a.spec.ts` › `boom` | failed | — |')
+    expect(md).toContain('| `a.spec.ts` › `boom`<br>`x` | failed | — |')
     expect(md).toContain('0.66 🔒')
     expect(md).toContain('Why: same commit, different result')
   })

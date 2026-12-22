@@ -28,6 +28,7 @@ const summary = (title: string, filePath: string): RunSummary => ({
       params: null,
       status: 'fail',
       errorMessage: null,
+      firstErrorMessage: null,
       score: 0.4,
       quarantined: false,
       topReason: 'retried \\| passed',
@@ -82,6 +83,78 @@ describe('renderPrComment', () => {
   })
 })
 
+describe('renderPrComment with errors', () => {
+  const rowOf = (test: Partial<RunSummary['tests'][number]>): string | undefined => {
+    const run = summary('pays', 'cart.spec.ts')
+    run.tests = [{ ...run.tests[0]!, ...test }]
+    return renderPrComment(run)
+      .split('\n')
+      .find((line) => line.startsWith('| `'))
+  }
+
+  it('says why the first try of a flaky test failed', () => {
+    expect(
+      rowOf({
+        status: 'flaky',
+        errorMessage: 'order 17 already exists',
+        firstErrorMessage: 'answer was 503',
+      }),
+    ).toBe('| `cart.spec.ts` › `pays`<br>`answer was 503` | flaked | 0.40 |')
+  })
+
+  it('shows the last error of a failed test, and the first when it is another one', () => {
+    expect(
+      rowOf({ errorMessage: 'order 17 already exists', firstErrorMessage: 'answer was 503' }),
+    ).toBe(
+      '| `cart.spec.ts` › `pays`<br>`order 17 already exists`<br>first try: `answer was 503` | failed | 0.40 |',
+    )
+    expect(
+      rowOf({
+        errorMessage: 'no answer after 5004 ms',
+        firstErrorMessage: 'no answer after 5001 ms',
+      }),
+    ).toBe('| `cart.spec.ts` › `pays`<br>`no answer after 5004 ms` | failed | 0.40 |')
+  })
+
+  it('shows the error there is when the last try has none', () => {
+    expect(rowOf({ errorMessage: null, firstErrorMessage: 'answer was 503' })).toBe(
+      '| `cart.spec.ts` › `pays`<br>`answer was 503` | failed | 0.40 |',
+    )
+    expect(rowOf({ errorMessage: ' \n ', firstErrorMessage: null })).toBe(
+      '| `cart.spec.ts` › `pays` | failed | 0.40 |',
+    )
+  })
+
+  it('keeps an error on one line, without colours and secrets', () => {
+    const token = `ghp_${'a1B2'.repeat(9)}`
+    const row = rowOf({
+      errorMessage: `\n\u001b[31mexpected\u001b[39m   200, sent ${token}\n    at cart.spec.ts:3`,
+      firstErrorMessage: null,
+    })
+
+    expect(row).toContain('<br>`expected 200, sent ')
+    expect(row).not.toContain(token)
+    expect(row).not.toContain('at cart.spec.ts')
+  })
+
+  it('lets nothing in an error work as Markdown', () => {
+    expect(
+      rowOf({
+        errorMessage: '`</td> | @everyone [x](https://example.com) <!-- a --> ` \\| #1',
+        firstErrorMessage: null,
+      }),
+    ).toBe(
+      '| `cart.spec.ts` › `pays`<br>`</td> \\| @everyone [x](https://example.com) <!-- a --> \\\\\\| #1` | failed | 0.40 |',
+    )
+  })
+
+  it('cuts a long error between characters', () => {
+    const row = rowOf({ errorMessage: '😀'.repeat(300), firstErrorMessage: null })
+
+    expect(row).toContain(`\`${'😀'.repeat(199)}…\``)
+  })
+})
+
 describe('renderPrComment of an outage', () => {
   const LIMIT_OF_GITHUB = 65_536
 
@@ -119,6 +192,21 @@ describe('renderPrComment of an outage', () => {
     expect(comment).toContain('<sub>Why: ')
     expect(comment.startsWith('<!-- flakemetry:pr-comment -->')).toBe(true)
     expect(rowsOf(comment)[0]).toContain('`0---')
+  })
+
+  it('leaves out errors before it leaves out a test', () => {
+    const run = outage(400)
+    for (const test of run.tests) test.errorMessage = 'x'.repeat(150)
+    const comment = renderPrComment(run)
+    const withError = rowsOf(comment).filter((row) => row.includes('<br>')).length
+
+    expect(comment.length).toBeLessThanOrEqual(LIMIT_OF_GITHUB)
+    expect(comment.length).toBeGreaterThan(LIMIT_OF_GITHUB - 200)
+    expect(rowsOf(comment)).toHaveLength(400)
+    expect(comment).not.toContain('not listed')
+    expect(withError).toBeGreaterThan(0)
+    expect(withError).toBeLessThan(400)
+    expect(rowsOf(comment)[0]).toContain('<br>`xxx')
   })
 
   it('uses the whole room of a comment, and not one character more', () => {

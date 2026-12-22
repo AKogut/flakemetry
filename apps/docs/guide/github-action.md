@@ -87,6 +87,14 @@ Give all three actions the same version.
 The comment step needs `permissions: pull-requests: write` on the job. It posts one sticky
 comment and updates it on every run; it never fails the build.
 
+Under the name of each test stands the first line of its error:
+
+- a flaky test has the error of its first failed try;
+- a failed test has its last error, and `first try: …` when that one was different.
+
+When a comment gets close to the 65,536 characters GitHub allows, errors are left out before tests
+are. The comment of [the quality gate](#the-quality-gate) shows errors in the same way.
+
 It looks through every comment of the pull request, up to 3,000, and updates only the one that its
 own token wrote. When it cannot read the comments, it posts nothing, so a second one never appears.
 With another `github-token` it starts a comment of its own, and the earlier one stays as it was.

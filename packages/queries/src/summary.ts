@@ -8,7 +8,7 @@ import {
 } from '@flakemetry/contracts'
 import type { CiProvider, PrismaClient } from '@flakemetry/db'
 
-import { fitComment } from './comment'
+import { fitComment, withErrors } from './comment'
 import { findUnreportedBatches, isOutsideCi, progressOf, shardKeyOf } from './commit-progress'
 import { codeCell, inlineCode } from './markdown'
 import { variantOf } from './params'
@@ -24,6 +24,7 @@ interface IdentityRollup {
   lastStatus: string
   hasFlaky: boolean
   errorMessage: string | null
+  firstErrorMessage: string | null
   knownIssueRef: string | null
 }
 
@@ -48,6 +49,8 @@ interface Job {
   shardTotal: number | null
   variant: string | null
 }
+
+const isRed = (status: string): boolean => status === 'fail' || status === 'flaky'
 
 const latestOfEachShard = (newestFirst: readonly Job[]): Job[] => {
   const newest = new Map<string, Job>()
@@ -126,6 +129,7 @@ export const getRunSummaryByCommit = async (
 
   const rollups = new Map<string, IdentityRollup>()
   for (const execution of executions) {
+    const firstErrorMessage = isRed(execution.status) ? execution.errorMessage || null : null
     const current = rollups.get(execution.testIdentityId)
     if (!current) {
       rollups.set(execution.testIdentityId, {
@@ -137,11 +141,13 @@ export const getRunSummaryByCommit = async (
         lastStatus: execution.status,
         hasFlaky: execution.status === 'flaky',
         errorMessage: execution.status === 'fail' ? execution.errorMessage : null,
+        firstErrorMessage,
         knownIssueRef: execution.errorSignature?.cluster?.knownIssueRef ?? null,
       })
       continue
     }
     current.knownIssueRef ??= execution.errorSignature?.cluster?.knownIssueRef ?? null
+    current.firstErrorMessage ??= firstErrorMessage
     if (execution.status === 'flaky') current.hasFlaky = true
     current.lastStatus = execution.status
     if (execution.status === 'fail') current.errorMessage = execution.errorMessage
@@ -174,6 +180,7 @@ export const getRunSummaryByCommit = async (
       params: rollup.params,
       status,
       errorMessage: rollup.errorMessage,
+      firstErrorMessage: rollup.firstErrorMessage,
       score: score?.score ?? null,
       quarantined: rollup.quarantined,
       topReason: reasons[0]?.message ?? null,
@@ -240,7 +247,7 @@ export const renderPrComment = (summary: RunSummary): string => {
     const score =
       test.score === null ? '—' : `${test.score.toFixed(2)}${test.quarantined ? ' 🔒' : ''}`
     const known = test.knownIssueRef ? ` · known issue ${escapeCell(test.knownIssueRef)}` : ''
-    return `| ${label} | ${state}${known} | ${score} |`
+    return withErrors(test, label, `| ${state}${known} | ${score} |`)
   })
 
   const reasoned = summary.tests.find((test) => test.topReason)
