@@ -53,14 +53,25 @@ the reporters read it, so what they accept is what their own versions accept.
 ## REST API
 
 Every endpoint that takes a bearer token is under `/v1`. Within `/v1` an endpoint can gain an
-optional field in its request or a new field in its answer. A client should ignore fields it does
-not know.
+optional field in its request or a new field in its answer. A field that holds one word of a list,
+such as a status, can gain a new word. A client should ignore fields it does not know, and be ready
+for a word it does not know.
 
 The [API reference](/reference/api) and `/openapi.json` are generated from one table, and a test
 fails when that table and the registered routes disagree. So an endpoint cannot appear or
 disappear without the reference saying so. The API tests also compare every answer they get with
 the description, so a field the server sends is described and has the type the description says.
-No test compares the API with that of the previous release.
+
+CI compares `/openapi.json` with that of the newest product release, and fails when a client that
+works with the release could stop working:
+
+- an endpoint, a parameter, a status or a field of an answer is gone;
+- a field of an answer has another type, or can be missing;
+- a request needs something it did not need, or takes less than before;
+- a token that was enough is not enough any more.
+
+It compares what the document says. A field that keeps its name and type and changes its meaning
+still needs a reviewer to notice.
 
 The API runs at the version of your instance, not of your packages. For results sent as a run
 batch or over OTLP, the server ignores fields and attributes it does not know, so a newer
