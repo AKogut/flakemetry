@@ -1,5 +1,6 @@
 export * from './clustering'
 export * from './codeowners'
+export * from './error-headline'
 export * from './error-signature'
 export * from './fingerprint'
 export * from './identity'

@@ -2,7 +2,7 @@ import { type GateStrictness, type GateTest, type PrGate, testLabel } from '@fla
 import { storedName } from '@flakemetry/core'
 import type { PrismaClient } from '@flakemetry/db'
 
-import { fitComment } from './comment'
+import { fitComment, withErrors } from './comment'
 import { codeCell, inlineCode } from './markdown'
 import { getRunSummaryByCommit, incompleteNote } from './summary'
 
@@ -133,7 +133,7 @@ export const renderGateComment = (gate: PrGate): string => {
       test.baseSampleSize === 0
         ? 'unseen'
         : `${Math.round(test.baseFailRate * 100)}% of ${test.baseSampleSize}`
-    return `| ${label} | ${state} | ${flag} | ${base} |`
+    return withErrors(test, label, `| ${state} | ${flag} | ${base} |`)
   })
 
   return fitComment({ head, rows })

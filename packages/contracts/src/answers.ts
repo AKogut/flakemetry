@@ -59,7 +59,11 @@ export const runSummaryTestSchema = z
     variant: z.string().nullable(),
     params: jsonRecordSchema.nullable(),
     status: z.enum(['fail', 'flaky']),
-    errorMessage: z.string().nullable(),
+    errorMessage: z.string().nullable().describe('The error of its last failed try'),
+    firstErrorMessage: z
+      .string()
+      .nullable()
+      .describe('The error of its first failed try that has one'),
     score: z.number().min(0).max(1).nullable().describe('The flaky score, null before the first'),
     quarantined: z.boolean(),
     topReason: z.string().nullable().describe('What the score comes from most, in words'),

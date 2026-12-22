@@ -150,6 +150,7 @@ const baseGate = (overrides: Partial<PrGate> = {}): PrGate => ({
       params: null,
       status: 'fail',
       errorMessage: null,
+      firstErrorMessage: null,
       topReason: null,
       knownIssueRef: null,
       score: 0,
@@ -167,6 +168,7 @@ const baseGate = (overrides: Partial<PrGate> = {}): PrGate => ({
       params: null,
       status: 'flaky',
       errorMessage: null,
+      firstErrorMessage: null,
       topReason: null,
       knownIssueRef: null,
       score: 0.7,
@@ -204,6 +206,23 @@ describe('renderGateComment', () => {
 
     expect(renderGateComment(gate)).toContain(
       '| `e2e/login.spec.ts` › `logs in · browser="firefox"` | failed |',
+    )
+  })
+
+  it('says why a test failed next to its verdict', () => {
+    const gate = baseGate()
+    Object.assign(gate.tests[0]!, {
+      errorMessage: 'order 17 already exists',
+      firstErrorMessage: 'answer was 503',
+    })
+    Object.assign(gate.tests[1]!, { firstErrorMessage: 'button | not found' })
+    const md = renderGateComment(gate)
+
+    expect(md).toContain(
+      '| `e2e/login.spec.ts` › `logs in`<br>`order 17 already exists`<br>first try: `answer was 503` | failed | 🔴 new failure |',
+    )
+    expect(md).toContain(
+      '| `e2e/cart.spec.ts` › `adds to cart`<br>`button \\| not found` | flaked | 🟡 known flake |',
     )
   })
 
@@ -255,6 +274,7 @@ describe('renderGateComment', () => {
             params: null,
             status: 'fail',
             errorMessage: null,
+            firstErrorMessage: null,
             topReason: null,
             knownIssueRef: null,
             score: 0,

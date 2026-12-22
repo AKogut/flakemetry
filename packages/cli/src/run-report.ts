@@ -1,6 +1,5 @@
 import { existsSync, globSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
-import { stripVTControlCharacters } from 'node:util'
 
 import {
   type IngestRunBatch,
@@ -12,7 +11,7 @@ import {
   testLabel,
   type XcresultTests,
 } from '@flakemetry/contracts'
-import { computeErrorSignature, scrubText } from '@flakemetry/core'
+import { errorHeadline, isSameError, plainErrorText } from '@flakemetry/core'
 
 export interface SuiteInput {
   name: string
@@ -78,7 +77,6 @@ const GLOB = /[*?[{(]/
 const ROOT_TAG = /<([A-Za-z_][\w.:-]*)(?:\s[^<>]*?)?(\/?)>/
 const RESULT_KEYS = /"(?:idempotencyKey|executions|testNodes)"/
 const WORKER_FILE = /^(.*-\d+-\d+)(?:-retry(\d+))?(\.[^./\\]*)?$/
-const ENCODED_LINE_BREAK = /&#(?:10|13|x0*[ad]);/gi
 
 export const testCount = (suite: SuiteReport): number =>
   suite.passed + suite.failed + suite.flaky + suite.skipped
@@ -95,20 +93,9 @@ export const needsAttention = (report: RunReport): boolean =>
 
 export const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim()
 
-const clean = (text: string): string =>
-  scrubText(stripVTControlCharacters(text).replace(ENCODED_LINE_BREAK, '\n'))
-
-const firstLineOf = (message: string): string => {
-  const lines = clean(message).split(/[\r\n]+/)
-  return lines.map(oneLine).find((line) => line.length > 0) ?? NO_MESSAGE
-}
-
-const isSameError = (one: string, other: string): boolean =>
-  computeErrorSignature(one).normalizedHash === computeErrorSignature(other).normalizedHash
-
 const nameOf = ({ suite, title, params }: Attempt): string => {
   const name = [suite, testLabel({ title, params })].filter(Boolean).join(' › ')
-  return oneLine(clean(name))
+  return oneLine(plainErrorText(name))
 }
 
 const withoutClock = (run: JunitRun): Results => ({
@@ -282,7 +269,7 @@ const settleTests = (tries: readonly ResultFile[]): SettledTest[] => {
     outcome: outcome === 'failed' && !lastTryFailed ? 'flaky' : outcome,
     errors: attempts
       .filter(({ status }) => status === 'fail')
-      .map(({ error }) => firstLineOf(error?.message ?? '')),
+      .map(({ error }) => errorHeadline(error?.message ?? '') ?? NO_MESSAGE),
   }))
 }
 
