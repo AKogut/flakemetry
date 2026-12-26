@@ -631,6 +631,20 @@
       "tokens": 3364,
       "analysedAt": "2026-12-18T19:18:51.668Z"
     },
+    "8482b8d14bc5aede54b23308c1f745a1e354ce54": {
+      "test": "sha256:0ab092b0b25a7f0c9a1696c5a768e3720c121fec9e961a3aa83eaf8dff46e76e",
+      "title": "(error outside the tests)",
+      "failedAt": "2026-12-26T09:38:11.507Z",
+      "summary": "WebdriverIO recorded a failure in auth.negative.spec.ts outside any test case, so no test-level error reached the reporter. The failure happened at spec or worker level, such as a hook, the spec loading step, or session setup, and not in an assertion.",
+      "likelyCause": "Most likely a failure in a suite-level hook (before/after or beforeEach/afterEach, or a wdio.conf hook like beforeSession/before) or an exception while loading the spec module (bad import, syntax/TS compile error, missing env var for auth credentials or config). A WebDriver session that failed to start (driver or grid unavailable, bad capabilities) or a worker crash (unhandled rejection, OOM) would also explain it. If the failure is intermittent, flaky session creation or setup that depends on environment, such as logging out or clearing cookies against an unreachable auth endpoint, is the most probable cause.",
+      "suggestedAction": "1) Pull the raw worker stdout/stderr and the wdio-*.log for this spec's worker (set logLevel to 'debug' or 'info' and outputDir), since the actual exception only appears there. 2) Run the spec alone (npx wdio run wdio.conf.ts --spec src/tests/auth/auth.negative.spec.ts) to check whether it reproduces. 3) Inspect the spec's before/after hooks and imports, and add try/catch with explicit logging around setup code that calls auth APIs or reads env/config. 4) Check the session-start logs and grid/driver capacity for timeouts. 5) Add process-level unhandledRejection logging in wdio.conf onWorkerStart/beforeSession so future occurrences surface a real error.",
+      "confidence": 0.45,
+      "similarPast": [],
+      "model": "claude-opus-5-5",
+      "promptVersion": "v4",
+      "tokens": 930,
+      "analysedAt": "2026-12-26T19:07:18.724Z"
+    },
     "87d12ca14d2bf6def7b7bc902473909121af1764": {
       "test": "sha256:6afd7712dc29a940270ffb7bf0a42b553100b8343c449d46b51936f0220dbabd",
       "title": "test_TC_TASK_022_editPriorityAndSave",
