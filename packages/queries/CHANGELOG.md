@@ -1,5 +1,18 @@
 # @flakemetry/queries
 
+## 0.1.3
+
+### Patch Changes
+
+- b88b288: Artifact storage no longer trusts a silent or partial answer. A request to a store that never answers ends after a minute instead of holding the retention and erasure sweeps forever, an object the store refused to delete is reported and not counted as deleted, and upload links no longer carry the checksum of an empty body. An artifact uploaded through a link issued just before an erasure is removed as well.
+- bb64110: Merging two tests, splitting one or undoing a merge works while a worker stores a long run with the same tests. Such a change gave up after 5 seconds and showed an error page. Now it waits for the worker. A move of the test that the worker recorded in the meantime is kept. It was lost before, so the next run could make a new test of it.
+  
+  Two workers that meet the same new error at the same moment both finish. One of the two jobs failed and was tried again, and an empty error cluster was left behind.
+  
+  A test with a very long name or suite gets its tracker issue. The title was longer than GitHub and GitLab accept, so the issue was refused every hour, and 20 such tests kept all others of the project from getting theirs. The title is now cut to 255 characters and keeps the parameters.
+- Updated dependencies [118eef4]
+  - @flakemetry/db@0.0.8
+
 ## 0.1.2
 
 ### Patch Changes
