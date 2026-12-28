@@ -1,5 +1,12 @@
 # @flakemetry/ai
 
+## 0.0.19
+
+### Patch Changes
+
+- Updated dependencies [575117f]
+  - @flakemetry/core@1.5.0
+
 ## 0.0.18
 
 ### Patch Changes

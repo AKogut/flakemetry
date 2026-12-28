@@ -1,5 +1,14 @@
 # @flakemetry/web
 
+## 0.2.4
+
+### Patch Changes
+
+- Updated dependencies [575117f]
+  - @flakemetry/core@1.5.0
+  - @flakemetry/db@0.0.9
+  - @flakemetry/queries@0.1.4
+
 ## 0.2.3
 
 ### Patch Changes

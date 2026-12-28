@@ -1,5 +1,11 @@
 # @flakemetry/vitest-reporter
 
+## 1.3.3
+
+### Patch Changes
+
+- @flakemetry/sdk@1.4.3
+
 ## 1.3.2
 
 ### Patch Changes

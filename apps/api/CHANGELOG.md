@@ -1,5 +1,13 @@
 # @flakemetry/api
 
+## 0.6.1
+
+### Patch Changes
+
+- @flakemetry/db@0.0.9
+  - @flakemetry/queries@0.1.4
+  - @flakemetry/sdk@1.4.3
+
 ## 0.6.0
 
 ### Minor Changes
