@@ -247,6 +247,35 @@ describe.skipIf(!hasDb)('tracker sync', () => {
     expect(log.created[0]?.body).toContain('**`logs in · browser="firefox"`**')
   })
 
+  it('keeps the title of an issue within what GitHub and GitLab take', async () => {
+    const { projectId, identityId } = await seed({ flaky: true, flakedDaysAgo: 5 })
+    const titleFor = async (title: string, suite: string): Promise<string> => {
+      await prisma.trackerIssue.deleteMany({ where: { projectId } })
+      await prisma.testIdentity.update({
+        where: { id: identityId },
+        data: { title, suite, params: { browser: 'firefox' }, paramsHash: 'abc' },
+      })
+      const { provider, log } = fakeProvider()
+      await syncProjectTracker(prisma, projectId, { provider, env: ENV, now: NOW })
+      return log.created[0]!.title
+    }
+
+    const longSuite = await titleFor('logs in', `auth ${'s'.repeat(995)}`)
+    expect(longSuite).toHaveLength(255)
+    expect(longSuite).toMatch(/^Flaky test: logs in · browser="firefox" \(auth s+…\)$/)
+
+    const longBoth = await titleFor(`logs in ${'t'.repeat(992)}`, `auth ${'s'.repeat(995)}`)
+    expect(longBoth).toHaveLength(255)
+    expect(longBoth).toMatch(/^Flaky test: logs in t+… · browser="firefox" \(auth s{54}…\)$/)
+
+    for (const start of ['', 'x']) {
+      const emoji = await titleFor(`${start}${'😀'.repeat(240)}`, 'auth')
+      expect(emoji.length).toBeLessThanOrEqual(255)
+      expect(emoji.length).toBeGreaterThanOrEqual(254)
+      expect(emoji).toMatch(/😀… · browser="firefox" \(auth\)$/u)
+    }
+  })
+
   it('files one issue for a persistent flake and records it', async () => {
     const { projectId, identityId } = await seed({ flaky: true, flakedDaysAgo: 5 })
     const { provider, log } = fakeProvider()

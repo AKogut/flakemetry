@@ -469,6 +469,52 @@ describe.skipIf(!hasDb)('processFailures', () => {
     expect(clusterOf('status code')).not.toBe(clusterOf('#login'))
   })
 
+  it('stores one signature when two workers meet the same new error at once', async () => {
+    const ctx = await seed()
+    const message = 'connect ECONNREFUSED while loading the cart'
+    const executionIds = [await seedExecution(ctx, message), await seedExecution(ctx, message)]
+    const workers = [createPrismaClient(), createPrismaClient()]
+    const waiting = async (): Promise<number> => {
+      const [row] = await prisma.$queryRaw<{ count: number }[]>`
+        SELECT count(*)::int AS count FROM pg_stat_activity
+        WHERE datname = current_database() AND wait_event_type = 'Lock'
+      `
+      return row!.count
+    }
+
+    const work = await prisma.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`LOCK TABLE error_cluster IN SHARE MODE`
+        const processed = Promise.allSettled(
+          workers.map((worker, index) =>
+            processFailures(worker, { orgId: ctx.orgId, projectId: ctx.projectId, now: NOW }, [
+              failure(executionIds[index]!, message),
+            ]),
+          ),
+        )
+        await vi.waitFor(async () => expect(await waiting()).toBe(2), { timeout: 5_000 })
+        return { processed }
+      },
+      { timeout: 10_000 },
+    )
+    const outcomes = await work.processed
+    await Promise.all(workers.map((worker) => worker.$disconnect()))
+
+    expect(outcomes.map(({ status }) => status)).toEqual(['fulfilled', 'fulfilled'])
+    const signatures = await prisma.errorSignature.findMany({
+      where: { projectId: ctx.projectId },
+      select: { id: true, clusterId: true, occurrenceCount: true },
+    })
+    expect(signatures).toMatchObject([{ occurrenceCount: 2 }])
+    const clusters = await prisma.errorCluster.findMany({ where: { projectId: ctx.projectId } })
+    expect(clusters.map(({ id }) => id)).toEqual([signatures[0]!.clusterId])
+    const executions = await prisma.testExecution.findMany({ where: { id: { in: executionIds } } })
+    expect(executions.map(({ errorSignatureId }) => errorSignatureId)).toEqual([
+      signatures[0]!.id,
+      signatures[0]!.id,
+    ])
+  })
+
   it('dedupes a repeated signature and only reports it once', async () => {
     const ctx = await seed()
     const second = await prisma.testExecution.create({

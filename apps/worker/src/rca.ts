@@ -436,6 +436,49 @@ const findSignature = async (
   return stored()
 }
 
+const SIGNATURE_TRANSACTION_LIMITS = { timeout: 60_000, maxWait: 15_000 }
+
+const createSignature = async (
+  prisma: PrismaClient,
+  ctx: Pick<RcaContext, 'orgId' | 'projectId' | 'now'>,
+  { normalizedHash, stackTemplate }: ErrorSignatureResult,
+  { tokens, sampleMessage }: { tokens: string[]; sampleMessage: string },
+): Promise<{ id: string; clusterId: string | null; isNew: boolean }> => {
+  const { orgId, projectId, now } = ctx
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`
+      SELECT pg_advisory_xact_lock(hashtextextended(${`error-signatures:${projectId}`}, 0))
+    `
+    const stored = await tx.errorSignature.findUnique({
+      where: { projectId_normalizedHash: { projectId, normalizedHash } },
+      select: { id: true, clusterId: true },
+    })
+    if (stored) return { ...stored, isNew: false }
+
+    const { clusterId } = await assignCluster(
+      tx,
+      { orgId, projectId, now },
+      { tokens, sampleMessage, threshold: resolveClusterThreshold() },
+    )
+    const created = await tx.errorSignature.create({
+      data: {
+        orgId,
+        projectId,
+        normalizedHash,
+        sampleMessage,
+        stackTemplate,
+        clusterId,
+        tokens,
+        firstSeenAt: now,
+        lastSeenAt: now,
+      },
+      select: { id: true },
+    })
+    await recordClusterOccurrence(tx, clusterId, now)
+    return { id: created.id, clusterId, isNew: true }
+  }, SIGNATURE_TRANSACTION_LIMITS)
+}
+
 export const processFailures = async (
   prisma: PrismaClient,
   ctx: RcaContext,
@@ -443,7 +486,6 @@ export const processFailures = async (
 ): Promise<void> => {
   if (failures.length === 0) return
 
-  const clusterThreshold = resolveClusterThreshold()
   const groups = new Map<string, SignatureGroup>()
 
   for (const failure of failures) {
@@ -454,13 +496,15 @@ export const processFailures = async (
     })
     const tokens = [...errorTokens(scrubbedMessage, signature.stackTemplate)]
     const existing = await findSignature(prisma, ctx.projectId, signature, tokens)
+    const {
+      id: signatureId,
+      clusterId,
+      isNew,
+    } = existing
+      ? { ...existing, isNew: false }
+      : await createSignature(prisma, ctx, signature, { tokens, sampleMessage: scrubbedMessage })
 
-    let signatureId: string
-    let signatureClusterId: string | null = null
-    let isNew = false
-    if (existing) {
-      signatureId = existing.id
-      signatureClusterId = existing.clusterId
+    if (!isNew) {
       const alreadyCounted = execution?.errorSignatureId === signatureId
       await prisma.errorSignature.update({
         where: { id: signatureId },
@@ -469,33 +513,7 @@ export const processFailures = async (
           lastSeenAt: ctx.now,
         },
       })
-      if (existing.clusterId && !alreadyCounted) {
-        await recordClusterOccurrence(prisma, existing.clusterId, ctx.now)
-      }
-    } else {
-      const assignment = await assignCluster(
-        prisma,
-        { orgId: ctx.orgId, projectId: ctx.projectId, now: ctx.now },
-        { tokens, sampleMessage: scrubbedMessage, threshold: clusterThreshold },
-      )
-      signatureClusterId = assignment.clusterId
-      const created = await prisma.errorSignature.create({
-        data: {
-          orgId: ctx.orgId,
-          projectId: ctx.projectId,
-          normalizedHash: signature.normalizedHash,
-          sampleMessage: scrubbedMessage,
-          stackTemplate: signature.stackTemplate,
-          clusterId: assignment.clusterId,
-          tokens,
-          firstSeenAt: ctx.now,
-          lastSeenAt: ctx.now,
-        },
-        select: { id: true },
-      })
-      signatureId = created.id
-      await recordClusterOccurrence(prisma, assignment.clusterId, ctx.now)
-      isNew = true
+      if (clusterId && !alreadyCounted) await recordClusterOccurrence(prisma, clusterId, ctx.now)
     }
 
     if (execution?.errorSignatureId !== signatureId) {
@@ -511,7 +529,7 @@ export const processFailures = async (
         representative: failure,
         representativeStartedAt: execution?.startedAt ?? null,
         testIdentityId: execution?.testIdentityId ?? null,
-        clusterId: signatureClusterId,
+        clusterId,
         isNew,
       })
   }

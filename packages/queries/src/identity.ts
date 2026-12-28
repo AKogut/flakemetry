@@ -32,12 +32,16 @@ export type SplitIdentityOutcome =
 const executionCount = (days: readonly ExecutionDay[]): number =>
   days.reduce((count, { total }) => count + total, 0)
 
+const TRANSACTION_LIMITS = { timeout: 240_000, maxWait: 15_000 }
+
 const lockTests = async (
   tx: Prisma.TransactionClient,
+  projectId: string,
   testIdentityIds: readonly string[],
 ): Promise<void> => {
   await tx.$queryRaw`
-    SELECT id FROM test_identity WHERE id = ANY(${[...testIdentityIds]}::uuid[])
+    SELECT id FROM test_identity
+    WHERE project_id = ${projectId}::uuid AND id = ANY(${[...testIdentityIds]}::uuid[])
     ORDER BY id FOR UPDATE
   `
 }
@@ -68,64 +72,65 @@ export const splitIdentity = async (
 ): Promise<SplitIdentityOutcome> => {
   const { orgId, projectId, sourceIdentityId, fingerprint } = params
 
-  const source = await prisma.testIdentity.findFirst({
-    where: { id: sourceIdentityId, projectId },
-    select: {
-      id: true,
-      fingerprint: true,
-      filePath: true,
-      suite: true,
-      title: true,
-      paramsHash: true,
-      params: true,
-      aliases: true,
-      lastSeenAt: true,
-    },
-  })
-  if (!source) return { status: 'rejected', reason: 'test identity not found' }
-  if (!source.aliases.includes(fingerprint))
-    return { status: 'rejected', reason: 'that fingerprint is not stitched into this test' }
+  const result = await prisma.$transaction(async (tx): Promise<SplitIdentityOutcome> => {
+    await lockTests(tx, projectId, [sourceIdentityId])
 
-  const stitches = await prisma.identityStitch.findMany({
-    where: { testIdentityId: sourceIdentityId },
-    orderBy: { createdAt: 'desc' },
-    select: {
-      id: true,
-      level: true,
-      fromFingerprint: true,
-      fromFilePath: true,
-      fromTitle: true,
-      toFilePath: true,
-      toTitle: true,
-      runStartedAt: true,
-      createdAt: true,
-    },
-  })
+    const source = await tx.testIdentity.findFirst({
+      where: { id: sourceIdentityId, projectId },
+      select: {
+        id: true,
+        fingerprint: true,
+        filePath: true,
+        suite: true,
+        title: true,
+        paramsHash: true,
+        params: true,
+        aliases: true,
+        lastSeenAt: true,
+      },
+    })
+    if (!source) return { status: 'rejected', reason: 'test identity not found' }
+    if (!source.aliases.includes(fingerprint))
+      return { status: 'rejected', reason: 'that fingerprint is not stitched into this test' }
 
-  const stitch = stitches.find((entry) => entry.fromFingerprint === fingerprint)
-  if (!stitch) return { status: 'rejected', reason: 'no recorded stitch for that fingerprint' }
-  if (stitches[0]?.id !== stitch.id)
-    return {
-      status: 'rejected',
-      reason: 'only the most recent stitch can be split; split newer stitches first',
-    }
-  if (stitch.level === 'manual')
-    return {
-      status: 'rejected',
-      reason: 'a manual merge interleaves both histories and cannot be split apart automatically',
-    }
+    const stitches = await tx.identityStitch.findMany({
+      where: { testIdentityId: sourceIdentityId },
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        level: true,
+        fromFingerprint: true,
+        fromFilePath: true,
+        fromTitle: true,
+        toFilePath: true,
+        toTitle: true,
+        runStartedAt: true,
+        createdAt: true,
+      },
+    })
 
-  const existingTarget = await prisma.testIdentity.findFirst({
-    where: { projectId, fingerprint },
-    select: { id: true },
-  })
-  if (existingTarget)
-    return { status: 'rejected', reason: 'an identity with that fingerprint already exists' }
+    const stitch = stitches.find((entry) => entry.fromFingerprint === fingerprint)
+    if (!stitch) return { status: 'rejected', reason: 'no recorded stitch for that fingerprint' }
+    if (stitches[0]?.id !== stitch.id)
+      return {
+        status: 'rejected',
+        reason: 'only the most recent stitch can be split; split newer stitches first',
+      }
+    if (stitch.level === 'manual')
+      return {
+        status: 'rejected',
+        reason: 'a manual merge interleaves both histories and cannot be split apart automatically',
+      }
 
-  const boundary = stitch.runStartedAt ?? stitch.createdAt
+    const existingTarget = await tx.testIdentity.findFirst({
+      where: { projectId, fingerprint },
+      select: { id: true },
+    })
+    if (existingTarget)
+      return { status: 'rejected', reason: 'an identity with that fingerprint already exists' }
 
-  const result = await prisma.$transaction(async (tx) => {
-    await lockTests(tx, [sourceIdentityId])
+    const boundary = stitch.runStartedAt ?? stitch.createdAt
+
     const target = await tx.testIdentity.create({
       data: {
         orgId,
@@ -190,8 +195,13 @@ export const splitIdentity = async (
       },
     })
 
-    return { targetIdentityId: target.id, movedExecutions: executionCount(moved) }
-  })
+    return {
+      status: 'split',
+      targetIdentityId: target.id,
+      movedExecutions: executionCount(moved),
+    }
+  }, TRANSACTION_LIMITS)
+  if (result.status === 'rejected') return result
 
   const scoring = params.scoring ?? { now: new Date() }
   for (const identityId of [sourceIdentityId, result.targetIdentityId]) {
@@ -203,7 +213,7 @@ export const splitIdentity = async (
     })
   }
 
-  return { status: 'split', ...result }
+  return result
 }
 
 export interface MergeIdentitiesParams {
@@ -261,31 +271,32 @@ export const mergeIdentities = async (
   if (targetIdentityId === sourceIdentityId)
     return { status: 'rejected', reason: 'cannot merge a test into itself' }
 
-  const select = {
-    id: true,
-    fingerprint: true,
-    filePath: true,
-    suite: true,
-    title: true,
-    paramsHash: true,
-    params: true,
-    aliases: true,
-    firstSeenAt: true,
-    lastSeenAt: true,
-  }
-  const [target, source] = await Promise.all([
-    prisma.testIdentity.findFirst({ where: { id: targetIdentityId, projectId }, select }),
-    prisma.testIdentity.findFirst({ where: { id: sourceIdentityId, projectId }, select }),
-  ])
-  if (!target || !source) return { status: 'rejected', reason: 'test identity not found' }
-  if (target.paramsHash !== source.paramsHash)
-    return {
-      status: 'rejected',
-      reason: 'these are different parameterized cases; merging them would collide their histories',
-    }
+  const result = await prisma.$transaction(async (tx): Promise<MergeIdentitiesOutcome> => {
+    await lockTests(tx, projectId, [targetIdentityId, sourceIdentityId])
 
-  const result = await prisma.$transaction(async (tx) => {
-    await lockTests(tx, [targetIdentityId, sourceIdentityId])
+    const select = {
+      id: true,
+      fingerprint: true,
+      filePath: true,
+      suite: true,
+      title: true,
+      paramsHash: true,
+      params: true,
+      aliases: true,
+      firstSeenAt: true,
+      lastSeenAt: true,
+    }
+    const find = (id: string) => tx.testIdentity.findFirst({ where: { id, projectId }, select })
+    const target = await find(targetIdentityId)
+    const source = await find(sourceIdentityId)
+    if (!target || !source) return { status: 'rejected', reason: 'test identity not found' }
+    if (target.paramsHash !== source.paramsHash)
+      return {
+        status: 'rejected',
+        reason:
+          'these are different parameterized cases; merging them would collide their histories',
+      }
+
     const nested = await findNestedMerges(tx, projectId, sourceIdentityId)
     const moved = await readExecutionDays(
       tx,
@@ -403,10 +414,12 @@ export const mergeIdentities = async (
     })
 
     return {
+      status: 'merged',
       movedExecutions: executionCount(moved),
       droppedDecision: quarantine.droppedDecision,
     }
-  })
+  }, TRANSACTION_LIMITS)
+  if (result.status === 'rejected') return result
 
   const scoring = params.scoring ?? { now: new Date() }
   const scored = await computeIdentityScore(prisma, orgId, projectId, targetIdentityId, scoring)
@@ -416,7 +429,7 @@ export const mergeIdentities = async (
     update: scored.data,
   })
 
-  return { status: 'merged', ...result }
+  return result
 }
 
 export interface IdentityChangeEntry {
@@ -471,30 +484,31 @@ export const unmergeIdentity = async (
 ): Promise<UnmergeIdentityOutcome> => {
   const { orgId, projectId, targetIdentityId } = params
 
-  const target = await prisma.testIdentity.findFirst({
-    where: { id: targetIdentityId, projectId },
-    select: { id: true, aliases: true },
-  })
-  if (!target) return { status: 'rejected', reason: 'test identity not found' }
+  const result = await prisma.$transaction(async (tx): Promise<UnmergeIdentityOutcome> => {
+    await lockTests(tx, projectId, [targetIdentityId])
 
-  const merge = await prisma.identityMerge.findFirst({
-    where: { projectId, targetIdentityId, undoneAt: null },
-    orderBy: { createdAt: 'desc' },
-  })
-  if (!merge) return { status: 'rejected', reason: 'this test has no merge left to undo' }
+    const target = await tx.testIdentity.findFirst({
+      where: { id: targetIdentityId, projectId },
+      select: { id: true, aliases: true },
+    })
+    if (!target) return { status: 'rejected', reason: 'test identity not found' }
 
-  const collision = await prisma.testIdentity.findFirst({
-    where: { projectId, fingerprint: merge.sourceFingerprint },
-    select: { id: true },
-  })
-  if (collision)
-    return {
-      status: 'rejected',
-      reason: 'a test with the merged-in fingerprint exists again; undoing would collide with it',
-    }
+    const merge = await tx.identityMerge.findFirst({
+      where: { projectId, targetIdentityId, undoneAt: null },
+      orderBy: { createdAt: 'desc' },
+    })
+    if (!merge) return { status: 'rejected', reason: 'this test has no merge left to undo' }
 
-  const result = await prisma.$transaction(async (tx) => {
-    await lockTests(tx, [targetIdentityId])
+    const collision = await tx.testIdentity.findFirst({
+      where: { projectId, fingerprint: merge.sourceFingerprint },
+      select: { id: true },
+    })
+    if (collision)
+      return {
+        status: 'rejected',
+        reason: 'a test with the merged-in fingerprint exists again; undoing would collide with it',
+      }
+
     const nested = await findNestedMerges(tx, projectId, merge.sourceIdentityId)
     const contributors = [merge.sourceIdentityId, ...nested]
     const restored = await tx.testIdentity.create({
@@ -638,8 +652,13 @@ export const unmergeIdentity = async (
       },
     })
 
-    return { restoredIdentityId: restored.id, restoredExecutions: executionCount(movedBack) }
-  })
+    return {
+      status: 'unmerged',
+      restoredIdentityId: restored.id,
+      restoredExecutions: executionCount(movedBack),
+    }
+  }, TRANSACTION_LIMITS)
+  if (result.status === 'rejected') return result
 
   const scoring = params.scoring ?? { now: new Date() }
   for (const identityId of [targetIdentityId, result.restoredIdentityId]) {
@@ -651,5 +670,5 @@ export const unmergeIdentity = async (
     })
   }
 
-  return { status: 'unmerged', ...result }
+  return result
 }
