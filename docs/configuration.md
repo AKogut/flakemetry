@@ -100,11 +100,34 @@ applies. It does not become a number the policy never allows.
 
 The reporter also syncs the repo's CODEOWNERS to the project on each run, so the flaky board and per-owner filters attribute each test to its owning team or user.
 
+### Database, for every service
+
+| Variable | Effect |
+|---|---|
+| `DATABASE_URL` | The Postgres connection, `postgresql://user:password@host:5432/flakemetry?schema=public`. The API, the worker, the dashboard and the migrations all need it, and it has no default. Without `schema` it uses the schema `public`. The compose files build it from `POSTGRES_USER`, `POSTGRES_PASSWORD` and `POSTGRES_DB`, and the Helm chart takes it from `database.url` or the key `database-url` of `existingSecret` |
+
+### Dashboard
+
+| Variable | Effect |
+|---|---|
+| `AUTH_SECRET` | Protects the cookies of the sign-in. Required, no default: without it nobody can sign in. Generate one with `openssl rand -base64 32`. The Helm chart takes it from `auth.secret` or the key `auth-secret` of `existingSecret` |
+| `AUTH_URL` | The address people open the dashboard at, such as `https://flakemetry.example.com`. Sign-in callbacks and, without `FLAKEMETRY_DASHBOARD_URL`, badge and invitation links use it. Unset, they follow the host of the request. Leave it out rather than empty, because an empty value also turns `AUTH_TRUST_HOST` off. `docker-compose.yml` defaults to `http://localhost:3000`, `deploy/compose` takes it from `WEB_DOMAIN` and the Helm chart from `auth.url` |
+| `AUTH_TRUST_HOST` | `true` lets sign-in follow the host and the `X-Forwarded-Host` of the request when `AUTH_URL` is unset. Setting `AUTH_URL` has the same effect. With neither, sign-in is refused with `UntrustedHost`. Any value counts as `true`, also `false`, so leave the variable out to turn it off. The compose files and the Helm chart set it to `true` |
+| `AUTH_GITHUB_ID` / `AUTH_GITHUB_SECRET` | The GitHub OAuth app people sign in with. Its callback URL is `<AUTH_URL>/api/auth/callback/github`. No default: without them the GitHub button leads to an error page of GitHub. `deploy/compose` does not start without them |
+| `AUTH_OIDC_ISSUER` | Issuer URL of an OpenID Connect provider, `https://`, or `http://` for `localhost`. Its callback URL is `<AUTH_URL>/api/auth/callback/oidc`. See [single sign-on](https://akogut.github.io/flakemetry/guide/team#single-sign-on) |
+| `AUTH_OIDC_ID` / `AUTH_OIDC_SECRET` | The client registered with that provider. The button is shown only when the issuer, the id and the secret are all set |
+| `AUTH_OIDC_NAME` | Label of the button (default `SSO`) |
+| `PORT` / `HOSTNAME` | Port and address the dashboard listens on (default `3000` on `0.0.0.0`) |
+
+The Helm chart has no values of its own for the `AUTH_OIDC_*` variables. Set them in `web.extraEnv`,
+the secret with a `valueFrom.secretKeyRef`.
+
 ### Ingestion API service
 
 | Variable | Effect |
 |---|---|
-| `LOG_LEVEL` | Structured (pino) log level; `authorization` header is redacted |
+| `PORT` / `HOST` | Port and address the API listens on (default `4000` on `0.0.0.0`) |
+| `LOG_LEVEL` | Structured (pino) log level (default `info`); `authorization` header is redacted |
 | `FLAKEMETRY_MAX_QUEUE_DEPTH` | Backpressure threshold — return `503` once pending jobs reach it. Defaults to `10000`; set `0` to disable |
 | `FLAKEMETRY_MAX_STAGED_SPANS` | Backpressure for OpenTelemetry runs that arrive in several exports — return `503` to a `/v1/traces` request that would hold more spans once this many are held for runs not yet assembled. A request that carries a whole run is still taken. Defaults to `2000000`; set `0` to disable. See [Runs in several exports](https://github.com/AKogut/flakemetry/blob/main/docs/otel-conventions.md#runs-in-several-exports) |
 | `FLAKEMETRY_SELF_OTEL_ENDPOINT` | OTLP/HTTP endpoint to export the API's own metrics to, such as `http://otel-collector:4318`; metrics are no-ops when unset. See [`deploy/observability`](https://github.com/AKogut/flakemetry/tree/main/deploy/observability) |
@@ -146,7 +169,7 @@ Rate-limit and backpressure state are held per API process (in-memory). Running 
 
 | Variable | Effect |
 |---|---|
-| `POLL_INTERVAL_MS` | Idle poll interval between dequeue attempts |
+| `POLL_INTERVAL_MS` | How long a worker that found no job waits before it looks again, in milliseconds (default `1000`) |
 | `FLAKEMETRY_SELF_OTEL_ENDPOINT` | OTLP/HTTP endpoint for the worker's own metrics (time to processed, queue wait, throughput, failures, queue depth) |
 | `OTEL_METRIC_EXPORT_INTERVAL` | How often self-telemetry is exported, in milliseconds (default `30000`) |
 | `FLAKEMETRY_CLUSTER_THRESHOLD` | Jaccard similarity (0–1) above which a new error signature joins an existing cluster (default `0.5`) |

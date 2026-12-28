@@ -166,7 +166,7 @@ tests:
       - series: 'flakemetry_worker_jobs_processed_total{job="flakemetry-worker",instance="w"}'
         values: '7x40'
     alert_rule_test:
-      - eval_time: 10m
+      - eval_time: 9m
         alertname: FlakemetryWorkersStalled
         exp_alerts: []
       - eval_time: 35m
@@ -179,6 +179,55 @@ tests:
               description: >
                 20 jobs are queued and nothing completed. Check that worker pods are running and
                 not crash-looping, and that they reach the database.
+
+  - name: workers that stop while runs are queued page 15 minutes after the last completed run
+    interval: 1m
+    input_series:
+      - series: 'flakemetry_queue_depth{job="flakemetry-api",instance="a"}'
+        values: '20x60'
+      - series: 'flakemetry_worker_jobs_processed_total{job="flakemetry-worker",instance="w"}'
+        values: '0+10x20 200x40'
+    alert_rule_test:
+      - eval_time: 33m
+        alertname: FlakemetryWorkersStalled
+        exp_alerts: []
+      - eval_time: 36m
+        alertname: FlakemetryWorkersStalled
+        exp_alerts:
+          - exp_labels:
+              severity: page
+            exp_annotations:
+              summary: Runs are waiting and no worker has processed one in 15 minutes
+              description: >
+                20 jobs are queued and nothing completed. Check that worker pods are running and
+                not crash-looping, and that they reach the database.
+
+  - name: a run that arrives after an idle hour does not page before a worker had time for it
+    interval: 1m
+    input_series:
+      - series: 'flakemetry_queue_depth{job="flakemetry-api",instance="a"}'
+        values: '0x60 1x8 0x10'
+      - series: 'flakemetry_worker_jobs_processed_total{job="flakemetry-worker",instance="w"}'
+        values: '7x68 8x10'
+    alert_rule_test:
+      - eval_time: 62m
+        alertname: FlakemetryWorkersStalled
+        exp_alerts: []
+      - eval_time: 69m
+        alertname: FlakemetryWorkersStalled
+        exp_alerts: []
+
+  - name: one run in five minutes is progress
+    interval: 1m
+    input_series:
+      - series: 'flakemetry_queue_depth{job="flakemetry-api",instance="a"}'
+        values: '20x60'
+      - series: 'flakemetry_worker_jobs_processed_total{job="flakemetry-worker",instance="w"}'
+        values: '0x4 1x4 2x4 3x4 4x4 5x4 6x4 7x4 8x4 9x4'
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: FlakemetryWorkersStalled
+        exp_alerts: []
 
   - name: queued runs and no worker at all page too
     interval: 1m
@@ -216,12 +265,60 @@ tests:
                 These runs were acknowledged to CI and will not be processed. Their last error is on the
                 ingestion_job rows with status 'dead', and their payload for up to 30 days.
 
-  - name: an api that stops exporting raises the blind-spot ticket
+  - name: an api that stops exporting pages after 5 minutes, and opens no ticket about the worker
     interval: 1m
     input_series:
       - series: 'flakemetry_worker_queue_depth{job="flakemetry-worker",instance="w"}'
         values: '0x30'
       - series: 'flakemetry_queue_depth{job="flakemetry-api",instance="a"}'
+        values: '0x10 _x20'
+      - series: 'flakemetry_http_server_duration_milliseconds_count{job="flakemetry-api",route="/v1/ingest",status="202"}'
+        values: '0+10x10 _x20'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: FlakemetryApiMetricsMissing
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: FlakemetryApiMetricsMissing
+        exp_alerts:
+          - exp_labels:
+              severity: page
+              job: flakemetry-api
+            exp_annotations:
+              summary: No api has reported its metrics for 5 minutes, so ingestion may be down
+              description: >
+                Either every api pod is down, or their metrics no longer arrive and every ingestion
+                alert is blind. Request /health on the api's public address first. If it answers,
+                check FLAKEMETRY_SELF_OTEL_ENDPOINT and the collector. See "No api reports metrics"
+                in deploy/RUNBOOK.md.
+      - eval_time: 30m
+        alertname: FlakemetryIngestErrorBudgetBurn
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: FlakemetryTelemetryMissing
+        exp_alerts: []
+
+  - name: one api of two that stops, or all of them for two minutes, does not page
+    interval: 1m
+    input_series:
+      - series: 'flakemetry_queue_depth{job="flakemetry-api",instance="a"}'
+        values: '0x10 _x20'
+      - series: 'flakemetry_queue_depth{job="flakemetry-api",instance="b"}'
+        values: '0x15 _ _ 0x13'
+    alert_rule_test:
+      - eval_time: 17m
+        alertname: FlakemetryApiMetricsMissing
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: FlakemetryApiMetricsMissing
+        exp_alerts: []
+
+  - name: a worker that stops exporting opens a ticket and does not page
+    interval: 1m
+    input_series:
+      - series: 'flakemetry_queue_depth{job="flakemetry-api",instance="a"}'
+        values: '0x30'
+      - series: 'flakemetry_worker_queue_depth{job="flakemetry-worker",instance="w"}'
         values: '0x5 _x25'
     alert_rule_test:
       - eval_time: 10m
@@ -232,10 +329,13 @@ tests:
         exp_alerts:
           - exp_labels:
               severity: ticket
-              job: flakemetry-api
+              job: flakemetry-worker
             exp_annotations:
-              summary: The api or worker stopped exporting its own metrics
+              summary: No worker has reported its metrics for 10 minutes
               description: >
-                Every other Flakemetry alert is blind without them. Check
-                FLAKEMETRY_SELF_OTEL_ENDPOINT on the api and worker and the collector they send
+                Processing lag and dead-lettered runs go unseen without them. Check that worker pods
+                are running, FLAKEMETRY_SELF_OTEL_ENDPOINT on the worker, and the collector it sends
                 to.
+      - eval_time: 20m
+        alertname: FlakemetryApiMetricsMissing
+        exp_alerts: []

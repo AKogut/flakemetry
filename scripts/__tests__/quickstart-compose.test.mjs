@@ -6,14 +6,29 @@ import { describe, it } from 'node:test'
 const COMPOSE_FILE = resolve(import.meta.dirname, '../../docker-compose.yml')
 const { PATH, HOME } = process.env
 
-const storeOf = (settings) => {
+const servicesOf = (settings) => {
   const { status, stdout, stderr } = spawnSync(
     'docker',
-    ['compose', '--env-file', '/dev/null', '-f', COMPOSE_FILE, 'config', '--format', 'json'],
+    [
+      'compose',
+      '--env-file',
+      '/dev/null',
+      '--profile',
+      '*',
+      '-f',
+      COMPOSE_FILE,
+      'config',
+      '--format',
+      'json',
+    ],
     { encoding: 'utf8', env: { PATH, HOME, AUTH_SECRET: 'x', ...settings } },
   )
   assert.equal(status, 0, stderr)
-  const { services } = JSON.parse(stdout)
+  return JSON.parse(stdout).services
+}
+
+const storeOf = (settings) => {
+  const services = servicesOf(settings)
   return ['api', 'worker', 'web'].map((service) => {
     const { environment } = services[service]
     return [
@@ -44,5 +59,26 @@ describe('the object store of docker-compose.yml', () => {
       FLAKEMETRY_S3_SECRET_ACCESS_KEY: outside[2],
     }
     assert.deepEqual(storeOf(settings), Array(3).fill(outside))
+  })
+})
+
+describe('the logs of docker-compose.yml', () => {
+  it('are bounded for every service, those of the observability profile too', () => {
+    const services = Object.entries(servicesOf({}))
+
+    assert.equal(services.length, 10)
+    for (const [name, { logging }] of services) {
+      assert.deepEqual(
+        logging,
+        { driver: 'json-file', options: { 'max-size': '20m', 'max-file': '5' } },
+        name,
+      )
+    }
+  })
+
+  it('keep what FLAKEMETRY_LOG_MAX_SIZE and FLAKEMETRY_LOG_MAX_FILES say', () => {
+    const services = servicesOf({ FLAKEMETRY_LOG_MAX_SIZE: '5m', FLAKEMETRY_LOG_MAX_FILES: '2' })
+
+    assert.deepEqual(services.api.logging.options, { 'max-size': '5m', 'max-file': '2' })
   })
 })

@@ -80,3 +80,37 @@ describe('every FLAKEMETRY_ variable the code reads is documented', () => {
     ).toEqual([])
   })
 })
+
+const READ_BY_AUTH_JS = [
+  'AUTH_SECRET',
+  'AUTH_URL',
+  'AUTH_TRUST_HOST',
+  'AUTH_GITHUB_ID',
+  'AUTH_GITHUB_SECRET',
+]
+
+const NOT_FOR_OPERATORS = ['NODE_ENV', 'SSL_CERT_FILE']
+
+describe('docs/configuration.md is the complete list of server variables', () => {
+  const read = new Set(READ_BY_AUTH_JS)
+  for (const workspace of ['apps/api', 'apps/worker', 'apps/web', 'packages/db']) {
+    for (const file of walk(join(root, workspace, 'src'))) {
+      const source = readFileSync(file, 'utf8')
+      for (const [, name] of source.matchAll(/\benv\.([A-Z][A-Z0-9_]+)/g)) read.add(name!)
+    }
+  }
+  for (const name of NOT_FOR_OPERATORS) read.delete(name)
+
+  it('finds the variables it is checking', () => {
+    expect([...read]).toEqual(
+      expect.arrayContaining(['DATABASE_URL', 'PORT', 'HOST', 'POLL_INTERVAL_MS', 'AUTH_OIDC_ID']),
+    )
+  })
+
+  it.each([...read].sort())('describes %s', (name) => {
+    const rows = readFileSync(join(root, 'docs/configuration.md'), 'utf8')
+      .split('\n')
+      .filter((line) => line.startsWith('| `'))
+    expect(rows.some((row) => row.split('|')[1]!.includes(`\`${name}\``))).toBe(true)
+  })
+})

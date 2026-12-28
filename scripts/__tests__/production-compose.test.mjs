@@ -117,3 +117,32 @@ describe('the object store of deploy/compose/docker-compose.yml', () => {
     assert.deepEqual(nested, [])
   })
 })
+
+describe('the logs of deploy/compose/docker-compose.yml', () => {
+  const logOf = (settings) => {
+    const { status, stderr, services } = render({ ...BASE, ...BUNDLED, ...settings })
+    assert.equal(status, 0, stderr)
+    return Object.entries(services).map(([name, { logging }]) => [name, logging])
+  }
+
+  it('are bounded for every service', () => {
+    const services = logOf({})
+
+    assert.equal(services.length, 8)
+    for (const [name, logging] of services) {
+      assert.deepEqual(
+        logging,
+        { driver: 'json-file', options: { 'max-size': '20m', 'max-file': '5' } },
+        name,
+      )
+    }
+  })
+
+  it('keep what FLAKEMETRY_LOG_MAX_SIZE and FLAKEMETRY_LOG_MAX_FILES say', () => {
+    const services = logOf({ FLAKEMETRY_LOG_MAX_SIZE: '100m', FLAKEMETRY_LOG_MAX_FILES: '10' })
+
+    for (const [name, logging] of services) {
+      assert.deepEqual(logging.options, { 'max-size': '100m', 'max-file': '10' }, name)
+    }
+  })
+})
