@@ -41,28 +41,30 @@ export const shownBy = (web) => [
   ['flakemetry/tests/<trace>.html', 'title', HARD_NAMES.markupStep],
 ]
 
-const valuesOf = ($, where) =>
+const valuesOf = (document, where) =>
   where === 'text'
-    ? [$('body').text()]
-    : $(`[${where}]`)
-        .toArray()
-        .map((element) => $(element).attr(where))
+    ? [document.body.textContent]
+    : [...document.querySelectorAll(`[${where}]`)].map((element) => element.getAttribute(where))
 
 export const missingFrom = (pages, web) => {
-  const parsed = [...pages].map(([page, html]) => ({ kind: kindOf(page), $: parsePage(html) }))
+  const parsed = [...pages].map(([page, html]) => ({
+    kind: kindOf(page),
+    document: parsePage(html),
+  }))
   const problems = []
   if (pages.size < LEAST_PAGES) {
     problems.push(`${pages.size} page(s), and there should be at least ${LEAST_PAGES}`)
   }
   for (const page of NEVER_EMPTY) {
-    const $ = parsed.find(({ kind }) => kind === page)?.$
-    if (!$) problems.push(`${page}: is not there`)
-    else if ($('.empty').length > 0) problems.push(`${page}: ${$('.empty').first().text()}`)
+    const document = parsed.find(({ kind }) => kind === page)?.document
+    const empty = document?.querySelector('.empty')
+    if (!document) problems.push(`${page}: is not there`)
+    else if (empty) problems.push(`${page}: ${empty.textContent}`)
   }
   for (const [page, where, value] of shownBy(web)) {
     const isShown = parsed.some(
-      ({ kind, $ }) =>
-        kind === page && valuesOf($, where).some((candidate) => candidate.includes(value)),
+      ({ kind, document }) =>
+        kind === page && valuesOf(document, where).some((candidate) => candidate.includes(value)),
     )
     if (!isShown) problems.push(`${page}: nothing has this in its ${where}: ${value}`)
   }
