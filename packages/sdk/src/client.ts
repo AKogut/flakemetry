@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import {
   existsSync,
   mkdirSync,
@@ -55,6 +56,15 @@ export interface FlushResult {
 }
 
 export const INGEST_PATH = '/v1/ingest'
+
+const MAX_NAMED_KEY_LENGTH = 80
+const NAME_DIGEST_LENGTH = 12
+
+const bufferFileName = (idempotencyKey: string, now: number): string => {
+  const named = idempotencyKey.replace(/[^A-Za-z0-9_-]+/g, '-').slice(0, MAX_NAMED_KEY_LENGTH)
+  const digest = createHash('sha256').update(idempotencyKey).digest('hex')
+  return `${named}-${digest.slice(0, NAME_DIGEST_LENGTH)}-${now}.json`
+}
 
 export const combineResults = (results: readonly IngestResult[]): IngestResult => {
   const [first] = results
@@ -120,7 +130,7 @@ export class IngestClient {
     if (!this.bufferDir) return { buffered: false }
     try {
       mkdirSync(this.bufferDir, { recursive: true })
-      const file = join(this.bufferDir, `${batch.idempotencyKey}-${this.now()}.json`)
+      const file = join(this.bufferDir, bufferFileName(batch.idempotencyKey, this.now()))
       writeFileSync(file, JSON.stringify(batch))
       return { buffered: true }
     } catch (error) {

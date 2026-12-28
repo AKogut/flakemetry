@@ -1,3 +1,5 @@
+import { OTLP_CONTENT_TYPES } from '@flakemetry/contracts'
+
 import { reasonOf, withoutSecret } from './guard'
 
 const MAX_BODY_BYTES = 1024 * 1024
@@ -75,11 +77,35 @@ export const describeRefusal = (response: Response, token: string): Promise<stri
 export const describeAnswer = (response: Response, token: string): Promise<string> =>
   describe(`the server answered ${response.status}`, response, token)
 
-export const describeRefusedPart = async (
-  response: Response,
-  token: string,
-): Promise<string | null> => {
-  const { partialSuccess } = parsed(await response.text())
+const mediaTypeOf = (response: Response): string =>
+  (response.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase()
+
+const isExportResponse = (body: string): boolean => {
+  try {
+    const answer: unknown = JSON.parse(body)
+    if (typeof answer !== 'object' || answer === null || Array.isArray(answer)) return false
+    const fields = Object.keys(answer)
+    return (
+      fields.length === 0 || fields.includes('partialSuccess') || fields.includes('partial_success')
+    )
+  } catch {
+    return false
+  }
+}
+
+export const isFromOtlpEndpoint = (response: Response, body: string): boolean => {
+  if (mediaTypeOf(response) === OTLP_CONTENT_TYPES.protobuf) return true
+  return body.trim() === '' ? !response.redirected : isExportResponse(body)
+}
+
+export const describeStranger = (response: Response): string => {
+  const what = [`status ${response.status}`, mediaTypeOf(response)].filter(Boolean).join(', ')
+  const how = response.redirected ? ' after a redirect' : ''
+  return reasonOf(`the answer did not come from an OTLP endpoint: ${what}${how}`)
+}
+
+export const describeRefusedPart = (body: string, token: string): string | null => {
+  const { partialSuccess } = parsed(body)
   const { rejectedSpans, errorMessage } = recordOf(partialSuccess)
   const refused = Number(rejectedSpans ?? 0)
   if (!(refused > 0)) return null
