@@ -157,7 +157,7 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
-@media (min-width: 1180px) {
+@media (min-width: 1280px) {
   .run-layout {
     grid-template-columns: minmax(0, 1fr) 310px;
     gap: 0 1.25rem;
@@ -264,7 +264,7 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
-@media (min-width: 1180px) {
+@media (min-width: 1280px) {
   .test-layout {
     grid-template-columns: minmax(0, 1fr) 330px;
     grid-template-rows: auto 1fr;
@@ -273,6 +273,10 @@
 
   .test-main {
     grid-area: 1 / 1 / span 2;
+  }
+
+  .test-main :is(th, td) {
+    padding-inline: 0.45rem;
   }
 
   .test-side {
@@ -378,7 +382,7 @@ th > a:hover {
   grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
 }
 
-@media (min-width: 1180px) {
+@media (min-width: 1280px) {
   .test-side .reasons li {
     display: block;
   }

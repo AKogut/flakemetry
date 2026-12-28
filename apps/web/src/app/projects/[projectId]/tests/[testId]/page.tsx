@@ -477,7 +477,7 @@ export default async function TestDetailPage({
                       <td className="mono muted name">{point.branch}</td>
                       <td className="muted nowrap">{formatExecutionDuration(point)}</td>
                       <td className="muted nowrap">{formatWhen(point.startedAt)}</td>
-                      <td className="nowrap" style={{ textAlign: 'right' }}>
+                      <td style={{ textAlign: 'right' }}>
                         {point.status === 'fail' ? (
                           <AppLink
                             href={tryHref(point.executionId)}

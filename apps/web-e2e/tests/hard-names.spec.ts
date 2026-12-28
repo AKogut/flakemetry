@@ -42,6 +42,16 @@ for (const { name, path, shows } of PAGES) {
   })
 }
 
+test('a font with wide letters keeps the cards of a test page inside', async ({ page, seeded }) => {
+  await page.goto(seeded.hard.longTest)
+  await page.addStyleTag({ content: '* { letter-spacing: 0.6px !important }' })
+
+  for (const width of [1200, 1280, 1440]) {
+    await page.setViewportSize({ width, height: 800 })
+    expect(await tooWide(page), `${width}px`).toEqual({ page: false, cards: 0 })
+  }
+})
+
 test.describe('on a small window', () => {
   test.use({ viewport: { width: 920, height: 800 } })
 
