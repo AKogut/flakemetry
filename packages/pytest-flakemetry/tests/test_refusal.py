@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import json
+import threading
 import time
-from typing import Any, Callable
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any, Callable, Dict, Iterator, List, Tuple
 
 import pytest
 
@@ -22,9 +24,9 @@ def answer(status: int, body: bytes) -> Callable[[Any], None]:
     return send
 
 
-def endless(piece: bytes, pause: float) -> Callable[[Any], None]:
+def endless(piece: bytes, pause: float, status: int) -> Callable[[Any], None]:
     def send(handler: Any) -> None:
-        handler.send_response(400)
+        handler.send_response(status)
         handler.end_headers()
         try:
             while True:
@@ -84,11 +86,83 @@ def test_a_body_that_is_not_json_leaves_the_status(line, body: bytes) -> None:
     [(b" ", 0.05), (b"x" * 1024 * 1024, 0), (b"", 0.2)],
     ids=["a slow trickle", "a flood", "silence"],
 )
-def test_a_body_that_never_ends_does_not_hold_the_run(line, piece: bytes, pause: float) -> None:
+@pytest.mark.parametrize(
+    ("status", "says"),
+    [(400, "400"), (202, "202: no acknowledgement from a Flakemetry server")],
+)
+def test_a_body_that_never_ends_does_not_hold_the_run(
+    line, piece: bytes, pause: float, status: int, says: str
+) -> None:
     started = time.monotonic()
 
-    assert line(endless(piece, pause)) == "flakemetry: upload rejected (400)"
+    assert line(endless(piece, pause, status)) == f"flakemetry: upload rejected ({says})"
     assert time.monotonic() - started < 12
+
+
+@pytest.fixture
+def elsewhere() -> Iterator[Tuple[str, List[Dict[str, str]]]]:
+    requests: List[Dict[str, str]] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            requests.append(dict(self.headers))
+            answer(200, b'{"receiptId": "job", "acceptedExecutions": 1}')(self)
+
+        do_POST = do_GET
+
+        def log_message(self, *_: object) -> None:
+            pass
+
+    http = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=http.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{http.server_address[1]}/login", requests
+    http.shutdown()
+    http.server_close()
+
+
+@pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
+def test_a_redirect_is_refused_and_the_token_stays_here(line, elsewhere, status: int) -> None:
+    address, requests = elsewhere
+
+    def redirect(handler: Any) -> None:
+        handler.send_response(status)
+        handler.send_header("Location", f"{address}?state=private")
+        handler.send_header("Content-Length", "0")
+        handler.end_headers()
+
+    printed = line(redirect)
+
+    assert requests == []
+    assert printed == f"flakemetry: upload rejected ({status}: redirects to {address})"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [b"<html>Sign in</html>", b"", b"{}", b"[]", b"null", b'{"receiptId": ""}', b'{"rece', b"\xff"],
+)
+def test_a_success_without_the_acknowledgement_is_not_a_delivery(line, body: bytes) -> None:
+    printed = line(answer(200, body))
+
+    assert printed == (
+        "flakemetry: upload rejected (200: no acknowledgement from a Flakemetry server)"
+    )
+
+
+@pytest.mark.parametrize(
+    "acknowledgement",
+    [
+        {"receiptId": "job", "acceptedExecutions": 1},
+        {"receiptId": "job", "acceptedExecutions": 1, "deduplicated": False, "later": [1]},
+    ],
+    ids=["an older server", "a later server"],
+)
+def test_an_acknowledged_upload_prints_nothing(pytester, run, server, acknowledgement) -> None:
+    pytester.makepyfile("def test_ok(): pass")
+    server.refuse = answer(202, json.dumps(acknowledgement).encode())
+    result = run(*server.arguments)
+
+    assert result.ret == 0
+    assert "flakemetry: " not in result.stderr.str()
 
 
 @pytest.mark.parametrize(
