@@ -90,6 +90,7 @@ export default defineConfigWithTheme<ThemeConfig>({
               text: 'Reporters (Playwright · Vitest · Jest · WebdriverIO)',
               link: '/guide/reporters',
             },
+            { text: 'HTML report', link: '/guide/html-report' },
             { text: 'Any runner via JUnit XML', link: '/guide/junit' },
             { text: 'GitHub Action', link: '/guide/github-action' },
             { text: 'CLI', link: '/guide/cli' },

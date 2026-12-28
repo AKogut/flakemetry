@@ -93,6 +93,7 @@ The dashboard is on [localhost:3000](http://localhost:3000) and the ingestion AP
 - **Jest**: [`@flakemetry/jest-reporter`](https://akogut.github.io/flakemetry/guide/reporters#jest)
 - **WebdriverIO**: [`@flakemetry/wdio-reporter`](https://akogut.github.io/flakemetry/guide/reporters#webdriverio), for WebdriverIO 9 and 10
 - **pytest**: [`pytest-flakemetry`](https://akogut.github.io/flakemetry/guide/reporters#pytest), installed from this repository until it is on PyPI
+- **No server yet**: [`@flakemetry/html-reporter`](https://akogut.github.io/flakemetry/guide/html-report) writes an interactive report of one run that opens in a browser
 - **Anything else**: Allure, XCUITest and JUnit XML through [`@flakemetry/cli`](https://akogut.github.io/flakemetry/guide/junit)
 
 In GitHub Actions, the reporter writes a results file, and the upload sends it with the screenshots, videos and traces whatever the tests did. The [GitHub Action guide](https://akogut.github.io/flakemetry/guide/github-action) adds the PR comment and the gate.
@@ -140,6 +141,7 @@ packages/
   plugin-host/        loads plugins and runs their hooks under a deadline
   sdk/                OpenTelemetry instrumentation and ingest client
   reporter/  vitest-reporter/  jest-reporter/  wdio-reporter/   Playwright, Vitest, Jest and WebdriverIO reporters
+  html-reporter/      interactive HTML report of a run
   pytest-flakemetry/  pytest plugin (Python)
   cli/                @flakemetry/cli
   build-config/  eslint-config/  tsconfig/   shared tooling

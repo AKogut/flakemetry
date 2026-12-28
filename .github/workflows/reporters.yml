@@ -257,6 +257,14 @@ jobs:
         working-directory: examples/reporter-smoke
         run: pnpm verdicts
 
+      - name: Install Chromium
+        working-directory: examples/reporter-smoke
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: The HTML report of each runner, opened from the disk in a browser
+        working-directory: examples/reporter-smoke
+        run: pnpm html-report
+
       - name: Every reporter's run must have landed
         working-directory: examples/reporter-smoke
         run: pnpm verify

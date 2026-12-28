@@ -9,6 +9,7 @@ import { gateCommand } from './commands/gate'
 import { importCommand } from './commands/import'
 import { junitCommand } from './commands/junit'
 import { quarantineCommand } from './commands/quarantine'
+import { reportCommand } from './commands/report'
 import { runCommand } from './commands/run'
 import { uploadCommand } from './commands/upload'
 import { xcresultCommand } from './commands/xcresult'
@@ -38,6 +39,7 @@ export {
   discordCommand,
   importCommand,
   junitCommand,
+  reportCommand,
   uploadCommand,
   xcresultCommand,
 }
@@ -58,6 +60,7 @@ export const createDefaultRegistry = (): CommandRegistry =>
     .add(flakyCommand)
     .add(quarantineCommand)
     .add(gateCommand)
+    .add(reportCommand)
     .add(discordCommand)
     .add(doctorCommand)
 

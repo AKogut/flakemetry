@@ -11,6 +11,7 @@ coverage/
 out/
 test-results/
 playwright-report/
+flakemetry-report/
 apps/web-e2e/.auth/
 apps/web-e2e/flakemetry-results.json
 
