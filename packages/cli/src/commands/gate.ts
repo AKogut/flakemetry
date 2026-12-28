@@ -2,6 +2,7 @@ import { type JsonRecord, testLabel } from '@flakemetry/contracts'
 import { describeAnswer, detectCi } from '@flakemetry/sdk'
 
 import type { CommandModule } from '../registry'
+import { askServer, NOT_FROM_FLAKEMETRY, readAnswer } from '../server-request'
 
 export const GATE_STRICTNESS = ['off', 'new', 'any'] as const
 
@@ -10,6 +11,7 @@ export type GateStrictness = (typeof GATE_STRICTNESS)[number]
 export const DEFAULT_GATE_RETRIES = 10
 
 const RETRY_DELAY_MS = 3000
+const MAX_UNANSWERED = 3
 
 export interface GateTest {
   testIdentityId: string
@@ -49,12 +51,13 @@ export interface GateQuery {
   commitSha: string
   baseBranch: string
   strictness: GateStrictness
+  timeoutMs?: number
   fetchImpl?: typeof fetch
 }
 
 export type GateOutcome =
   | { ok: true; gate: Gate; markdown: string }
-  | { ok: false; retry: boolean; reason: string; hint?: string }
+  | { ok: false; retry: boolean; unanswered?: boolean; reason: string; hint?: string }
 
 const refusal = (answer: string): { reason: string; hint?: string } => {
   if (answer.includes('invalid_commit_sha')) {
@@ -69,25 +72,7 @@ const refusal = (answer: string): { reason: string; hint?: string } => {
   return { reason: answer }
 }
 
-export const fetchGate = async (query: GateQuery): Promise<GateOutcome> => {
-  const url = new URL('/v1/runs/gate', query.endpoint)
-  url.searchParams.set('commitSha', query.commitSha)
-  url.searchParams.set('baseBranch', query.baseBranch)
-  url.searchParams.set('strictness', query.strictness)
-
-  let response: Response
-  try {
-    response = await (query.fetchImpl ?? fetch)(url.toString(), {
-      headers: { authorization: `Bearer ${query.token}` },
-    })
-  } catch (error) {
-    return {
-      ok: false,
-      retry: true,
-      reason: error instanceof Error ? error.message : String(error),
-    }
-  }
-
+const readGate = async (response: Response, query: GateQuery): Promise<GateOutcome> => {
   if (response.status === 400) {
     return { ok: false, retry: false, ...refusal(await describeAnswer(response, query.token)) }
   }
@@ -115,14 +100,15 @@ export const fetchGate = async (query: GateQuery): Promise<GateOutcome> => {
     }
   }
 
-  const body = (await response.json().catch(() => null)) as {
+  const body = (await readAnswer(response)) as {
     found?: boolean
     gate?: Gate
     markdown?: string
     progress?: GateProgress
   } | null
-  if (!body?.found || !body.gate) {
-    const known = body?.progress?.reason ? `, ${body.progress.reason}` : ''
+  if (typeof body?.found !== 'boolean') return { ok: false, retry: true, ...NOT_FROM_FLAKEMETRY }
+  if (!body.found || !body.gate) {
+    const known = body.progress?.reason ? `, ${body.progress.reason}` : ''
     return {
       ok: false,
       retry: true,
@@ -133,6 +119,24 @@ export const fetchGate = async (query: GateQuery): Promise<GateOutcome> => {
   return { ok: true, gate: body.gate, markdown: body.markdown ?? '' }
 }
 
+export const fetchGate = async (query: GateQuery): Promise<GateOutcome> => {
+  const { endpoint, token, commitSha, baseBranch, strictness, timeoutMs, fetchImpl } = query
+  const outcome = await askServer(
+    {
+      endpoint,
+      path: '/v1/runs/gate',
+      token,
+      query: { commitSha, baseBranch, strictness },
+      timeoutMs,
+      fetchImpl,
+    },
+    (response) => readGate(response, query),
+  )
+  if (!('why' in outcome)) return outcome
+  const { why, ...problem } = outcome
+  return { ...problem, retry: why !== 'wrong endpoint', unanswered: why === 'silent' }
+}
+
 export interface GateWait extends GateQuery {
   retries?: number
   sleep?: (ms: number) => Promise<void>
@@ -140,15 +144,20 @@ export interface GateWait extends GateQuery {
 
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
+const isUnanswered = (outcome: GateOutcome): boolean => !outcome.ok && outcome.unanswered === true
+
 const isWorthAsking = (outcome: GateOutcome): boolean =>
   outcome.ok ? outcome.gate.progress?.waiting === true : outcome.retry
 
 export const waitForGate = async (wait: GateWait): Promise<GateOutcome> => {
   const { retries = DEFAULT_GATE_RETRIES, sleep = pause, ...query } = wait
   let outcome = await fetchGate(query)
+  let unanswered = Number(isUnanswered(outcome))
   for (let attempt = 2; attempt <= retries && isWorthAsking(outcome); attempt += 1) {
+    if (unanswered >= MAX_UNANSWERED) break
     await sleep(RETRY_DELAY_MS)
     const next = await fetchGate(query)
+    unanswered += Number(isUnanswered(next))
     if (next.ok || !outcome.ok) outcome = next
   }
   return outcome

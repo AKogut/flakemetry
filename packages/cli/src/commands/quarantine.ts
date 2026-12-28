@@ -1,6 +1,7 @@
 import { describeAnswer } from '@flakemetry/sdk'
 
 import type { CommandModule } from '../registry'
+import { askServer, NOT_FROM_FLAKEMETRY, readAnswer } from '../server-request'
 
 export type QuarantineDecision = 'quarantined' | 'released' | 'auto'
 
@@ -10,6 +11,7 @@ export interface QuarantineRequest {
   testIdentityId: string
   decision: QuarantineDecision
   reason?: string
+  timeoutMs?: number
   fetchImpl?: typeof fetch
 }
 
@@ -17,31 +19,7 @@ export type QuarantineOutcome =
   | { ok: true; quarantined: boolean; override: string | null; changed: boolean }
   | { ok: false; reason: string; hint?: string }
 
-export const setQuarantineState = async (
-  request: QuarantineRequest,
-): Promise<QuarantineOutcome> => {
-  const url = new URL(
-    `/v1/tests/${encodeURIComponent(request.testIdentityId)}/quarantine`,
-    request.endpoint,
-  )
-
-  let response: Response
-  try {
-    response = await (request.fetchImpl ?? fetch)(url.toString(), {
-      method: 'POST',
-      headers: {
-        authorization: `Bearer ${request.token}`,
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({
-        decision: request.decision,
-        ...(request.reason ? { reason: request.reason } : {}),
-      }),
-    })
-  } catch (error) {
-    return { ok: false, reason: error instanceof Error ? error.message : String(error) }
-  }
-
+const readQuarantine = async (response: Response, token: string): Promise<QuarantineOutcome> => {
   if (response.status === 403) {
     return {
       ok: false,
@@ -58,21 +36,39 @@ export const setQuarantineState = async (
     return { ok: false, reason: 'no such test in this project' }
   }
   if (!response.ok) {
-    return { ok: false, reason: await describeAnswer(response, request.token) }
+    return { ok: false, reason: await describeAnswer(response, token) }
   }
 
-  const body = (await response.json().catch(() => null)) as {
+  const body = (await readAnswer(response)) as {
     quarantined?: boolean
     override?: string | null
     changed?: boolean
   } | null
+  if (typeof body?.quarantined !== 'boolean') return { ok: false, ...NOT_FROM_FLAKEMETRY }
 
   return {
     ok: true,
-    quarantined: Boolean(body?.quarantined),
-    override: body?.override ?? null,
-    changed: Boolean(body?.changed),
+    quarantined: body.quarantined,
+    override: body.override ?? null,
+    changed: Boolean(body.changed),
   }
+}
+
+export const setQuarantineState = async (
+  request: QuarantineRequest,
+): Promise<QuarantineOutcome> => {
+  const { endpoint, token, testIdentityId, decision, reason, timeoutMs, fetchImpl } = request
+  return askServer(
+    {
+      endpoint,
+      path: `/v1/tests/${encodeURIComponent(testIdentityId)}/quarantine`,
+      token,
+      json: { decision, ...(reason ? { reason } : {}) },
+      timeoutMs,
+      fetchImpl,
+    },
+    (response) => readQuarantine(response, token),
+  )
 }
 
 export const describeQuarantine = (outcome: Extract<QuarantineOutcome, { ok: true }>): string => {
