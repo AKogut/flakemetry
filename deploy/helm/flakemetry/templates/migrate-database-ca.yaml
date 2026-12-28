@@ -1,0 +1,15 @@
+{{- if and .Values.migrate.enabled .Values.database.caBundle }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "flakemetry.fullname" . }}-migrate-database-ca
+  labels:
+    {{- include "flakemetry.labels" . | nindent 4 }}
+    app.kubernetes.io/component: migrate
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: '-10'
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+data:
+  {{- include "flakemetry.databaseCaData" . | nindent 2 }}
+{{- end }}

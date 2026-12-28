@@ -58,8 +58,8 @@ names its service account after the release, `flakemetry` for a release called
 RDS requires TLS, and `database_url` asks for `sslmode=verify-full`. Node does not trust
 the Amazon RDS certificate authority by default, so the module fetches
 [its bundle](https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem) and passes
-it to the chart as `database.caBundle`. The chart mounts it into every pod that connects
-and points `NODE_EXTRA_CA_CERTS` at it. Without the bundle, `verify-full` fails with
+it to the chart as `database.caBundle`. The chart mounts it into every pod that connects,
+the migration job included, and points `NODE_EXTRA_CA_CERTS` at it. Without the bundle, `verify-full` fails with
 `unable to verify the first certificate`, which is the failure you want if something
 between the pods and the database presents another certificate.
 

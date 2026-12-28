@@ -96,8 +96,8 @@ jobs:
             --set auth.secret='ci-placeholder-secret-value-0001' \
             --set database.caBundle='-----BEGIN CERTIFICATE-----' \
             > /tmp/with-ca.yaml
-          test "$(grep -c 'name: NODE_EXTRA_CA_CERTS' /tmp/with-ca.yaml)" -eq 3
-          test "$(grep -c 'kind: ConfigMap' /tmp/with-ca.yaml)" -eq 1
+          test "$(grep -c 'name: NODE_EXTRA_CA_CERTS' /tmp/with-ca.yaml)" -eq 4
+          test "$(grep -c 'kind: ConfigMap' /tmp/with-ca.yaml)" -eq 2
           helm template ci deploy/helm/flakemetry \
             --set database.url='postgresql://u:p@db:5432/flakemetry?schema=public' \
             --set auth.secret='ci-placeholder-secret-value-0001' \
@@ -398,6 +398,20 @@ jobs:
           YAML
           kubectl -n flakemetry-tls rollout status deploy/postgres-tls --timeout=180s
           cd "$GITHUB_WORKSPACE"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=Another CA" -keyout "$workdir/other.key" -out "$workdir/other.pem"
+          if helm install fmtls deploy/helm/flakemetry -n flakemetry-tls --timeout 2m \
+            --set image.registry=docker.io --set image.repository=library \
+            --set image.tag=ci --set image.pullPolicy=Never \
+            --set migrate.backoffLimit=0 \
+            --set-string database.url='postgresql://flakemetry:flakemetry@postgres-tls:5432/flakemetry?schema=public&sslmode=verify-full' \
+            --set-file database.caBundle="$workdir/other.pem" \
+            --set auth.secret='ci-placeholder-secret-value-0001'; then
+            echo 'the migration accepted a certificate of a CA it was not given'
+            exit 1
+          fi
+          kubectl -n flakemetry-tls logs job/fmtls-flakemetry-migrate --tail=50 | tee /tmp/refused.log
+          grep -q 'certificate verify failed' /tmp/refused.log
+          helm uninstall fmtls -n flakemetry-tls
           helm install fmtls deploy/helm/flakemetry -n flakemetry-tls --wait --timeout 5m \
             --set image.registry=docker.io --set image.repository=library \
             --set image.tag=ci --set image.pullPolicy=Never \

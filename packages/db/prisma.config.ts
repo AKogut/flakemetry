@@ -1,5 +1,9 @@
 import { defineConfig } from 'prisma/config'
 
+import { migrationUrl, trustTheSameCertificatesAsNode } from './src/migration-connection'
+
+trustTheSameCertificatesAsNode(process.env)
+
 export default defineConfig({
   schema: 'prisma/schema.prisma',
   migrations: {
@@ -7,6 +11,6 @@ export default defineConfig({
     seed: 'tsx prisma/seed.ts',
   },
   datasource: {
-    url: process.env.DATABASE_URL ?? '',
+    url: migrationUrl(process.env.DATABASE_URL),
   },
 })

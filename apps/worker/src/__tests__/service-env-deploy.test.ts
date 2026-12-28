@@ -27,7 +27,8 @@ type Service = keyof typeof SOURCES
 const SERVICES = Object.keys(SOURCES) as Service[]
 const SET_BY_THE_IMAGE = ['HOST', 'HOSTNAME', 'NODE_ENV', 'PORT']
 const FALLBACKS_FOR_S3_KEYS = ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY']
-const NOT_A_SETTING = [...SET_BY_THE_IMAGE, ...FALLBACKS_FOR_S3_KEYS]
+const READ_BY_MIGRATIONS_ONLY = ['SSL_CERT_FILE']
+const NOT_A_SETTING = [...SET_BY_THE_IMAGE, ...FALLBACKS_FOR_S3_KEYS, ...READ_BY_MIGRATIONS_ONLY]
 
 const sourceFiles = (workspace: string): string[] =>
   readdirSync(join(root, workspace, 'src'), { recursive: true, encoding: 'utf8' })
