@@ -17,6 +17,11 @@ const SIGNATURE_REFUSED = `<?xml version="1.0" encoding="UTF-8"?>
 <Error><Code>SignatureDoesNotMatch</Code><Message>The signature we calculated does not match.
 Check your key.</Message><StringToSign>private</StringToSign></Error>`
 
+const FASTER_CLOCK = `data:text/javascript,${encodeURIComponent(`
+const { timeout } = AbortSignal
+AbortSignal.timeout = (ms) => timeout.call(AbortSignal, ms / 100)
+`)}`
+
 interface PresignRequest {
   artifacts: { executionIndex: number; name: string }[]
 }
@@ -25,9 +30,13 @@ let server: Server
 let origin: string
 let workspace: string
 let receipt: string
+let silentOn: RegExp | null
+let loginPage: boolean
 
 beforeEach(async () => {
   receipt = 'r-1'
+  silentOn = null
+  loginPage = false
   workspace = mkdtempSync(join(tmpdir(), 'flakemetry-upload-'))
   for (const name of ['kept', 'refused', 'refused-too']) {
     writeFileSync(join(workspace, `${name}.png`), name)
@@ -36,9 +45,14 @@ beforeEach(async () => {
     const chunks: Buffer[] = []
     request.on('data', (chunk: Buffer) => chunks.push(chunk))
     request.on('end', () => {
+      if (silentOn?.test(request.url ?? '')) return
       if (request.method === 'PUT') {
         response.statusCode = request.url?.includes('refused') ? 403 : 200
         response.end(response.statusCode === 403 ? SIGNATURE_REFUSED : '')
+        return
+      }
+      if (loginPage) {
+        response.end('<!doctype html><title>Sign in</title>')
         return
       }
       if (request.url !== '/v1/artifacts/presign') {
@@ -68,9 +82,13 @@ afterEach(async () => {
   })
 })
 
-const upload = (results: string, endpoint = origin): Promise<string> => {
+const upload = (
+  results: string,
+  endpoint = origin,
+  options: readonly string[] = [],
+): Promise<string> => {
   writeFileSync(join(workspace, 'flakemetry-results.json'), results)
-  const child = spawn(process.execPath, [action], {
+  const child = spawn(process.execPath, [...options, action], {
     cwd: workspace,
     env: { FLAKEMETRY_ENDPOINT: endpoint, FLAKEMETRY_TOKEN: 'fmk_x' },
   })
@@ -111,6 +129,14 @@ describe('the upload action', () => {
     ])
   })
 
+  it('does not call a run uploaded when a login page answered', async () => {
+    loginPage = true
+
+    expect(await upload(resultsWith())).toBe(
+      'flakemetry: failed — the answer did not come from Flakemetry, check the endpoint\n',
+    )
+  })
+
   it('says why the server could not be reached, and keeps its address out of the log', async () => {
     const { port } = server.address() as AddressInfo
     await new Promise((closed) => {
@@ -122,6 +148,33 @@ describe('the upload action', () => {
     })
 
     expect(output).toBe('flakemetry: failed — fetch failed: ECONNREFUSED\n')
+  })
+
+  it.each([
+    {
+      what: 'the server',
+      path: /./,
+      output: [
+        'flakemetry: artifact upload skipped (no answer in time)',
+        'flakemetry: failed — no answer in time',
+        '',
+      ],
+    },
+    {
+      what: 'the storage',
+      path: /^\/bucket/,
+      output: [
+        'flakemetry: artifact upload skipped (no answer in time)',
+        'flakemetry: uploaded 1 execution(s) (receipt r-1)',
+        '',
+      ],
+    },
+  ])('does not hold the job when $what never answers', async ({ path, output }) => {
+    silentOn = path
+
+    const said = await upload(resultsWith('kept'), origin, ['--import', FASTER_CLOCK])
+
+    expect(said.split('\n')).toEqual(output)
   })
 
   it.each([

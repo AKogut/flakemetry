@@ -18,6 +18,11 @@ the command's own code.
 flakemetry run -- pnpm test
 ```
 
+The options of `run` go before the `--`. Everything after it goes to the command as it is, also a
+second `--`, so `flakemetry run -- npm test -- --grep login` runs `npm test -- --grep login`. The
+first `--` can be left out, but then `run` takes `--file`, `--endpoint`, `--token` and `--help` for
+its own wherever they stand.
+
 There is nothing else to set. `run` gives the reporter a temporary results file through
 `FLAKEMETRY_OUTPUT_FILE`, uploads it when the command ends and removes it. With
 `FLAKEMETRY_ENDPOINT` and `FLAKEMETRY_TOKEN` in the environment the reporter sends the run itself,
@@ -55,6 +60,13 @@ If the command fails without writing results, for example because a readiness ch
 the device never started, the run is reported as failed with no tests, so the worst nights do not
 look like nights nobody ran anything. The exit code is still the command's.
 
+When a CI job is cancelled, `run` passes SIGTERM, SIGINT or SIGHUP on to the command, waits for it
+to end and uploads the results it wrote. Then it exits with 143, 130 or 129, whatever the code of
+the command was. A command that is still running 10 seconds after the signal is killed. Ctrl+C in a
+terminal reaches the command without `run`, so the command has as long as it needs, and the 10
+seconds start with the second Ctrl+C. A command that was stopped before it wrote any results is not
+reported as a failed run. On Windows only Ctrl+C works like this.
+
 A `flakemetry.yml` that does not parse or validate does not stop the command either. `run` names
 the problem on stderr, carries on without the file, and still exits with the command's code:
 
@@ -82,6 +94,10 @@ up to ten quarantined tests, also those a person quarantined before any failure.
 `flakemetry quarantine` takes.
 
 `--json` prints the same tests with every field the API gives, for scripting.
+
+The command exits `1` when it has no list to show: the token is refused, the server does not answer
+within 30 seconds, or something else answers in its place, such as the login page of a proxy.
+`flakemetry quarantine` does the same.
 
 ## `flakemetry quarantine`
 
@@ -138,15 +154,16 @@ Each test is a new failure, a known flake or quarantined, with its flaky score a
 - `--strictness` is `new` by default, which blocks on new failures only. `any` blocks on known
   flakes too, and `off` only reports. Any other value is refused before a request is made.
 - `--retries` is how many times to ask while results of the commit are still to come, 3 seconds
-  apart, 10 by default. The command stops asking as soon as everything has come.
+  apart, 10 by default. The command stops asking as soon as everything has come. It waits 30 seconds
+  for each answer, and after three requests without one it stops asking.
 - `--markdown` prints the comment the server rendered and `--json` prints the gate object, both
   unchanged. Posting the comment to a merge request is left to the pipeline.
 
 The exit code is the verdict: `1` when the gate blocks, `0` when it passes. When there is no
-verdict, because the endpoint or the token is not set, no commit or base branch is named, the run
-is not processed after the retries, the token is refused or the server fails, the command prints
-one line on stderr and exits `0`, so a problem with Flakemetry does not fail the build. Pass
-`--fail-on-error` to exit `1` instead.
+verdict, because the endpoint or the token is not set or the endpoint is wrong, no commit or base
+branch is named, the run is not processed after the retries, the token is refused or the server
+fails, the command prints one line on stderr and exits `0`, so a problem with Flakemetry does not
+fail the build. Pass `--fail-on-error` to exit `1` instead.
 
 ### When results are still to come
 
