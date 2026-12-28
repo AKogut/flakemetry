@@ -30,6 +30,9 @@ spec:
       {{- end }}
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- with include "flakemetry.scheduling" (dict "root" $ "component" "worker" "values" .Values.worker) }}
+      {{- . | nindent 6 }}
+      {{- end }}
       containers:
         - name: worker
           image: {{ include "flakemetry.image" (dict "root" $ "name" .Values.worker.image.name "tag" .Values.worker.image.tag) }}
@@ -51,8 +54,6 @@ spec:
             {{- include "flakemetry.selfTelemetryEnv" . | nindent 12 }}
             {{- end }}
             {{- if .Values.ai.enabled }}
-            - name: FLAKEMETRY_AI_RCA
-              value: 'true'
             - name: FLAKEMETRY_AI_PROVIDER
               value: {{ .Values.ai.provider | quote }}
             - name: FLAKEMETRY_AI_MODEL
@@ -70,6 +71,7 @@ spec:
                 secretKeyRef:
                   name: {{ include "flakemetry.secretName" . }}
                   key: ai-api-key
+                  optional: true
             {{- end }}
             {{- $urls := dict "FLAKEMETRY_DASHBOARD_URL" (include "flakemetry.dashboardUrl" .) }}
             {{- with include "flakemetry.publicUrlEnv" (dict "extraEnv" .Values.worker.extraEnv "urls" $urls) }}
