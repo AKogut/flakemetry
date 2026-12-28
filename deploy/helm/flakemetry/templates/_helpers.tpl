@@ -82,11 +82,13 @@ app.kubernetes.io/instance: {{ .Release.Name }}
     secretKeyRef:
       name: {{ include "flakemetry.secretName" . }}
       key: s3-access-key-id
+      optional: true
 - name: FLAKEMETRY_S3_SECRET_ACCESS_KEY
   valueFrom:
     secretKeyRef:
       name: {{ include "flakemetry.secretName" . }}
       key: s3-secret-access-key
+      optional: true
 {{- end -}}
 
 {{- define "flakemetry.selfTelemetryEnv" -}}
@@ -141,6 +143,37 @@ ca.pem: |
 {{- if $annotations -}}
 {{- toYaml $annotations -}}
 {{- end -}}
+{{- end -}}
+
+{{- define "flakemetry.componentLabels" -}}
+{{ include "flakemetry.selectorLabels" .root }}
+app.kubernetes.io/component: {{ .component }}
+{{- end -}}
+
+{{/* where a component's pods run: (dict "root" $ "component" "api" "values" .Values.api) */}}
+{{- define "flakemetry.scheduling" -}}
+{{- $scheduling := dict -}}
+{{- range $field := list "nodeSelector" "tolerations" "affinity" -}}
+{{- with index $.values $field -}}
+{{- $_ := set $scheduling $field . -}}
+{{- end -}}
+{{- end -}}
+{{- $own := dict "matchLabels" (include "flakemetry.componentLabels" . | fromYaml) -}}
+{{- $constraints := list -}}
+{{- range .values.topologySpreadConstraints -}}
+{{- $constraints = append $constraints (hasKey . "labelSelector" | ternary . (set (deepCopy .) "labelSelector" $own)) -}}
+{{- end -}}
+{{- with $constraints -}}
+{{- $_ := set $scheduling "topologySpreadConstraints" . -}}
+{{- end -}}
+{{- with $scheduling -}}
+{{- toYaml . -}}
+{{- end -}}
+{{- end -}}
+
+{{/* fewest replicas a component runs: its values, such as .Values.api */}}
+{{- define "flakemetry.guaranteedReplicas" -}}
+{{- .autoscaling.enabled | ternary .autoscaling.minReplicas .replicaCount -}}
 {{- end -}}
 
 {{- define "flakemetry.dashboardUrl" -}}

@@ -1,0 +1,16 @@
+{{- $pdb := .Values.worker.podDisruptionBudget | default dict }}
+{{- if and $pdb.enabled (ge (include "flakemetry.guaranteedReplicas" .Values.worker | int) 2) }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "flakemetry.fullname" . }}-worker
+  labels:
+    {{- include "flakemetry.labels" . | nindent 4 }}
+    app.kubernetes.io/component: worker
+spec:
+  maxUnavailable: {{ $pdb.maxUnavailable }}
+  unhealthyPodEvictionPolicy: AlwaysAllow
+  selector:
+    matchLabels:
+      {{- include "flakemetry.componentLabels" (dict "root" $ "component" "worker") | nindent 6 }}
+{{- end }}

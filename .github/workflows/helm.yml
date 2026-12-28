@@ -138,6 +138,84 @@ jobs:
           test "$(checksums --set database.caBundle=one)" != "$(checksums --set database.caBundle=two)"
           test -z "$(checksums --set existingSecret=mine)"
 
+      - name: Only the database URL and the session secret have to be in an existing Secret
+        run: |
+          helm template ci deploy/helm/flakemetry --set existingSecret=mine --set ai.enabled=true > /tmp/existing.yaml
+          test "$(grep -c '^kind: Secret' /tmp/existing.yaml)" -eq 0
+          keys() {
+            grep -A1 '^ *key: ' /tmp/existing.yaml | awk "$1" | sort | uniq -c | xargs
+          }
+          test "$(keys '/key:/ { key = $2 } /optional: true/ { print key }')" = \
+            '1 ai-api-key 1 auth-github-id 1 auth-github-secret 3 s3-access-key-id 3 s3-secret-access-key'
+          test "$(keys '/key:/ { print $2 }')" = \
+            '1 ai-api-key 1 auth-github-id 1 auth-github-secret 1 auth-secret 4 database-url 3 s3-access-key-id 3 s3-secret-access-key'
+          for key in $(awk '/^ *key: / { print $2 }' /tmp/existing.yaml | sort -u); do
+            for list in deploy/helm/flakemetry/values.yaml deploy/README.md; do
+              grep -qE "(^# +|\`)$key(\`| )" "$list" || { echo "$list does not list the key $key"; exit 1; }
+            done
+          done
+
+      - name: A project can switch the analysis off
+        run: |
+          helm template ci deploy/helm/flakemetry --set existingSecret=mine \
+            --set ai.enabled=true --set ai.provider=ollama > /tmp/ai.yaml
+          test "$(grep -c 'name: FLAKEMETRY_AI_PROVIDER' /tmp/ai.yaml)" -eq 1
+          test "$(grep -c 'FLAKEMETRY_AI_RCA' /tmp/ai.yaml)" -eq 0
+
+      - name: Without auth.url the dashboard takes the host of the request
+        run: |
+          helm template ci deploy/helm/flakemetry --set existingSecret=mine > /tmp/no-url.yaml
+          test "$(grep -c 'name: AUTH_URL' /tmp/no-url.yaml)" -eq 0
+          test "$(grep -A1 'name: AUTH_TRUST_HOST' /tmp/no-url.yaml | grep -c "value: 'true'")" -eq 1
+          helm template ci deploy/helm/flakemetry --set existingSecret=mine --set auth.trustHost=false > /tmp/no-trust.yaml
+          test "$(grep -c 'name: AUTH_TRUST_HOST' /tmp/no-trust.yaml)" -eq 0
+          helm template ci deploy/helm/flakemetry --set existingSecret=mine --set auth.url=https://a.example > /tmp/url.yaml
+          test "$(grep -A1 'name: AUTH_URL' /tmp/url.yaml | grep -c 'value: "https://a.example"')" -eq 1
+
+      - name: A disruption budget exists where two replicas are guaranteed, and only there
+        run: |
+          budgets() {
+            helm template ci deploy/helm/flakemetry --set existingSecret=mine "$@" > /tmp/budgets.yaml
+            awk '/^kind:/ { kind = $2 } kind == "PodDisruptionBudget" && /^  name:/ { print $2 }' /tmp/budgets.yaml |
+              sed 's/^ci-flakemetry-//' | sort | xargs
+          }
+          test "$(budgets)" = 'api web worker'
+          test "$(budgets --set api.autoscaling.minReplicas=1)" = 'web worker'
+          test "$(budgets --set web.autoscaling.enabled=false)" = 'api web worker'
+          test "$(budgets --set web.autoscaling.enabled=false --set web.replicaCount=1)" = 'api worker'
+          test "$(budgets --set worker.podDisruptionBudget.enabled=false)" = 'api web'
+          test "$(budgets --set worker.podDisruptionBudget=null)" = 'api web'
+
+      - name: Each component is scheduled where its own values say
+        run: |
+          fields() {
+            helm template ci deploy/helm/flakemetry --set existingSecret=mine "$@" > /tmp/scheduling.yaml
+            awk '/^# Source:/ { split($3, path, "/"); file = path[3] }
+              /^      (nodeSelector|tolerations|affinity|topologySpreadConstraints):/ { print file, $1 }' /tmp/scheduling.yaml |
+              sed 's/-[a-z]*.yaml//; s/:$//' | sort | xargs
+          }
+          test -z "$(fields)"
+          for component in api worker web migrate; do
+            test "$(fields --set "$component.nodeSelector.pool=tests" \
+              --set "$component.tolerations[0].operator=Exists" \
+              --set "$component.affinity.nodeAffinity.x=y")" = \
+              "$component affinity $component nodeSelector $component tolerations"
+          done
+          for component in api worker web; do
+            constraint="$component.topologySpreadConstraints[0]"
+            test "$(fields --set "$constraint.topologyKey=zone")" = "$component topologySpreadConstraints"
+            grep -A8 'topologySpreadConstraints:' /tmp/scheduling.yaml |
+              grep -q "app.kubernetes.io/component: $component"
+            fields --set "$constraint.labelSelector.matchLabels.mine=yes" > /dev/null
+            test "$(grep -A4 'topologySpreadConstraints:' /tmp/scheduling.yaml | grep -c 'app.kubernetes.io')" -eq 0
+          done
+
+      - name: The example values sign uploads for the bucket's own address
+        run: |
+          helm template ci deploy/helm/flakemetry -f deploy/helm/example-values.yaml > /tmp/example.yaml
+          test "$(grep -A1 -E 'name: FLAKEMETRY_S3_(PUBLIC_)?ENDPOINT' /tmp/example.yaml | grep -c 'value: ""')" -eq 5
+          test "$(grep -A1 'name: FLAKEMETRY_S3_REGION' /tmp/example.yaml | grep -c 'value: "us-east-1"')" -eq 3
+
       - name: The example values name an existing product release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -240,6 +318,13 @@ jobs:
             --for=jsonpath='{.status.desiredReplicas}'=2
           kubectl -n flakemetry rollout status deploy/fm-flakemetry-web --timeout=120s
           test "$(kubectl -n flakemetry get deploy/fm-flakemetry-web -o jsonpath='{.status.readyReplicas}')" -eq 2
+
+      - name: A drain may take one pod of each component
+        run: |
+          for component in api worker web; do
+            kubectl -n flakemetry wait "pdb/fm-flakemetry-$component" --timeout=120s \
+              --for=jsonpath='{.status.disruptionsAllowed}'=1
+          done
 
       - name: The api and the dashboard answer through their Services
         run: |
@@ -350,6 +435,23 @@ jobs:
             -H 'content-type: application/grpc' -H 'te: trailers' \
             --data-binary @/tmp/empty-export | tr -d '\r' | tee /tmp/grpc-answer
           grep -q '^grpc-status: 16$' /tmp/grpc-answer
+
+      - name: An existing Secret with the two mandatory keys starts every component
+        run: |
+          kubectl -n flakemetry create secret generic two-keys \
+            --from-literal=database-url='postgresql://flakemetry:flakemetry@postgres:5432/flakemetry?schema=public' \
+            --from-literal=auth-secret='ci-placeholder-secret-value-0001'
+          helm install keys deploy/helm/flakemetry -n flakemetry --wait --timeout 5m \
+            --set image.registry=docker.io --set image.repository=library \
+            --set image.tag=ci --set image.pullPolicy=Never \
+            --set existingSecret=two-keys \
+            --set ai.enabled=true --set ai.provider=ollama \
+            --set api.autoscaling.enabled=false --set api.replicaCount=1 \
+            --set worker.autoscaling.enabled=false --set worker.replicaCount=1 \
+            --set web.autoscaling.enabled=false --set web.replicaCount=1
+          test "$(kubectl -n flakemetry get pdb -o name -l app.kubernetes.io/instance=keys | wc -l)" -eq 0
+          kubectl -n flakemetry exec deploy/keys-flakemetry-web -- wget -qO- http://127.0.0.1:3000/api/auth/providers
+          helm uninstall keys -n flakemetry --wait
 
       - name: A database that requires a verified certificate, trusted through caBundle
         run: |

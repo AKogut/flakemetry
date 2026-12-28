@@ -15,14 +15,23 @@ image:
 database:
   url: postgresql://flakemetry:CHANGE_ME@db.internal:5432/flakemetry?schema=public
 
+# AWS S3: the region alone gives the address of the bucket. Leave the keys out when the
+# service account has an IAM role.
 storage:
   bucket: flakemetry-artifacts
-  endpoint: https://s3.us-east-1.amazonaws.com
-  publicEndpoint: https://artifacts.flakemetry.example.com
   region: us-east-1
   accessKeyId: CHANGE_ME
   secretAccessKey: CHANGE_ME
-  forcePathStyle: false
+# Another S3-compatible store, in place of the block above. publicEndpoint is the address
+# CI runners and browsers reach it by.
+# storage:
+#   bucket: flakemetry-artifacts
+#   endpoint: http://object-store.storage.svc:9000
+#   publicEndpoint: https://artifacts.flakemetry.example.com
+#   region: us-east-1
+#   accessKeyId: CHANGE_ME
+#   secretAccessKey: CHANGE_ME
+#   forcePathStyle: true
 
 auth:
   secret: CHANGE_ME_openssl_rand_base64_32
@@ -30,6 +39,8 @@ auth:
   githubId: CHANGE_ME
   githubSecret: CHANGE_ME
 
+# Projects turn the analysis off or on on their Policy page. dailyTokenBudget is the cap
+# for every project and wins over that page.
 ai:
   enabled: true
   provider: claude

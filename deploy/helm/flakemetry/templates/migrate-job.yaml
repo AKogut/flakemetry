@@ -29,6 +29,9 @@ spec:
       {{- end }}
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- with include "flakemetry.scheduling" (dict "root" $ "component" "migrate" "values" .Values.migrate) }}
+      {{- . | nindent 6 }}
+      {{- end }}
       containers:
         - name: migrate
           image: {{ include "flakemetry.image" (dict "root" $ "name" .Values.migrateImage.name "tag" .Values.migrateImage.tag) }}

@@ -30,6 +30,9 @@ spec:
       {{- end }}
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- with include "flakemetry.scheduling" (dict "root" $ "component" "web" "values" .Values.web) }}
+      {{- . | nindent 6 }}
+      {{- end }}
       containers:
         - name: web
           image: {{ include "flakemetry.image" (dict "root" $ "name" .Values.web.image.name "tag" .Values.web.image.tag) }}
@@ -52,10 +55,14 @@ spec:
                 secretKeyRef:
                   name: {{ include "flakemetry.secretName" . }}
                   key: database-url
+            {{- with .Values.auth.url }}
             - name: AUTH_URL
-              value: {{ .Values.auth.url | quote }}
+              value: {{ . | quote }}
+            {{- end }}
+            {{- if .Values.auth.trustHost }}
             - name: AUTH_TRUST_HOST
-              value: {{ .Values.auth.trustHost | quote }}
+              value: 'true'
+            {{- end }}
             - name: AUTH_SECRET
               valueFrom:
                 secretKeyRef:
@@ -66,11 +73,13 @@ spec:
                 secretKeyRef:
                   name: {{ include "flakemetry.secretName" . }}
                   key: auth-github-id
+                  optional: true
             - name: AUTH_GITHUB_SECRET
               valueFrom:
                 secretKeyRef:
                   name: {{ include "flakemetry.secretName" . }}
                   key: auth-github-secret
+                  optional: true
             - name: FLAKEMETRY_S3_BUCKET
               value: {{ .Values.storage.bucket | quote }}
             - name: FLAKEMETRY_S3_ENDPOINT
@@ -84,18 +93,18 @@ spec:
                 secretKeyRef:
                   name: {{ include "flakemetry.secretName" . }}
                   key: s3-access-key-id
+                  optional: true
             - name: FLAKEMETRY_S3_SECRET_ACCESS_KEY
               valueFrom:
                 secretKeyRef:
                   name: {{ include "flakemetry.secretName" . }}
                   key: s3-secret-access-key
+                  optional: true
             - name: FLAKEMETRY_ARTIFACT_RETENTION_DAYS
               value: {{ .Values.worker.retention.artifactDays | quote }}
             - name: FLAKEMETRY_EXECUTION_RETENTION_DAYS
               value: {{ .Values.worker.retention.executionDays | quote }}
             {{- if .Values.ai.enabled }}
-            - name: FLAKEMETRY_AI_RCA
-              value: 'true'
             - name: FLAKEMETRY_AI_DAILY_TOKEN_BUDGET
               value: {{ .Values.ai.dailyTokenBudget | quote }}
             {{- end }}
