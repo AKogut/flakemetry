@@ -51,6 +51,7 @@ export const createWorker = (
   const staging = options.staging ?? new OtlpStaging(prisma)
   const assembly: AssemblyOptions = { ...ASSEMBLY_DEFAULTS, ...options.assembly }
   let running = false
+  let stopping = false
 
   const tick = async (): Promise<number> => {
     try {
@@ -63,7 +64,7 @@ export const createWorker = (
 
     const policyCache = new Map<string, ScoringPolicy>()
     let taken = 0
-    while (taken < batchSize) {
+    while (taken < batchSize && !stopping) {
       const [job] = await queue.dequeue(1, ({ id, error }) => countFailure(id, 'dead', error))
       if (!job) break
       taken += 1
@@ -120,7 +121,7 @@ export const createWorker = (
   return {
     tick,
     async start() {
-      running = true
+      running = !stopping
       while (running) {
         try {
           inFlight = tick()
@@ -136,6 +137,7 @@ export const createWorker = (
     },
     stop() {
       running = false
+      stopping = true
     },
     async drain() {
       if (inFlight) {
