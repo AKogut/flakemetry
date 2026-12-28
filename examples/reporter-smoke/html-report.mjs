@@ -12,6 +12,9 @@ const HERE = import.meta.dirname
 const PACKAGE = '@flakemetry/html-reporter'
 const bin = (name) => join(HERE, 'node_modules', '.bin', name)
 
+const CLI = join(HERE, 'node_modules/@flakemetry/cli/dist/cli.js')
+const report = (args) => runSuite(process.execPath, [CLI, 'report', ...args], {})
+
 const root = mkdtempSync(join(tmpdir(), 'flakemetry-html-report-'))
 const problems = []
 const expect = (what, actual, expected) => {
@@ -74,10 +77,10 @@ const run = (runner, config, env = {}) => {
 
 const browser = await chromium.launch()
 
-const openReport = async (file, { hash = '', phone = false, scheme = 'light' } = {}) => {
+const openReport = async (file, { hash = '', phone = false, scheme = 'light', width } = {}) => {
   const context = await browser.newContext({
     colorScheme: scheme,
-    viewport: phone ? { width: 390, height: 844 } : { width: 1280, height: 800 },
+    viewport: phone ? { width: 390, height: 844 } : { width: width ?? 1280, height: 800 },
   })
   const page = await context.newPage()
   page.on('pageerror', (error) => problems.push(`the page raised ${error.message}`))
@@ -224,6 +227,37 @@ if (reports.playwright) {
   await checkAccessibility(reports.playwright)
 }
 
+const longRun = join(root, 'long-run.json')
+const minute = 60_000
+const began = Date.parse('2026-12-01T10:00:00Z')
+const at = (ms) => new Date(began + ms).toISOString()
+writeFileSync(
+  longRun,
+  JSON.stringify({
+    contractVersion: '0.1.0',
+    idempotencyKey: 'a-run-of-33-minutes',
+    resource: { ciProvider: 'local', commitSha: 'abc1234', branch: 'main', trigger: 'push' },
+    run: { status: 'passed', startedAt: at(0), finishedAt: at(33.2 * minute) },
+    executions: Array.from({ length: 33 }, (_, index) => ({
+      filePath: 'long.spec.ts',
+      suite: '',
+      title: `takes a minute, ${index}`,
+      status: 'pass',
+      attempt: 1,
+      startedAt: at(index * minute),
+      durationMs: minute,
+    })),
+  }),
+)
+const longReport = join(root, 'long')
+await report([longRun, '--output', longReport])
+for (const width of [320, 375, 390, 430, 768, 1280]) {
+  const page = await openReport(join(longReport, 'index.html'), { width })
+  const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+  expect(`a run of 33 minutes at ${width} px: wider than the window by`, Math.max(0, over), 0)
+  await page.close()
+}
+
 const blocked = join(root, 'blocked')
 writeFileSync(blocked, 'a file, not a folder')
 const own = optionsFile('vitest', blocked)
@@ -248,7 +282,7 @@ for (const [runner, reporter] of [
   await runSuite(command, [...args, reporter], { FLAKEMETRY_OUTPUT_FILE: file })
   files.push(`--suite=${runner}=${file}`)
 }
-const cli = await runSuite(bin('flakemetry'), ['report', ...files, '--output', merged], {})
+const cli = await report([...files, '--output', merged])
 expect('flakemetry report: the exit code', cli.exit, 0)
 if (cli.exit === 0) {
   const page = await openReport(join(merged, 'index.html'))

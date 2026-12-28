@@ -1,6 +1,7 @@
 import type { ReportData } from '../data'
+import { createAxis } from './axis'
 import { h } from './dom'
-import { formatDuration, OUTCOME_NAMES, tickStep } from './format'
+import { formatDuration, OUTCOME_NAMES } from './format'
 import { type Bar, barAt, layOut } from './run-map'
 
 const LANE = 14
@@ -38,7 +39,7 @@ export const createMapView = (
   const laneHeight = map.lanes > 6 ? LANE_WHEN_MANY : LANE
   const height = map.lanes * (laneHeight + GAP) - GAP
   const canvas = h('canvas', { class: 'map-canvas', 'aria-hidden': 'true' })
-  const axis = h('div', { class: 'map-axis', 'aria-hidden': 'true' })
+  const axis = createAxis('map-axis', map.durationMs, 6)
   const hint = map.isMeasured
     ? 'Every try, when it ran and for how long. Choose one to read it.'
     : 'Every try and how long it took, in the order of the files. Choose one to read it.'
@@ -54,14 +55,6 @@ export const createMapView = (
   let shown: ReadonlySet<number> = new Set()
   let selected: number | null = null
   let pointed: Bar | null = null
-
-  const step = tickStep(map.durationMs, 6)
-  for (let at = 0; at <= map.durationMs; at += step) {
-    const tick = h('span', { class: 'tick' }, at === 0 ? '0' : formatDuration(at))
-    tick.style.left = `${(at / map.durationMs) * 100}%`
-    if (at / map.durationMs > 0.94) tick.classList.add('last')
-    axis.append(tick)
-  }
 
   const paint = (): void => {
     const width = canvas.clientWidth

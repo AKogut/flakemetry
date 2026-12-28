@@ -31,6 +31,9 @@ export const formatDate = (iso: string): string =>
 export const placeOf = ({ file, suite }: ReportTest): string =>
   [file, suite].filter(Boolean).join(' › ')
 
+export const formatTick = (ms: number): string =>
+  ms === 0 ? '0' : formatDuration(ms).replace(/ 0 (?:s|min)$/, '')
+
 export const tickStep = (durationMs: number, most: number): number => {
   const rough = durationMs / most
   const steps = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1e3, 2e3, 5e3, 1e4, 15e3, 3e4, 6e4, 12e4, 3e5]

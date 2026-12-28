@@ -57,8 +57,9 @@ describe('the page of a report', () => {
   it('allows its own script and style, and nothing from another host', () => {
     const html = render('pays')
     const policy = /Content-Security-Policy" content="([^"]+)"/.exec(html)![1]!
-    const script = /<script>([^]*?)<\/script>/.exec(html)![1]!
-    const style = /<style>([^]*?)<\/style>/.exec(html)![1]!
+    const between = (start: string, end: string): string => html.split(start)[1]!.split(end)[0]!
+    const script = between('<script>', '</script>')
+    const style = between('<style>', '</style>')
     for (const [directive, source] of [
       ['script-src', script],
       ['style-src', style],

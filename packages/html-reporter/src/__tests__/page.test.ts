@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 
 import { buildReport } from '../build-report'
-import { formatDuration, tickStep } from '../page/format'
+import { formatDuration, formatTick, tickStep } from '../page/format'
 import { historyText, isNewProblem } from '../page/history'
+import { labelSides } from '../page/label-sides'
 import { barAt, layOut, MAX_LANES } from '../page/run-map'
 import { stepTree, visibleSteps } from '../page/steps'
 import {
@@ -204,6 +205,20 @@ describe('the words about the history', () => {
   })
 })
 
+describe('the labels of an axis', () => {
+  const ticks = (step: number, count: number, width: number) =>
+    Array.from({ length: count }, (_, index) => ({ x: index * step, width }))
+
+  it('stay inside when the last tick is close to the end', () => {
+    expect(labelSides(ticks(54, 7, 40), 358)).toEqual([...Array<string>(6).fill('after'), 'none'])
+    expect(labelSides(ticks(110, 4, 40), 358)).toEqual(['after', 'after', 'after', 'before'])
+  })
+
+  it('never cover one another', () => {
+    expect(labelSides(ticks(30, 5, 40), 400)).toEqual(['after', 'none', 'after', 'none', 'after'])
+  })
+})
+
 describe('numbers', () => {
   it('are short', () => {
     expect([0, 999, 1000, 9_940, 59_400, 59_600, 3_725_000].map(formatDuration)).toEqual([
@@ -214,6 +229,18 @@ describe('numbers', () => {
       '59 s',
       '1 min 0 s',
       '1 h 2 min',
+    ])
+  })
+
+  it('are shorter still on an axis', () => {
+    expect([0, 500, 15_000, 60_000, 75_000, 1_800_000, 3_600_000].map(formatTick)).toEqual([
+      '0',
+      '500 ms',
+      '15 s',
+      '1 min',
+      '1 min 15 s',
+      '30 min',
+      '1 h',
     ])
   })
 

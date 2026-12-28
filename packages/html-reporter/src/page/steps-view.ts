@@ -1,6 +1,7 @@
 import type { ReportTry } from '../data'
+import { createAxis } from './axis'
 import { h } from './dom'
-import { formatDuration, tickStep } from './format'
+import { formatDuration } from './format'
 import { chevron, KIND_NAMES } from './glyphs'
 import { type StepNode, stepTree, visibleSteps } from './steps'
 
@@ -80,13 +81,7 @@ export const stepsView = ({
   }
   render()
 
-  const axis = h('div', { class: 'step-axis', 'aria-hidden': 'true' })
-  const step = tickStep(total, 4)
-  for (let at = 0; at < total * 0.9; at += step) {
-    const tick = h('span', { class: 'tick' }, at === 0 ? '0' : formatDuration(at))
-    tick.style.left = `${(at / total) * 100}%`
-    axis.append(tick)
-  }
+  const axis = createAxis('step-axis', total, 4)
   return h(
     'section',
     { class: 'block' },
