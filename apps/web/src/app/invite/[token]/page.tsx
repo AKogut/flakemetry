@@ -2,6 +2,7 @@ import { getPrismaClient, hashToken } from '@flakemetry/db'
 import { findInvitationByHash, type InvitationState } from '@flakemetry/queries'
 import { redirect } from 'next/navigation'
 
+import { Brand } from '@/components/brand'
 import { acceptInvite } from '@/lib/actions/members'
 import { auth } from '@/lib/auth'
 
@@ -44,9 +45,7 @@ export default async function InvitePage({
   return (
     <div className="center">
       <div className="card">
-        <div className="brand" style={{ marginBottom: '0.5rem' }}>
-          flake<span>metry</span>
-        </div>
+        <Brand />
 
         {refusal ? (
           <>

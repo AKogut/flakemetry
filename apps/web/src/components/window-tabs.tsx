@@ -1,3 +1,5 @@
+import { AppLink } from './app-link'
+
 export const WindowTabs = ({
   windows,
   days,
@@ -9,15 +11,16 @@ export const WindowTabs = ({
 }) => (
   <div className="filters">
     {windows.map((window) => (
-      <a
+      <AppLink
         key={window}
+        scroll={false}
         href={`?days=${window}${query}`}
         className="filter-tab"
         data-active={window === days}
         aria-current={window === days ? 'page' : undefined}
       >
         {window}d
-      </a>
+      </AppLink>
     ))}
   </div>
 )

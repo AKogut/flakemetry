@@ -2,6 +2,7 @@ import { getPrismaClient } from '@flakemetry/db'
 import { formatBytes, getWorkspaceUsage } from '@flakemetry/queries'
 import { projectArtifactPrefix, resolveObjectStore } from '@flakemetry/storage'
 
+import { TopBar } from '@/components/top-bar'
 import { requireUser } from '@/lib/session'
 
 const prisma = getPrismaClient()
@@ -36,6 +37,7 @@ export default async function UsagePage() {
 
   return (
     <main className="container">
+      <TopBar />
       <p className="page-subtitle" style={{ marginBottom: '0.25rem' }}>
         <a href="/projects" style={{ color: 'var(--accent)' }}>
           ← Projects

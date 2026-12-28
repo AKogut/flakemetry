@@ -71,6 +71,13 @@ export const parsePage = (html) => new DOMParser().parseFromString(html, 'text/h
 
 export const writePage = (page) => `<!DOCTYPE html>${page.documentElement.outerHTML}`
 
+export const withoutLiveControls = (page) => {
+  for (const control of page.querySelectorAll('[data-live]')) control.remove()
+  for (const column of page.querySelectorAll('.column[tabindex]')) {
+    column.setAttribute('tabindex', '0')
+  }
+}
+
 export const everyElement = (root) =>
   [...root.querySelectorAll('*')].flatMap((element) =>
     element.localName === 'template' ? [element, ...everyElement(element.content)] : [element],

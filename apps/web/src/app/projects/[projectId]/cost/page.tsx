@@ -1,8 +1,8 @@
 import { getPrismaClient } from '@flakemetry/db'
 import { getEffectiveProjectPolicy, getFlakinessCost } from '@flakemetry/queries'
 
-import { MiniTrend } from '@/components/mini-trend'
 import { ParamsChip } from '@/components/params-chip'
+import { TrendChart } from '@/components/trend-chart'
 import { WindowTabs } from '@/components/window-tabs'
 import { formatDay, formatMoney, formatRate, suiteName } from '@/lib/format'
 import { paramLabels } from '@/lib/param-labels'
@@ -129,10 +129,14 @@ export default async function CostPage({
 
           {cost.trend.length > 1 ? (
             <div className="card" style={{ marginBottom: '1.25rem' }}>
-              <div className="muted">Spend per day</div>
-              <MiniTrend
-                values={cost.trend.map((entry) => entry.spend)}
-                label={`${formatDay(cost.trend[0]!.day)} — ${formatDay(cost.trend[cost.trend.length - 1]!.day)}`}
+              <div className="rca-label">Spend per day</div>
+              <TrendChart
+                points={cost.trend.map((entry) => ({
+                  label: formatDay(entry.day),
+                  value: entry.spend,
+                }))}
+                format={formatMoney}
+                label="spend per day"
               />
             </div>
           ) : null}

@@ -1,3 +1,8 @@
+.brand > a {
+  display: flex;
+  align-items: center;
+  gap: inherit;
+}
 .overview {
   max-width: 1040px;
   margin: 0 auto;
@@ -52,11 +57,11 @@
   font-variant-numeric: tabular-nums;
 }
 .overview td.bad {
-  color: var(--danger, #c2410c);
+  color: var(--fail);
   font-weight: 600;
 }
 .overview td.warn {
-  color: var(--warning, #a16207);
+  color: var(--flaky);
   font-weight: 600;
 }
 .overview .card {

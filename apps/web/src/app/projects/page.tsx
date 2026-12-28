@@ -1,4 +1,5 @@
 import { ActionForm, FormInput } from '@/components/action-form'
+import { TopBar } from '@/components/top-bar'
 import { createProject } from '@/lib/actions/projects'
 import { requireUser } from '@/lib/session'
 import { listAccessibleProjects } from '@/lib/tenant'
@@ -23,6 +24,7 @@ export default async function ProjectsPage() {
 
   return (
     <main className="container">
+      <TopBar />
       <div className="row-between">
         <h1 className="page-title">Projects</h1>
         {[...workspaces.values()].some((workspace) => canManage(workspace.role)) ? (
