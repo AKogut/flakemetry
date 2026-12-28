@@ -92,8 +92,22 @@ npx @flakemetry/cli report --suite "Chrome=now/chrome" --suite "Firefox=now/fire
   --history "Chrome=old/chrome" --history "Firefox=old/firefox"
 ```
 
-Files with one CI run id count as one run. JUnit XML has no such id, so its files in one folder are
-one run until a test comes again. When the same tests run in several suites, name the suite in
+Files with one CI run id count as one run. JUnit XML and the output of `xcresulttool` have no such
+id. They belong to the run whose reporter files are in the same folder, or the nearest folder above,
+so keep each earlier run in a folder of its own:
+
+```text
+earlier-results/
+  1041/
+    appium/flakemetry-results-0-0.json
+    espresso/results.xml
+    xcuitest/tests.json
+  1042/
+    …
+```
+
+Without a reporter file beside them, or when one folder holds several runs, the JUnit files of a
+folder are one run until a test comes again, and files without a date are left out. When the same tests run in several suites, name the suite in
 `--history` too. Without the name nothing says which result belongs to which suite, and the report
 says so and does not count it.
 
