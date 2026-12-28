@@ -10,6 +10,7 @@ import {
 import { projectArtifactPrefix, resolveObjectStore } from '@flakemetry/storage'
 
 import { ActionForm, FormInput } from '@/components/action-form'
+import { AppLink } from '@/components/app-link'
 import { requestProjectErasure, requestWorkspaceErasure } from '@/lib/actions/erasure'
 import { formatWhen } from '@/lib/format'
 import { retentionOf } from '@/lib/retention'
@@ -178,8 +179,9 @@ export default async function DataPage({
           </tbody>
         </table>
         <p className="muted" style={{ fontSize: '0.85rem', marginBottom: 0 }}>
-          Set these per project on the <a href={`/projects/${projectId}/settings/policy`}>Policy</a>{' '}
-          page. Rolled-up daily statistics outlive the raw executions they were computed from.
+          Set these per project on the{' '}
+          <AppLink href={`/projects/${projectId}/settings/policy`}>Policy</AppLink> page. Rolled-up
+          daily statistics outlive the raw executions they were computed from.
         </p>
       </div>
 

@@ -807,89 +807,6 @@ label {
   border-color: var(--flaky);
 }
 
-.wf-layout {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 1rem;
-}
-
-@media (min-width: 900px) {
-  .wf-layout {
-    grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
-    align-items: start;
-  }
-}
-
-.waterfall {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.wf-row {
-  display: grid;
-  grid-template-columns: minmax(120px, 30%) 1fr 56px;
-  align-items: center;
-  gap: 0.6rem;
-  width: 100%;
-  padding: 0.25rem 0.4rem;
-  background: none;
-  border: 1px solid transparent;
-  border-radius: var(--radius-2);
-  cursor: pointer;
-  text-align: left;
-  color: var(--text);
-}
-
-.wf-row:hover {
-  background: var(--surface-2);
-}
-
-.wf-row-active {
-  background: var(--surface-2);
-  border-color: var(--border);
-}
-
-.wf-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 0.82rem;
-}
-
-.wf-track {
-  position: relative;
-  height: 14px;
-  background: var(--surface-2);
-  border-radius: 4px;
-}
-
-.wf-bar {
-  position: absolute;
-  top: 0;
-  height: 14px;
-  min-width: 2px;
-  border-radius: 4px;
-  opacity: 0.9;
-}
-
-.wf-dur {
-  font-size: 0.75rem;
-  text-align: right;
-}
-
-.wf-drawer {
-  position: sticky;
-  top: 1rem;
-}
-
-.wf-meta {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  font-size: 0.85rem;
-}
-
 .artifact-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
@@ -1266,22 +1183,6 @@ label {
     text-align: left;
     white-space: normal;
   }
-
-  .wf-drawer {
-    position: static;
-  }
-
-  .wf-layout:has(.wf-row-active) .wf-drawer {
-    position: fixed;
-    top: auto;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 10;
-    max-height: 60vh;
-    overflow-y: auto;
-    border-radius: var(--radius-3) var(--radius-3) 0 0;
-  }
 }
 
 @media (max-width: 639.98px) {
@@ -1384,31 +1285,5 @@ label {
   .table-stack-grid td[data-label]::before {
     display: block;
     margin-right: 0;
-  }
-
-  .wf-row {
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 0.15rem 0.6rem;
-    padding: 0.3rem 0.25rem;
-  }
-
-  .wf-name {
-    grid-column: 1;
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-
-  .wf-dur {
-    grid-column: 2;
-    grid-row: 1;
-  }
-
-  .wf-track {
-    grid-column: 1 / -1;
-    height: 8px;
-  }
-
-  .wf-bar {
-    height: 8px;
   }
 }

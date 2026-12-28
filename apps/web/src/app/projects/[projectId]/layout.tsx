@@ -4,8 +4,10 @@ import type { ReactNode } from 'react'
 
 import { Brand } from '@/components/brand'
 import { ProjectNav, type ProjectSection } from '@/components/project-nav'
+import { QuickSearch } from '@/components/quick-search'
 import { SignOutButton } from '@/components/sign-out-button'
 import { ThemeSwitch } from '@/components/theme-switch'
+import { sectionPath } from '@/lib/open-section'
 import { storedTheme } from '@/lib/stored-theme'
 import { requireProjectViewer } from '@/lib/viewer'
 
@@ -44,6 +46,7 @@ export default async function ProjectLayout({
     hasTestCaseComparison(prisma, projectId),
     storedTheme(),
   ])
+  const base = `/projects/${projectId}`
   const sections = READ_SECTIONS.filter(({ path }) => path !== 'test-cases' || showTestCases)
   const settings = [
     ...(isMember ? MEMBER_SETTINGS : []),
@@ -65,8 +68,16 @@ export default async function ProjectLayout({
           <div className="sidebar-name">{project.name}</div>
         </div>
 
+        <QuickSearch
+          project={base}
+          pages={[...sections, ...settings].map(({ path, label }) => ({
+            label,
+            href: sectionPath(base, path),
+          }))}
+        />
+
         <ProjectNav
-          project={`/projects/${projectId}`}
+          project={base}
           sections={sections}
           settings={settings}
           linksToProjects={isMember}

@@ -6,6 +6,7 @@ import {
   type TestCaseRunCounts,
 } from '@flakemetry/queries'
 
+import { AppLink } from '@/components/app-link'
 import { requireProjectViewer } from '@/lib/viewer'
 
 const prisma = getPrismaClient()
@@ -55,9 +56,9 @@ function VariantCell({
   return (
     <td data-label={variant} style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
       {cell.tests.map((test, index) => (
-        <a key={test.id} href={`${base}/tests/${test.id}`} title={test.title}>
+        <AppLink key={test.id} href={`${base}/tests/${test.id}`} title={test.title}>
           {index === 0 ? <RunCounts runs={cell} /> : <span className="muted">+{index} </span>}
-        </a>
+        </AppLink>
       ))}
     </td>
   )

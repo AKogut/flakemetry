@@ -1,6 +1,7 @@
 import { getPrismaClient } from '@flakemetry/db'
 import { getEffectiveProjectPolicy, getFlakinessCost } from '@flakemetry/queries'
 
+import { AppLink } from '@/components/app-link'
 import { ParamsChip } from '@/components/params-chip'
 import { TrendChart } from '@/components/trend-chart'
 import { WindowTabs } from '@/components/window-tabs'
@@ -117,9 +118,9 @@ export default async function CostPage({
             ({effective.investigationMinutes.source}).{' '}
             {canChangeRates ? (
               <>
-                <a href={`${base}/settings/policy`} style={{ color: 'var(--accent)' }}>
+                <AppLink href={`${base}/settings/policy`} style={{ color: 'var(--accent)' }}>
                   Change them in policy
-                </a>
+                </AppLink>
                 .{' '}
               </>
             ) : null}
@@ -158,7 +159,9 @@ export default async function CostPage({
                 {cost.offenders.map((offender) => (
                   <tr key={offender.testIdentityId}>
                     <td className="name stack-main">
-                      <a href={`${base}/tests/${offender.testIdentityId}`}>{offender.title}</a>
+                      <AppLink href={`${base}/tests/${offender.testIdentityId}`}>
+                        {offender.title}
+                      </AppLink>
                       <ParamsChip label={labels.get(offender.testIdentityId)} />
                       {offender.quarantined ? <span className="muted"> 🔒</span> : null}
                     </td>

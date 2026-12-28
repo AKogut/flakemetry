@@ -9,6 +9,7 @@ import { getPrismaClient } from '@flakemetry/db'
 import { getEffectiveProjectPolicy, listPolicyChanges } from '@flakemetry/queries'
 
 import { ActionForm, FormInput, FormSelect } from '@/components/action-form'
+import { AppLink } from '@/components/app-link'
 import { updateProjectPolicy, updateProjectRepository } from '@/lib/actions/policy'
 import { formatWhen } from '@/lib/format'
 import { POLICY_LABELS } from '@/lib/policy-form'
@@ -386,9 +387,9 @@ export default async function PolicyPage({
               <Effective {...eff.ciMinuteCost} />
               <p className="policy-help">
                 What a minute on your runners costs. Drives the CI half of{' '}
-                <a href={`/projects/${projectId}/cost`}>Cost of flakiness</a>. The default is
-                GitHub&apos;s published rate for a 2-core Linux runner; larger runners and
-                self-hosted fleets cost differently, so this is worth setting.
+                <AppLink href={`/projects/${projectId}/cost`}>Cost of flakiness</AppLink>. The
+                default is GitHub&apos;s published rate for a 2-core Linux runner; larger runners
+                and self-hosted fleets cost differently, so this is worth setting.
               </p>
               <EnvNote field="ciMinuteCost" source={eff.ciMinuteCost.source} />
             </div>

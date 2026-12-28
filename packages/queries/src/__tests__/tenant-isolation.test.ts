@@ -30,6 +30,7 @@ import { planHistoricalRestitch } from '../restitch'
 import { loadPassedElsewhere, loadRunFailures } from '../run-failures'
 import { getRun, listRuns } from '../runs'
 import { computeIdentityScore } from '../scoring'
+import { searchProject } from '../search'
 import { getRunSummaryByCommit } from '../summary'
 import { getTestCaseMatrix, hasTestCaseComparison } from '../test-cases'
 import { getTest } from '../tests'
@@ -429,6 +430,19 @@ describe.skipIf(!hasDb)('tenant isolation', { timeout: 180_000 }, () => {
           return theirs.get(b.identityId)
         },
       ],
+      [
+        'searchProject',
+        async () => {
+          const theirs = await prisma.testIdentity.findUniqueOrThrow({
+            where: { id: b.identityId },
+          })
+          const run = await prisma.run.findUniqueOrThrow({ where: { id: b.runId } })
+          const found = await Promise.all(
+            [theirs.title, run.commitSha].map((text) => searchProject(prisma, a.projectId, text)),
+          )
+          return found.flatMap(({ tests, runs }) => [...tests, ...runs])
+        },
+      ],
       ['getExecutionCluster', () => getExecutionCluster(prisma, a.projectId, b.executionId)],
       ['getClusterImpact', () => getClusterImpact(prisma, a.projectId, b.executionId)],
       ['getParamBuckets', () => getParamBuckets(prisma, a.projectId, b.identityId)],
@@ -682,6 +696,9 @@ describe.skipIf(!hasDb)('tenant isolation', { timeout: 180_000 }, () => {
       'fail',
     ])
     expect(await shownFailures(prisma, a.projectId)).toMatchObject([{ executionId: a.executionId }])
+    expect((await searchProject(prisma, a.projectId, 'e')).tests.map(({ id }) => id)).toContain(
+      a.identityId,
+    )
     expect(trace).not.toBeNull()
   })
 })

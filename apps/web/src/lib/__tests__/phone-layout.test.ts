@@ -6,7 +6,10 @@ import { describe, expect, it } from 'vitest'
 import { type SortKey, SORTS } from '../flaky-sort'
 
 const APP = join(__dirname, '..', '..', 'app')
-const css = [join(APP, 'globals.css'), join(APP, 'styles', 'charts.css')]
+const css = [
+  join(APP, 'globals.css'),
+  ...['charts', 'pages', 'trace', 'search'].map((name) => join(APP, 'styles', `${name}.css`)),
+]
   .map((file) => readFileSync(file, 'utf8'))
   .join('\n')
 

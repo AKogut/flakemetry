@@ -5,6 +5,7 @@ import {
   getTestHealthMetrics,
 } from '@flakemetry/queries'
 
+import { AppLink } from '@/components/app-link'
 import { TrendChart } from '@/components/trend-chart'
 import { WindowTabs } from '@/components/window-tabs'
 import { formatDay, formatPercent } from '@/lib/format'
@@ -91,16 +92,16 @@ export default async function TestHealthPage({
 
       {teams.length > 0 ? (
         <div className="filters" style={{ marginBottom: '1rem' }}>
-          <a
+          <AppLink
             href={`?days=${days}`}
             className="filter-tab"
             data-active={owner === null}
             aria-current={owner === null ? 'page' : undefined}
           >
             All teams
-          </a>
+          </AppLink>
           {teams.map((team) => (
-            <a
+            <AppLink
               key={team.owner}
               href={`?days=${days}&owner=${encodeURIComponent(team.owner)}`}
               className="filter-tab"
@@ -108,7 +109,7 @@ export default async function TestHealthPage({
               aria-current={team.owner === owner ? 'page' : undefined}
             >
               {team.owner}
-            </a>
+            </AppLink>
           ))}
         </div>
       ) : null}
@@ -128,7 +129,7 @@ export default async function TestHealthPage({
             The quarantine bar is a flaky score of {bar.toFixed(2)}, where a test becomes a
             candidate for quarantine:{' '}
             {barSummary(metrics.mttr.openCount, metrics.highestScore, bar)}. The{' '}
-            <a href={`/projects/${projectId}/flaky`}>flaky board</a> ranks every test.
+            <AppLink href={`/projects/${projectId}/flaky`}>flaky board</AppLink> ranks every test.
           </p>
 
           <div className="kpi-grid">
@@ -259,9 +260,9 @@ export default async function TestHealthPage({
                   {teams.map((team) => (
                     <tr key={team.owner}>
                       <td className="mono name">
-                        <a href={`?days=${days}&owner=${encodeURIComponent(team.owner)}`}>
+                        <AppLink href={`?days=${days}&owner=${encodeURIComponent(team.owner)}`}>
                           {team.owner}
-                        </a>
+                        </AppLink>
                       </td>
                       <td style={{ textAlign: 'right', color: 'var(--flaky)' }}>
                         {team.currentlyFlaky}

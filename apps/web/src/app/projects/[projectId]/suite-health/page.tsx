@@ -9,6 +9,7 @@ import {
   isSuiteRegressed,
 } from '@flakemetry/queries'
 
+import { AppLink } from '@/components/app-link'
 import { MiniTrend } from '@/components/mini-trend'
 import { ParamsChip } from '@/components/params-chip'
 import { TrendChart } from '@/components/trend-chart'
@@ -152,7 +153,7 @@ export default async function SuiteHealthPage({
                     {leaderboards.slowest.map((test) => (
                       <tr key={test.testIdentityId}>
                         <td className="name">
-                          <a href={testHref(test.testIdentityId)}>{test.title}</a>
+                          <AppLink href={testHref(test.testIdentityId)}>{test.title}</AppLink>
                           <ParamsChip label={labels.get(test.testIdentityId)} />
                           <div className="mono muted" style={{ fontSize: '0.72rem' }}>
                             {testLocation(test.suite, test.filePath)}
@@ -183,7 +184,7 @@ export default async function SuiteHealthPage({
                     {leaderboards.mostFailing.map((test) => (
                       <tr key={test.testIdentityId}>
                         <td className="name">
-                          <a href={testHref(test.testIdentityId)}>{test.title}</a>
+                          <AppLink href={testHref(test.testIdentityId)}>{test.title}</AppLink>
                           <ParamsChip label={labels.get(test.testIdentityId)} />
                           <div className="mono muted" style={{ fontSize: '0.72rem' }}>
                             {testLocation(test.suite, test.filePath)}

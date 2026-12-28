@@ -29,12 +29,14 @@ const PUBLIC_PAGES = [
   'tests/[testId]/executions/[executionId]/page.tsx',
 ].map((page) => join(PROJECT, page))
 
+const PUBLIC_ROUTES = [join(PROJECT, 'search/route.ts')]
+
 const source = (path: string): string => readFileSync(path, 'utf8')
 
 describe('what a visitor can reach', () => {
   it('is exactly the read pages, so a new page stays private until someone decides otherwise', () => {
     const opened = filesUnder(APP).filter((file) => source(file).includes('requireProjectViewer'))
-    const expected = [...PUBLIC_PAGES, join(PROJECT, 'layout.tsx')]
+    const expected = [...PUBLIC_PAGES, ...PUBLIC_ROUTES, join(PROJECT, 'layout.tsx')]
     expect(opened.sort()).toEqual(expected.sort())
   })
 
@@ -58,7 +60,9 @@ describe('what a visitor can reach', () => {
     const cost = source(join(PROJECT, 'cost/page.tsx'))
 
     expect(cost).toContain("isMember && (project.role === 'owner' || project.role === 'admin')")
-    expect(cost).toMatch(/canChangeRates \? \(\s*<>\s*<a href=\{`\$\{base\}\/settings\/policy`\}/)
+    expect(cost).toMatch(
+      /canChangeRates \? \(\s*<>\s*<AppLink href=\{`\$\{base\}\/settings\/policy`\}/,
+    )
   })
 
   it('shows the analysis block only where a report exists', () => {

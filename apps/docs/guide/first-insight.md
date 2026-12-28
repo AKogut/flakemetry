@@ -26,6 +26,11 @@ neither is not ranked, because its score only says how little history it has. A 
 run still does not brand a test as flaky: quarantine needs enough runs and a score above the
 bar.
 
+The board sorts by any column and finds a test by its name, file or owner. Next to each
+score are the last 20 tries of the test: a low bar passed, a full bar failed, and a bar
+broken in two passed on a retry. Press `/` or Ctrl+K on any page of a project to jump to a test,
+a run or a page.
+
 ## 3. Reason codes
 
 Open a test and the score breaks into **reason codes** — the human-readable evidence
@@ -41,6 +46,12 @@ behind the number:
 Because every score ships with its reasons, you can trust it — or argue with it — instead
 of taking a black-box number on faith. See [Flaky scoring](/concepts/flaky-scoring) for
 the model and the [full list of codes](/concepts/flaky-scoring#reason-codes).
+
+At the top of the page is every one of the last 60 tries, with its duration. Choose one
+to see its error and its commit, and step from one failure to the next. The page also counts
+the different errors: one error that keeps coming back points at one cause, and several point
+at more. A try that recorded a trace opens as a waterfall, where **Go to the error** leads to
+the deepest span that failed.
 
 ## 4. Test history that survives refactors
 

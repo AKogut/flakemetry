@@ -70,3 +70,63 @@ test('a trace that agrees with its test shows the one time', async ({ page, seed
   await expect(page.getByText(/^Trace covers /)).toHaveCount(0)
   await expect(page.getByText(/^The trace also covers/)).toHaveCount(0)
 })
+
+test('a trace folds, zooms and narrows to its errors, and the address keeps the open span', async ({
+  page,
+  seeded,
+}) => {
+  await page.goto(seeded.trace.path)
+  const spans = page.getByRole('group', { name: 'Spans' }).getByRole('button', { name: /\d+ms$/ })
+  await expect(spans).toHaveCount(5)
+
+  await page.getByRole('button', { name: 'Only errors' }).click()
+  await expect(spans).toHaveText([
+    /^create an order for the saved cart/,
+    /^POST \/v1\/orders error/,
+  ])
+  await page.getByRole('button', { name: 'Only errors' }).click()
+
+  await page.getByRole('button', { name: 'Fold all' }).click()
+  await expect(spans).toHaveText([
+    /^Before Hooks \+1/,
+    /^create an order for the saved cart error \+1, 1 with an error/,
+    /^After Hooks/,
+  ])
+
+  await page.getByRole('button', { name: 'Go to the error' }).click()
+  const drawer = page.getByRole('complementary').filter({ hasText: FAILING_REQUEST.message })
+  await expect(drawer).toContainText(FAILING_REQUEST.name)
+  await expect(page).toHaveURL(/\?span=e2e-post-orders$/)
+
+  await drawer.getByRole('button', { name: 'Zoom to this span' }).click()
+  await expect(spans).toHaveCount(2)
+  await page.getByRole('button', { name: 'Show the whole trace' }).click()
+  await expect(spans).toHaveCount(4)
+
+  await page.reload()
+  await expect(drawer).toBeVisible()
+  await drawer.getByRole('button', { name: 'Close span details' }).click()
+  await expect(page).toHaveURL(new RegExp(`${seeded.trace.path}$`))
+})
+
+test('the arrow keys move along the trace and fold it', async ({ page, seeded }) => {
+  await page.goto(seeded.trace.path)
+  const span = (name: string) => page.getByRole('button', { name: new RegExp(`^${name}.*\\d+ms$`) })
+
+  await span('Before Hooks').focus()
+  await page.keyboard.press('ArrowDown')
+  await expect(span('fixture: request')).toBeFocused()
+  await page.keyboard.press('ArrowLeft')
+  await expect(span('Before Hooks')).toBeFocused()
+  await page.keyboard.press('ArrowLeft')
+  await expect(span('fixture: request')).toHaveCount(0)
+  await page.keyboard.press('ArrowRight')
+  await expect(span('fixture: request')).toBeVisible()
+
+  await page.keyboard.press('End')
+  await expect(span('After Hooks')).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('complementary').filter({ hasText: 'After Hooks' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByText(/^Select a span to see/)).toBeVisible()
+})
