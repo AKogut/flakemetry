@@ -84,5 +84,5 @@ spec:
           resources:
             {{- toYaml .Values.worker.resources | nindent 12 }}
       {{- if .Values.database.caBundle }}
-      {{- include "flakemetry.databaseCaVolume" . | nindent 6 }}
+      {{- include "flakemetry.databaseCaVolume" (dict "configMap" (printf "%s-database-ca" (include "flakemetry.fullname" .))) | nindent 6 }}
       {{- end }}

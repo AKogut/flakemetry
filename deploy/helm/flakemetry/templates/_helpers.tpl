@@ -112,7 +112,7 @@ volumeMounts:
 volumes:
   - name: database-ca
     configMap:
-      name: {{ include "flakemetry.fullname" . }}-database-ca
+      name: {{ .configMap }}
 {{- end -}}
 
 {{- define "flakemetry.secretData" -}}
