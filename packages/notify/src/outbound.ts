@@ -1,6 +1,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { lookup as dnsLookup } from 'node:dns/promises'
 
+import { dropBody, errorExcerpt } from './excerpt'
 import {
   connectionReason,
   PRIVATE_HOST_REASON,
@@ -16,8 +17,6 @@ export const DELIVERY_HEADER = 'x-flakemetry-delivery'
 
 /** Receivers should reject anything older than this, and the docs say so. */
 export const SIGNATURE_TOLERANCE_SECONDS = 300
-
-const MAX_RESPONSE_CHARS = 200
 
 export const generateWebhookSecret = (): string => `whsec_${randomBytes(32).toString('hex')}`
 
@@ -135,6 +134,7 @@ export const postToPublicUrl = async (
 
     const { status } = response
     if (status >= 300 && status < 400) {
+      dropBody(response)
       return {
         ok: false,
         status,
@@ -145,14 +145,14 @@ export const postToPublicUrl = async (
     if (!response.ok) {
       // Read a little of the body for the operator, never enough to be a place to stash data,
       // and never parsed.
-      const detail = await response.text().catch(() => '')
       return {
         ok: false,
         status,
-        error: detail.slice(0, MAX_RESPONSE_CHARS),
+        error: await errorExcerpt(response),
         reason: statusReason(status),
       }
     }
+    dropBody(response)
     return { ok: true, status }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)

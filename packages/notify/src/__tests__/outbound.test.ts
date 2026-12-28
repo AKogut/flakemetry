@@ -252,3 +252,59 @@ describe('deliverWebhook', () => {
     expect(JSON.stringify({ ...result, error: undefined })).not.toContain(SECRET)
   })
 })
+
+describe('an answer of the receiver', () => {
+  const MEGABYTE = new Uint8Array(1024 * 1024).fill(97)
+
+  const endlessAnswer = (status: number) => {
+    let sent = 0
+    let cancelled = false
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        sent += 1
+        if (sent > 50) controller.close()
+        else controller.enqueue(MEGABYTE)
+      },
+      cancel() {
+        cancelled = true
+      },
+    })
+    const fetchImpl = vi.fn(async () => new Response(body, { status })) as unknown as typeof fetch
+    return { fetchImpl, sent: () => sent, cancelled: () => cancelled }
+  }
+
+  it('is read only as far as the log shows it', async () => {
+    const answer = endlessAnswer(500)
+
+    const delivery = await deliverWebhook({ ...base, fetchImpl: answer.fetchImpl })
+
+    expect(delivery).toMatchObject({ ok: false, status: 500, error: 'a'.repeat(200) })
+    await vi.waitFor(() => expect(answer.cancelled()).toBe(true))
+    expect(answer.sent()).toBeLessThan(5)
+  })
+
+  it.each([200, 302])('is not read at all after a %i', async (status) => {
+    const answer = endlessAnswer(status)
+
+    await deliverWebhook({ ...base, fetchImpl: answer.fetchImpl })
+
+    await vi.waitFor(() => expect(answer.cancelled()).toBe(true))
+    expect(answer.sent()).toBeLessThan(5)
+  })
+
+  it('is still an answer when the connection breaks in the middle of it', async () => {
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('bad request: é'))
+      },
+      pull(controller) {
+        controller.error(new Error('reset'))
+      },
+    })
+    const fetchImpl = (async () => new Response(body, { status: 400 })) as unknown as typeof fetch
+
+    const delivery = await deliverWebhook({ ...base, fetchImpl })
+
+    expect(delivery).toMatchObject({ ok: false, status: 400 })
+  })
+})
