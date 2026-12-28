@@ -176,6 +176,10 @@ What happens, in order:
 5. **The erasure verifies itself.** Every table carrying a project id — asked of the live
    database, not of a list in the source — is counted again, and the bucket prefix is
    listed again. Anything left is recorded as residue and the request is marked failed.
+6. **Late uploads are removed too.** A link to upload an artifact works for 15 minutes, so
+   one issued just before the tokens were revoked can still be used after the sweep. For 75
+   minutes after the request the worker looks at the prefix again on every sweep, removes
+   what has arrived and says so in its log.
 
 A verified erasure means something was checked, not that a delete statement returned
 without an error.
