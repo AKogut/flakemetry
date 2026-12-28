@@ -1,4 +1,4 @@
-import { createServer } from 'node:http'
+import { createServer, type RequestListener } from 'node:http'
 import type { AddressInfo } from 'node:net'
 
 import { describe, expect, it } from 'vitest'
@@ -6,7 +6,8 @@ import { describe, expect, it } from 'vitest'
 import { createMemoryObjectStore } from '../memory'
 import { resolveObjectStore } from '../resolve'
 import { pruneArtifacts, pruneArtifactsToSize } from '../retention'
-import { artifactKey, projectArtifactPrefix } from '../store'
+import { createS3ObjectStore } from '../s3'
+import { artifactKey, type ObjectStore, projectArtifactPrefix } from '../store'
 
 describe('artifact keys', () => {
   it('namespaces by org, project, run, execution index and sanitizes the name', () => {
@@ -177,5 +178,82 @@ describe('pruneArtifactsToSize', () => {
     expect(
       (await pruneArtifactsToSize(store, { prefix: 'org/o/', maxBytes: 1000 })).deleted,
     ).toEqual([])
+  })
+})
+
+describe('the S3 store', () => {
+  const LISTING = `<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>org/a/x.png</Key>
+    <Size>5</Size><LastModified>2020-01-01T00:00:00.000Z</LastModified></Contents></ListBucketResult>`
+  const REFUSAL = `<DeleteResult><Error><Key>org/a/x.png</Key><Code>AccessDenied</Code>
+    <Message>Access Denied</Message></Error></DeleteResult>`
+
+  const withStore = async (
+    answer: RequestListener,
+    use: (store: ObjectStore) => Promise<void>,
+  ): Promise<void> => {
+    const server = createServer(answer)
+    await new Promise<void>((listening) => server.listen(0, '127.0.0.1', listening))
+    const { port } = server.address() as AddressInfo
+    try {
+      await use(
+        createS3ObjectStore({
+          bucket: 'artifacts',
+          endpoint: `http://127.0.0.1:${port}`,
+          accessKeyId: 'key',
+          secretAccessKey: 'secret',
+          requestTimeoutMs: 100,
+        }),
+      )
+    } finally {
+      server.closeAllConnections()
+      server.close()
+    }
+  }
+
+  it('signs an upload without the checksum of a body it has not seen', async () => {
+    await withStore(
+      () => undefined,
+      async (store) => {
+        const url = new URL(await store.presignUpload('x.png', 'image/png', { contentLength: 5 }))
+
+        expect([...url.searchParams.keys()].filter((key) => /checksum/i.test(key))).toEqual([])
+        expect(url.searchParams.get('X-Amz-SignedHeaders')).toContain('content-length')
+      },
+    )
+  })
+
+  it('gives up on a store that takes the request and never answers', async () => {
+    await withStore(
+      () => undefined,
+      async (store) => {
+        await expect(store.list('org/')).rejects.toThrow(/100\s?ms|timeout/i)
+      },
+    )
+  })
+
+  it('gives up on a store that stops in the middle of an answer', async () => {
+    await withStore(
+      (_request, response) => {
+        response.setHeader('content-type', 'application/xml')
+        response.write(LISTING.slice(0, 40))
+      },
+      async (store) => {
+        await expect(store.list('org/')).rejects.toThrow()
+      },
+    )
+  })
+
+  it('does not count an object as deleted when the store refused', async () => {
+    await withStore(
+      (request, response) => {
+        response.setHeader('content-type', 'application/xml')
+        response.end(request.method === 'GET' ? LISTING : REFUSAL)
+      },
+      async (store) => {
+        await expect(pruneArtifacts(store, { olderThanDays: 1 })).rejects.toThrow(
+          'the object store refused to delete 1 object(s): AccessDenied, Access Denied',
+        )
+      },
+    )
   })
 })

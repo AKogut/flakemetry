@@ -3,11 +3,13 @@ import {
   type ClaimedErasure,
   claimErasures,
   completeRequest,
+  eraseArtifacts,
+  erasedSince,
   eraseTarget,
   failRequest,
   keepErasure,
 } from '@flakemetry/queries'
-import type { ObjectStore } from '@flakemetry/storage'
+import { DEFAULT_UPLOAD_TTL_SECONDS, type ObjectStore } from '@flakemetry/storage'
 
 const SIGN_OF_LIFE_MS = 60 * 1000
 
@@ -71,6 +73,31 @@ export const runErasureSweep = async (
   return { completed, failed }
 }
 
+const HOUR_MS = 60 * 60 * 1000
+
+export const LATE_UPLOAD_WINDOW_MS = DEFAULT_UPLOAD_TTL_SECONDS * 1000 + HOUR_MS
+
+export const removeLateUploads = async (
+  prisma: PrismaClient,
+  store: ObjectStore | null,
+  onNotice: (message: string) => void = () => undefined,
+  now: Date = new Date(),
+): Promise<number> => {
+  if (!store) return 0
+  let removed = 0
+  const erased = await erasedSince(prisma, new Date(now.getTime() - LATE_UPLOAD_WINDOW_MS))
+  for (const { subject, artifactPrefix } of erased) {
+    try {
+      const late = await eraseArtifacts(store, artifactPrefix)
+      removed += late
+      if (late > 0) onNotice(`removed ${late} artifact(s) uploaded after the erasure of ${subject}`)
+    } catch (error) {
+      onNotice(`looking for late uploads of ${subject} failed ${String(error)}`)
+    }
+  }
+  return removed
+}
+
 const ERASURE_INTERVAL_MS = 60 * 1000
 
 export const startErasureSweeps = (prisma: PrismaClient, store: ObjectStore | null): void => {
@@ -78,10 +105,10 @@ export const startErasureSweeps = (prisma: PrismaClient, store: ObjectStore | nu
   const sweep = async (): Promise<void> => {
     if (sweeping) return
     sweeping = true
+    const notice = (message: string): void => void process.stdout.write(`worker: ${message}\n`)
     try {
-      await runErasureSweep(prisma, store, (message) =>
-        process.stdout.write(`worker: ${message}\n`),
-      )
+      await runErasureSweep(prisma, store, notice)
+      await removeLateUploads(prisma, store, notice)
     } catch (error) {
       process.stderr.write(`worker: erasure sweep failed ${String(error)}\n`)
     } finally {
