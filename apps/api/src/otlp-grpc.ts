@@ -26,6 +26,7 @@ import {
   encodeTraceResponse,
 } from './otlp-protobuf'
 import { retryAfterSeconds } from './rate-limit'
+import { apiMetrics } from './telemetry'
 import type { TrustProxy } from './trust-proxy'
 
 export const STATUS_DETAILS_KEY = 'grpc-status-details-bin'
@@ -91,6 +92,20 @@ export const failureStatus = (
   return { code: failure.code, details: failure.details, metadata }
 }
 
+const HTTP_ROUTE = '/v1/traces'
+
+const HTTP_EQUIVALENT: Partial<Record<status, number>> = {
+  [status.OK]: 200,
+  [status.INVALID_ARGUMENT]: 400,
+  [status.UNAUTHENTICATED]: 401,
+  [status.PERMISSION_DENIED]: 403,
+  [status.UNIMPLEMENTED]: 415,
+  [status.RESOURCE_EXHAUSTED]: 429,
+  [status.UNAVAILABLE]: 503,
+}
+
+export const httpEquivalent = (code: status): number => HTTP_EQUIVALENT[code] ?? 500
+
 const texts = (values: MetadataValue[]): string[] =>
   values.filter((value): value is string => typeof value === 'string')
 
@@ -152,6 +167,20 @@ export const createOtlpGrpcServer = (app: FastifyInstance): OtlpGrpcServer => {
   const ingest = app.otlpIngest
   const clientAddress = clientAddressResolver(ingest.trustProxy)
 
+  const requestDuration: ServerInterceptor = (_method, call) => {
+    const startedAt = performance.now()
+    return new ServerInterceptingCall(call, {
+      sendStatus: (outgoing, proceed) => {
+        apiMetrics.requestDuration.record(performance.now() - startedAt, {
+          route: HTTP_ROUTE,
+          status: httpEquivalent(outgoing.code ?? status.UNKNOWN),
+          transport: 'grpc',
+        })
+        proceed(outgoing)
+      },
+    })
+  }
+
   const addressGate: ServerInterceptor = (_method, call) => {
     let address = call.getConnectionInfo().remoteAddress ?? ''
     return new ServerInterceptingCall(call, {
@@ -212,7 +241,7 @@ export const createOtlpGrpcServer = (app: FastifyInstance): OtlpGrpcServer => {
 
   const server = new Server({
     'grpc.max_receive_message_length': ingest.maxMessageBytes,
-    interceptors: [addressGate],
+    interceptors: [requestDuration, addressGate],
   })
   server.addService(traceService, { Export: exportTraces })
 
