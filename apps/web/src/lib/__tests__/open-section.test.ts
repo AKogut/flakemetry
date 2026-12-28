@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { openSection } from '../open-section'
 
 const PROJECT = '/projects/11111111-1111-4111-8111-111111111111'
-const SECTIONS = ['runs', 'flaky', 'suite-health', 'health', 'cost', 'settings/teams']
+const SECTIONS = ['', 'runs', 'flaky', 'suite-health', 'health', 'cost', 'settings/teams']
 
 const marked = (pathname: string) =>
   SECTIONS.flatMap((section) => {
@@ -14,7 +14,7 @@ const marked = (pathname: string) =>
 describe('openSection', () => {
   it('marks a page on its own link', () => {
     for (const section of SECTIONS) {
-      expect(marked(`${PROJECT}/${section}`)).toEqual([[section, 'page']])
+      expect(marked(section ? `${PROJECT}/${section}` : PROJECT)).toEqual([[section, 'page']])
     }
   })
 
@@ -30,6 +30,5 @@ describe('openSection', () => {
   it('marks nothing on a page that no link leads to', () => {
     expect(marked(`${PROJECT}/runs-of-another-kind`)).toEqual([])
     expect(marked(`${PROJECT}/settings/teams-of-another-kind`)).toEqual([])
-    expect(marked(PROJECT)).toEqual([])
   })
 })

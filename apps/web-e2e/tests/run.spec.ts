@@ -115,12 +115,12 @@ test('a run where most of the suite failed sets its failures aside', async ({ pa
     ),
   ).toBeVisible()
   await expect(page.getByText('MASS_FAILURES_SET_ASIDE')).toBeVisible()
-  await expect(
-    page
-      .getByRole('region', { name: /^Failed/ })
-      .getByRole('listitem')
-      .getByText(MASS.error),
-  ).toHaveCount(MASS.failing)
+  const failed = page.getByRole('region', { name: /^Failed/ })
+  const cluster = failed.getByRole('group', {
+    name: `${MASS.failing} tests failed with the same error`,
+  })
+  await expect(cluster.getByRole('listitem')).toHaveCount(MASS.failing)
+  await expect(failed.getByText(MASS.error)).toHaveCount(1)
 })
 
 test('a partial outage marks each failure it set aside, and only those', async ({
@@ -128,11 +128,16 @@ test('a partial outage marks each failure it set aside, and only those', async (
   seeded,
 }) => {
   await page.goto(seeded.runs.outage.path)
-  const failures = page.getByRole('region', { name: /^Failed/ }).getByRole('listitem')
+  const failed = page.getByRole('region', { name: /^Failed/ })
+  const cluster = failed.getByRole('group', {
+    name: `${OUTAGE.shared} tests failed with the same error`,
+  })
 
-  await expect(failures).toHaveCount(OUTAGE.shared + 1)
-  await expect(failures.filter({ hasText: SHARED_REASON })).toHaveCount(OUTAGE.shared)
-  await expect(failures.filter({ hasText: OUTAGE.ownError })).not.toContainText(SHARED_REASON)
+  await expect(failed.getByRole('listitem')).toHaveCount(OUTAGE.shared + 1)
+  await expect(cluster.getByRole('listitem')).toHaveCount(OUTAGE.shared)
+  await expect(cluster).toContainText(SHARED_REASON)
+  await expect(failed.getByText(SHARED_REASON)).toHaveCount(1)
+  await expect(cluster).not.toContainText(OUTAGE.ownError)
   await expect(
     page.getByText(`${OUTAGE.shared} of these failures are not counted towards a flaky score.`),
   ).toBeVisible()
@@ -159,7 +164,7 @@ test('a run of 5,000 tests shows the first 100 of each kind and says so', async 
 
   await expect(failed.getByRole('listitem')).toHaveCount(LARGE_RUN.shown)
   await expect(failed).toContainText(
-    `Showing the first ${LARGE_RUN.shown} of ${LARGE_RUN.failing}, in file order.`,
+    `Showing the first ${LARGE_RUN.shown} of ${LARGE_RUN.failing}, the most common errors first.`,
   )
   await expect(passed.getByRole('listitem').first()).toBeHidden()
 
@@ -184,3 +189,55 @@ test('a test page opens the run of each of its executions', async ({ page, seede
     page.getByRole('region', { name: /^Failed/ }).getByText(SEEDED_TITLES.regression),
   ).toBeVisible()
 })
+
+test('a run narrows to one outcome and to a word, and the address keeps both', async ({
+  page,
+  seeded,
+}) => {
+  await page.goto(seeded.runs.rescued.path)
+  const outcomes = page.getByRole('group', { name: 'Outcome of the test' })
+  const search = page.getByRole('searchbox', { name: 'Find a test or an error' })
+
+  await outcomes.getByRole('link', { name: 'Flaky 2' }).click()
+  await expect(page).toHaveURL(/\?show=flaky$/)
+  await expect(page.getByRole('region', { name: /^Skipped/ })).toHaveCount(0)
+
+  await search.fill('LOGS out')
+  await expect(page).toHaveURL(/\?show=flaky&q=LOGS\+out$/)
+  const flaky = page.getByRole('region', { name: /^Flaky 1$/ })
+  await expect(flaky.getByRole('link', { name: RESCUED.flaky[1] })).toBeVisible()
+  await expect(flaky.getByRole('link', { name: RESCUED.flaky[0] })).toHaveCount(0)
+  await expect(search).toBeFocused()
+
+  await page.reload()
+  await expect(search).toHaveValue('LOGS out')
+  await expect(flaky).toBeVisible()
+
+  await search.fill('nothing has this name')
+  await expect(page.getByText('No test of this run matches.')).toBeVisible()
+  await page.getByRole('link', { name: 'Show every test' }).click()
+  await expect(page).toHaveURL(seeded.runs.rescued.path)
+  await expect(search).toHaveValue('')
+  await expect(page.getByRole('region', { name: /^Skipped/ })).toBeVisible()
+})
+
+test('a word that is only in an error finds the tests that failed with it', async ({
+  page,
+  seeded,
+}) => {
+  await page.goto(`${seeded.runs.outage.path}?q=${encodeURIComponent('reading "total"')}`)
+  const failed = page.getByRole('region', { name: /^Failed 1$/ })
+
+  await expect(failed.getByRole('listitem')).toHaveCount(1)
+  await expect(failed).toContainText(OUTAGE.ownError)
+})
+
+for (const query of ['show=nothing', 'show=flaky&show=failed', 'q=a&q=b']) {
+  test(`a run shows all its tests when the address has ${query}`, async ({ page, seeded }) => {
+    const answer = await page.goto(`${seeded.runs.rescued.path}?${query}`)
+
+    expect(answer?.status()).toBe(200)
+    await expect(page.getByRole('region', { name: /^Flaky 2$/ })).toBeVisible()
+    await expect(page.getByRole('region', { name: /^Skipped 1$/ })).toBeVisible()
+  })
+}

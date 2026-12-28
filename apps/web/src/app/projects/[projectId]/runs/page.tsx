@@ -2,15 +2,30 @@ import { runsListInputSchema } from '@flakemetry/contracts'
 import { getPrismaClient } from '@flakemetry/db'
 import { canManage, getIngestionHealth, type IncompleteTrace, listRuns } from '@flakemetry/queries'
 
+import { AppLink } from '@/components/app-link'
+import { type FilterTab, FilterTabs } from '@/components/filter-tabs'
+import { OutcomeBar } from '@/components/outcome-bar'
 import { ParamsChip } from '@/components/params-chip'
 import { RunCounts } from '@/components/run-counts'
+import { RunStrip } from '@/components/run-strip'
 import { ESTIMATED_DURATION_HINT, formatRunDuration, formatWhen, runStatusDot } from '@/lib/format'
 import { requireProjectViewer } from '@/lib/viewer'
 
 const prisma = getPrismaClient()
 
 const RUNS_PER_PAGE = 20
-const { branch: branchSchema, cursor: cursorSchema } = runsListInputSchema.shape
+const {
+  branch: branchSchema,
+  cursor: cursorSchema,
+  status: statusSchema,
+} = runsListInputSchema.shape
+
+const STATUSES = [
+  { key: 'passed', label: 'Passed' },
+  { key: 'failed', label: 'Failed' },
+  { key: 'canceled', label: 'Canceled' },
+  { key: 'running', label: 'Running' },
+] as const
 
 const count = (value: number, noun: string): string =>
   `${value.toLocaleString('en-US')} ${noun}${value === 1 ? '' : 's'}`
@@ -55,6 +70,7 @@ export default async function RunsPage({
   const query = await searchParams
   const branch = branchSchema.safeParse(query.branch).data
   const cursor = cursorSchema.safeParse(query.cursor).data
+  const status = statusSchema.safeParse(query.status).data
   const { project, isMember } = await requireProjectViewer(projectId)
   const showReason = isMember && canManage(project.role)
 
@@ -63,12 +79,22 @@ export default async function RunsPage({
       limit: RUNS_PER_PAGE,
       ...(cursor ? { cursor } : {}),
       ...(branch ? { branch } : {}),
+      ...(status ? { status } : {}),
     }),
     getIngestionHealth(prisma, projectId),
   ])
 
   const base = `/projects/${projectId}/runs`
-  const branchQuery = branch ? `&branch=${encodeURIComponent(branch)}` : ''
+  const listHref = (over: Record<string, string | undefined>): string => {
+    const wanted = Object.entries({ branch, status, ...over }).flatMap(([name, value]) =>
+      value ? [`${name}=${encodeURIComponent(value)}`] : [],
+    )
+    return wanted.length > 0 ? `${base}?${wanted.join('&')}` : base
+  }
+  const tabs: FilterTab[] = [
+    { key: 'all', label: 'All', href: listHref({ status: undefined }) },
+    ...STATUSES.map(({ key, label }) => ({ key, label, href: listHref({ status: key }) })),
+  ]
 
   return (
     <>
@@ -78,14 +104,16 @@ export default async function RunsPage({
         {branch ? (
           <>
             Filtered to <span className="mono">{branch}</span> ·{' '}
-            <a href={base} style={{ color: 'var(--accent)' }}>
+            <AppLink href={listHref({ branch: undefined })} style={{ color: 'var(--accent)' }}>
               clear
-            </a>
+            </AppLink>
           </>
         ) : (
           'Every CI run ingested for this project, newest first.'
         )}
       </p>
+
+      <FilterTabs label="Status of the run" tabs={tabs} chosen={status ?? 'all'} live />
 
       {ingestion.failed > 0 ? (
         <div className="error-box">
@@ -132,8 +160,25 @@ export default async function RunsPage({
         </div>
       ) : null}
 
+      {items.length > 1 ? (
+        <div className="card run-card">
+          <RunStrip runs={items} slots={RUNS_PER_PAGE} runHref={(id) => `${base}/${id}`} />
+        </div>
+      ) : null}
+
       <div className="card">
-        {items.length === 0 ? (
+        {items.length === 0 && (status || branch) ? (
+          <div className="empty">
+            <p>
+              No {status ?? ''} runs{branch ? ` on ${branch}` : ''}.
+            </p>
+            <p>
+              <AppLink href={base} className="link">
+                Show every run
+              </AppLink>
+            </p>
+          </div>
+        ) : items.length === 0 ? (
           <div className="empty">
             <p>No runs yet.</p>
             <p style={{ fontSize: '0.85rem' }}>
@@ -163,22 +208,25 @@ export default async function RunsPage({
                     </span>
                   </td>
                   <td className="mono name">
-                    <a href={`${base}/${run.id}`} className="run-link">
+                    <AppLink href={`${base}/${run.id}`} className="run-link">
                       {run.commitSha.slice(0, 7)}
-                    </a>
+                    </AppLink>
                     <ParamsChip label={run.variant} />
                   </td>
                   <td className="name stack-main">
-                    <a href={`${base}?branch=${encodeURIComponent(run.branch)}`} className="mono">
+                    <AppLink href={listHref({ branch: run.branch })} className="mono">
                       {run.branch}
-                    </a>
+                    </AppLink>
                     {run.prNumber ? <span className="muted"> #{run.prNumber}</span> : null}
                   </td>
                   <td data-label="Attempts">
                     {run.counts.total === 0 && run.status === 'failed' ? (
                       <span className="muted">no tests ran</span>
                     ) : (
-                      <RunCounts counts={run.counts} />
+                      <>
+                        <OutcomeBar counts={run.counts} />
+                        <RunCounts counts={run.counts} />
+                      </>
                     )}
                   </td>
                   <td className="muted nowrap" data-label="Duration">
@@ -200,9 +248,9 @@ export default async function RunsPage({
 
       {nextCursor ? (
         <div className="pager">
-          <a className="btn btn-secondary" href={`${base}?cursor=${nextCursor}${branchQuery}`}>
+          <AppLink className="btn btn-secondary" href={listHref({ cursor: nextCursor })}>
             Next page
-          </a>
+          </AppLink>
         </div>
       ) : null}
     </>

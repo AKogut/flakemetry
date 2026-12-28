@@ -8,6 +8,7 @@ import {
   relativeLink,
   selectedExecutionOf,
   testCaseIdOf,
+  unlink,
   withoutLiveControls,
   writePage,
 } from '../lib/site.mjs'
@@ -22,6 +23,8 @@ const file = (path) =>
 
 describe('pageFileFor', () => {
   it('maps the read pages', () => {
+    expect(file(BASE)).toBe('mobile/overview.html')
+    expect(file(`${BASE}?days=7`)).toBeNull()
     expect(file(`${BASE}/flaky`)).toBe('mobile/flaky.html')
     expect(file(`${BASE}/test-cases`)).toBe('mobile/test-cases.html')
     expect(file(`${BASE}/flaky?filter=rising`)).toBe('mobile/flaky-rising.html')
@@ -167,5 +170,27 @@ describe('withoutLiveControls', () => {
     withoutLiveControls(page)
 
     expect(page.body.innerHTML).toBe('<a class="column" tabindex="0" href="#a">1</a>2')
+  })
+})
+
+describe('unlink', () => {
+  const unlinked = (html) => {
+    const page = parsePage(html)
+    unlink(page.querySelector('a'))
+    return page.body.innerHTML
+  }
+
+  it('leaves the text of a link', () => {
+    expect(unlinked('<a class="btn" href="/runs">Next <b>page</b></a>')).toBe(
+      '<span>Next <b>page</b></span>',
+    )
+  })
+
+  it('leaves a column of a chart its place, its name and its stop for the keyboard', () => {
+    expect(
+      unlinked('<a class="column" tabindex="0" aria-label="passed" style="--a:1" href="/r">1</a>'),
+    ).toBe(
+      '<span role="img" class="column" style="--a:1" aria-label="passed" tabindex="0">1</span>',
+    )
   })
 })

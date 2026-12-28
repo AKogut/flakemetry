@@ -12,6 +12,7 @@ import { requireProjectViewer } from '@/lib/viewer'
 const prisma = getPrismaClient()
 
 const READ_SECTIONS: ProjectSection[] = [
+  { path: '', label: 'Overview' },
   { path: 'runs', label: 'Runs' },
   { path: 'flaky', label: 'Flaky board' },
   { path: 'suite-health', label: 'Suite health' },

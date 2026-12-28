@@ -22,7 +22,7 @@ const markupFor = (where, value) =>
 const wholeSite = () => {
   const pages = new Map(
     PROJECTS.flatMap(({ slug }) =>
-      ['runs', 'flaky', 'suite-health', 'health', 'cost'].map((page) => [
+      ['overview', 'runs', 'flaky', 'suite-health', 'health', 'cost'].map((page) => [
         `${slug}/${page}.html`,
         '',
       ]),

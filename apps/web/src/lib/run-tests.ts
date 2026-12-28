@@ -1,4 +1,5 @@
 import type { ExecutionListItem, RunCounts, RunDetail } from '@flakemetry/contracts'
+import { computeErrorSignature } from '@flakemetry/core'
 
 export type RunTestOutcome = 'failed' | 'flaky' | 'skipped' | 'passed'
 
@@ -263,4 +264,83 @@ export const errorHead = (message: string | null): string | null => {
   return lines.length > ERROR_HEAD.lines ? `${head} …` : head
 }
 
+const WHOLE_ERROR_CHARS = 4000
+
+export const wholeError = (message: string | null): string | null => {
+  const text = (message ?? '')
+    .split('\n')
+    .map((line) => line.trimEnd())
+    .join('\n')
+    .trim()
+  if (!text) return null
+  return text.length > WHOLE_ERROR_CHARS ? `${text.slice(0, WHOLE_ERROR_CHARS).trimEnd()} …` : text
+}
+
 export const TESTS_SHOWN_PER_GROUP = 100
+
+export interface FailureCluster {
+  key: string
+  tests: RunTest[]
+  total: number
+}
+
+export const clusterFailures = (tests: readonly RunTest[]): FailureCluster[] => {
+  const hashes = new Map<string, string>()
+  const hashOf = (message: string): string => {
+    const known = hashes.get(message)
+    if (known) return known
+    const hash = computeErrorSignature(message).normalizedHash
+    hashes.set(message, hash)
+    return hash
+  }
+
+  const clusters = new Map<string, RunTest[]>()
+  for (const test of tests) {
+    const message = test.shown.errorMessage?.trim()
+    const key = message ? hashOf(message) : test.testIdentityId
+    const cluster = clusters.get(key)
+    if (cluster) cluster.push(test)
+    else clusters.set(key, [test])
+  }
+
+  const all = [...clusters].map(([key, own]) => ({ key, tests: own, total: own.length }))
+  return [
+    ...all.filter(({ total }) => total > 1).sort((a, b) => b.total - a.total),
+    ...all.filter(({ total }) => total === 1),
+  ]
+}
+
+export const firstOfClusters = (
+  clusters: readonly FailureCluster[],
+  limit: number = TESTS_SHOWN_PER_GROUP,
+): FailureCluster[] => {
+  let left = limit
+  return clusters.flatMap((cluster) => {
+    const tests = cluster.tests.slice(0, left)
+    left -= tests.length
+    return tests.length > 0 ? [{ ...cluster, tests }] : []
+  })
+}
+
+export const findTests = (tests: RunTests, text: string): RunTests => {
+  const words = text.toLowerCase().split(/\s+/).filter(Boolean)
+  if (words.length === 0) return tests
+  const matches = (test: RunTest): boolean => {
+    const searched = [
+      test.title,
+      test.suite,
+      test.filePath,
+      ...test.attempts.map((attempt) => attempt.errorMessage ?? ''),
+    ]
+      .join('\n')
+      .toLowerCase()
+    return words.every((word) => searched.includes(word))
+  }
+  return {
+    ...tests,
+    failed: tests.failed.filter(matches),
+    flaky: tests.flaky.filter(matches),
+    skipped: tests.skipped.filter(matches),
+    passed: tests.passed.filter(matches),
+  }
+}

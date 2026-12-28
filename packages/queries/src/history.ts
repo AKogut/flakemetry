@@ -1,3 +1,4 @@
+import type { TestStatus } from '@flakemetry/contracts'
 import type { Prisma, PrismaClient } from '@flakemetry/db'
 
 export const TEST_HISTORY_LIMIT = 60
@@ -36,6 +37,30 @@ export const inTestHistory = async (
     )
   `
   return new Set(rows.map((row) => row.id))
+}
+
+export const RECENT_TRIES = 20
+
+export const recentOutcomes = async (
+  prisma: PrismaClient,
+  projectId: string,
+  testIdentityIds: readonly string[],
+  limit: number = RECENT_TRIES,
+): Promise<Map<string, TestStatus[]>> => {
+  if (testIdentityIds.length === 0) return new Map()
+  const rows = await prisma.$queryRaw<{ id: string; statuses: TestStatus[] }[]>`
+    SELECT wanted.id::text AS id,
+           ARRAY(
+             SELECT recent.status::text
+             FROM test_execution recent
+             WHERE recent.project_id = ${projectId}::uuid
+               AND recent.test_identity_id = wanted.id
+             ORDER BY recent.started_at DESC, recent.attempt DESC, recent.id DESC
+             LIMIT ${limit}
+           ) AS statuses
+    FROM unnest(${[...testIdentityIds]}::uuid[]) AS wanted(id)
+  `
+  return new Map(rows.map((row) => [row.id, row.statuses.reverse()]))
 }
 
 export interface ShownFailure {

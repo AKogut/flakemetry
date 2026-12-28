@@ -6,7 +6,9 @@ export const LEAST_PAGES = 150
 
 const NEVER_EMPTY = [
   ...PROJECTS.flatMap(({ slug }) =>
-    ['runs', 'flaky', 'suite-health', 'health', 'cost'].map((page) => `${slug}/${page}.html`),
+    ['overview', 'runs', 'flaky', 'suite-health', 'health', 'cost'].map(
+      (page) => `${slug}/${page}.html`,
+    ),
   ),
   'mobile/test-cases.html',
 ]

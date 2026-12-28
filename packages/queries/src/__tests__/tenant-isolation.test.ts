@@ -18,7 +18,7 @@ import { buildEvalSetFromFeedback } from '../feedback'
 import { countTestsWithoutSignal, flakyBoard } from '../flaky'
 import { getPrGate } from '../gate'
 import { getTeamHealthLeaderboard, getTestHealthMetrics } from '../health'
-import { inTestHistory, shownFailures } from '../history'
+import { inTestHistory, recentOutcomes, shownFailures } from '../history'
 import { findMergeCandidates, listIdentityChanges } from '../identity'
 import { getIngestionHealth } from '../ingestion'
 import { getParamBuckets } from '../params'
@@ -422,6 +422,13 @@ describe.skipIf(!hasDb)('tenant isolation', { timeout: 180_000 }, () => {
           return [...(await inTestHistory(prisma, a.projectId, theirs, 50))]
         },
       ],
+      [
+        'recentOutcomes',
+        async () => {
+          const theirs = await recentOutcomes(prisma, a.projectId, [b.identityId])
+          return theirs.get(b.identityId)
+        },
+      ],
       ['getExecutionCluster', () => getExecutionCluster(prisma, a.projectId, b.executionId)],
       ['getClusterImpact', () => getClusterImpact(prisma, a.projectId, b.executionId)],
       ['getParamBuckets', () => getParamBuckets(prisma, a.projectId, b.identityId)],
@@ -671,6 +678,9 @@ describe.skipIf(!hasDb)('tenant isolation', { timeout: 180_000 }, () => {
     expect(run).not.toBeNull()
     expect(run?.executions.map((execution) => execution.id)).toEqual([a.executionId])
     expect(listed).toEqual(new Set([a.executionId]))
+    expect((await recentOutcomes(prisma, a.projectId, [a.identityId])).get(a.identityId)).toEqual([
+      'fail',
+    ])
     expect(await shownFailures(prisma, a.projectId)).toMatchObject([{ executionId: a.executionId }])
     expect(trace).not.toBeNull()
   })

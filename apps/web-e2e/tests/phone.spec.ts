@@ -6,6 +6,7 @@ const PHONE = { width: 390, height: 844 }
 test.use({ viewport: PHONE, isMobile: true, hasTouch: true })
 
 const PAGES: { name: string; path: (seeded: Seeded) => string }[] = [
+  { name: 'overview', path: (seeded) => seeded.project },
   { name: 'runs', path: (seeded) => `${seeded.project}/runs` },
   { name: 'run rescued by retries', path: (seeded) => seeded.runs.rescued.path },
   { name: 'run with a partial outage', path: (seeded) => seeded.runs.outage.path },

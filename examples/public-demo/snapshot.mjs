@@ -12,6 +12,7 @@ import {
   refusedElements,
   relativeLink,
   selectedExecutionOf,
+  unlink,
   withoutLiveControls,
   writePage,
 } from './lib/site.mjs'
@@ -82,6 +83,7 @@ const snapshotProject = async (project) => {
     if (file && !into.has(file)) into.set(file, url.pathname + url.search)
     return file
   }
+  enqueue(base)
   for (const page of ['runs', 'flaky', 'suite-health', 'health', 'cost', 'test-cases']) {
     enqueue(`${base}/${page}`)
   }
@@ -126,12 +128,6 @@ const snapshotProject = async (project) => {
     )
 
     withoutLiveControls(document)
-
-    const unlink = (link) => {
-      const text = document.createElement('span')
-      text.append(...link.childNodes)
-      link.replaceWith(text)
-    }
 
     let olderRunsUnlinked = false
     for (const link of document.querySelectorAll('a[href]')) {

@@ -12,6 +12,7 @@ const PAGES: { name: string; path: (hard: HardProject) => string; shows: string 
   { name: 'flaky board', path: ({ path }) => `${path}/flaky`, shows: HARD_NAMES.title },
   { name: 'suite health', path: ({ path }) => `${path}/suite-health`, shows: HARD_NAMES.title },
   { name: 'test health', path: ({ path }) => `${path}/health`, shows: HARD_NAMES.project },
+  { name: 'overview', path: ({ path }) => path, shows: HARD_NAMES.title },
   { name: 'cost', path: ({ path }) => `${path}/cost`, shows: HARD_NAMES.title },
   { name: 'test', path: ({ longTest }) => longTest, shows: HARD_NAMES.title },
   { name: 'related test', path: ({ twinTest }) => twinTest, shows: HARD_NAMES.title },
@@ -35,7 +36,7 @@ for (const { name, path, shows } of PAGES) {
     seeded,
   }) => {
     await page.goto(path(seeded.hard))
-    await expect(page.getByText(shows).first()).toBeVisible()
+    await expect(page.getByText(shows).filter({ visible: true }).first()).toBeVisible()
 
     expect(await tooWide(page)).toEqual({ page: false, cards: 0 })
   })
@@ -50,7 +51,7 @@ test.describe('on a small window', () => {
       seeded,
     }) => {
       await page.goto(path(seeded.hard))
-      await expect(page.getByText(shows).first()).toBeVisible()
+      await expect(page.getByText(shows).filter({ visible: true }).first()).toBeVisible()
 
       expect((await tooWide(page)).page).toBe(false)
     })
@@ -63,7 +64,7 @@ test.describe('on a phone', () => {
   for (const { name, path, shows } of PAGES) {
     test(`names without a space stay inside the ${name} page`, async ({ page, seeded }) => {
       await page.goto(path(seeded.hard))
-      await expect(page.getByText(shows).first()).toBeVisible()
+      await expect(page.getByText(shows).filter({ visible: true }).first()).toBeVisible()
 
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
     })

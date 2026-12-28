@@ -15,6 +15,7 @@ export const relativeLink = (fromFile, toFile) => {
 }
 
 export const pageFileFor = (url, projectBase, slug, fingerprintById, limits = {}) => {
+  if (url.pathname === projectBase && url.search === '') return `${slug}/overview.html`
   if (!url.pathname.startsWith(`${projectBase}/`)) return null
   const rest = url.pathname.slice(projectBase.length + 1)
   const query = [...url.searchParams.keys()]
@@ -76,6 +77,20 @@ export const withoutLiveControls = (page) => {
   for (const column of page.querySelectorAll('.column[tabindex]')) {
     column.setAttribute('tabindex', '0')
   }
+}
+
+const KEPT_ON_A_COLUMN = ['class', 'style', 'aria-label', 'tabindex']
+
+export const unlink = (link) => {
+  const text = link.ownerDocument.createElement('span')
+  if (link.classList.contains('column')) {
+    text.setAttribute('role', 'img')
+    for (const name of KEPT_ON_A_COLUMN) {
+      if (link.hasAttribute(name)) text.setAttribute(name, link.getAttribute(name))
+    }
+  }
+  text.append(...link.childNodes)
+  link.replaceWith(text)
 }
 
 export const everyElement = (root) =>

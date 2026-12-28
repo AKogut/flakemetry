@@ -3,7 +3,7 @@
 import { usePathname } from 'next/navigation'
 import { useEffect, useId, useRef } from 'react'
 
-import { openSection } from '@/lib/open-section'
+import { openSection, sectionPath } from '@/lib/open-section'
 
 import { AppLink } from './app-link'
 
@@ -42,7 +42,7 @@ export const ProjectNav = ({
   const linkTo = ({ path, label }: ProjectSection) => (
     <AppLink
       key={path}
-      href={`${project}/${path}`}
+      href={sectionPath(project, path)}
       aria-current={openSection(pathname, project, path)}
     >
       {label}
