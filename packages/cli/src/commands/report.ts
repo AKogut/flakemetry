@@ -1,4 +1,4 @@
-import { basename, dirname, relative, resolve } from 'node:path'
+import { relative, resolve } from 'node:path'
 
 import { runEndOf } from '@flakemetry/contracts'
 import {
@@ -14,13 +14,8 @@ import {
 import { reasonOf, resultsRootDir } from '@flakemetry/sdk'
 
 import { createArtifactFinder } from '../artifact-reader'
-import {
-  countsRetriedFailures,
-  groupTries,
-  readSuiteFiles,
-  type ResultFile,
-  workerOf,
-} from '../read-results'
+import { groupPastRuns } from '../past-runs'
+import { countsRetriedFailures, groupTries, readSuiteFiles, type ResultFile } from '../read-results'
 import type { CommandModule } from '../registry'
 import { collect, parseSuite, suiteInputs } from '../suite-inputs'
 
@@ -43,8 +38,6 @@ export interface ReportResult {
   stdout: string
   stderr: string
 }
-
-const SAME_RUN_MS = 12 * 60 * 60 * 1000
 
 const sourceOf = (file: ResultFile): SourceTry => {
   const { batch, contents, junit, attempts, path } = file
@@ -69,40 +62,6 @@ const sourcesOf = (files: readonly ResultFile[], name?: string): RunSource[] =>
     tries: tries.map(sourceOf),
   }))
 
-const identitiesOf = ({ attempts }: ResultFile): string[] =>
-  attempts.map(({ filePath, suite, title, params }) =>
-    JSON.stringify([filePath, suite, title, params ?? null]),
-  )
-
-const junitRunKeys = (files: readonly ResultFile[]): Map<ResultFile, string> => {
-  const keys = new Map<ResultFile, string>()
-  const open = new Map<string, { key: string; startedAt: number; tests: Set<string> }>()
-  const timed = files
-    .map((file) => ({ file, startedAt: Date.parse(file.junit?.startedAt ?? '') }))
-    .filter(({ startedAt }) => !Number.isNaN(startedAt))
-    .sort((a, b) => a.startedAt - b.startedAt)
-  for (const { file, startedAt } of timed) {
-    const folder = dirname(file.path)
-    const tests = identitiesOf(file)
-    let run = open.get(folder)
-    const isSameRun =
-      run && startedAt - run.startedAt < SAME_RUN_MS && !tests.some((test) => run?.tests.has(test))
-    if (!run || !isSameRun) run = { key: file.path, startedAt, tests: new Set() }
-    for (const test of tests) run.tests.add(test)
-    open.set(folder, run)
-    keys.set(file, run.key)
-  }
-  return keys
-}
-
-const pastRunOf = (file: ResultFile): string => {
-  const { ciProvider, ciRunId } = file.batch?.resource ?? {}
-  if (ciRunId) return `${ciProvider} ${ciRunId}`
-  const worker = workerOf(file)
-  if (!worker) return file.path
-  return `${dirname(file.path)} ${basename(worker[1]!).replace(/-\d+-\d+$/, '')}`
-}
-
 const historyInputs = (
   values: readonly string[],
   suites: ReadonlySet<string | undefined>,
@@ -122,29 +81,21 @@ const readPastRuns = (
   cwd: string,
   notices: string[],
 ): RunSource[][] => {
-  const runs = new Map<string, Map<string | undefined, ResultFile[]>>()
-  const undated: string[] = []
-  for (const [name, paths] of inputs) {
-    const files = [...readSuiteFiles(paths, cwd, notices).read.values()]
-    const junitRuns = junitRunKeys(files.filter(({ batch }) => !batch))
-    for (const file of files) {
-      const key = file.batch ? pastRunOf(file) : junitRuns.get(file)
-      if (key === undefined) {
-        undated.push(relative(cwd, file.path))
-        continue
-      }
-      const run = runs.get(key) ?? new Map<string | undefined, ResultFile[]>()
-      run.set(name, [...(run.get(name) ?? []), file])
-      runs.set(key, run)
-    }
-  }
+  const files = [...inputs].flatMap(([suite, paths]) =>
+    [...readSuiteFiles(paths, cwd, notices).read.values()].map((file) => ({ suite, file })),
+  )
+  const { runs, undated } = groupPastRuns(files)
   if (undated.length > 0) {
-    notices.push(
-      `left out of the history, because it does not say when it ran: ${undated.join(', ')}`,
-    )
+    const names = undated.map((file) => relative(cwd, file.path)).join(', ')
+    notices.push(`left out of the history, because it does not say when it ran: ${names}`)
   }
-  return [...runs.values()].map((run) =>
-    [...run].flatMap(([name, files]) => sourcesOf(files, name)),
+  return runs.map((run) =>
+    [...new Set(run.map(({ suite }) => suite))].flatMap((suite) =>
+      sourcesOf(
+        run.filter((past) => past.suite === suite).map(({ file }) => file),
+        suite,
+      ),
+    ),
   )
 }
 

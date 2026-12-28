@@ -162,6 +162,59 @@ describe('flakemetry report', () => {
     ])
   })
 
+  describe('results that do not name their run', () => {
+    const native = (file: string, day?: number, test = 'opens'): void => {
+      mkdirSync(dirname(join(cwd, file)), { recursive: true })
+      const time = day === undefined ? '' : ` timestamp="2026-12-0${day}T10:20:00Z"`
+      const text = `<testsuite${time}><testcase classname="App" name="${test}" /></testsuite>`
+      writeFileSync(join(cwd, file), text)
+    }
+    const suites = ['Web=run.json', 'Native=native.xml']
+    const pastOf = () => {
+      const { pastRuns, tests } = readReport()
+      return [pastRuns!.length, ...tests.map(({ past }) => past?.map(({ run: each }) => each))]
+    }
+
+    beforeEach(() => {
+      save('run.json', { day: 5 })
+      native('native.xml', 5)
+    })
+
+    it('belong to the run whose reporter wrote into the same folder', () => {
+      for (const day of [1, 2]) save(`old/${day}/web/run.json`, { ciRunId: `${day}`, day })
+      native('old/1/native/results.xml', 1)
+      native('old/2/native/results.xml')
+      const { stderr } = run({ suites, history: ['Web=old/*/web', 'Native=old/*/native'] })
+      expect(stderr).toBe('')
+      expect(pastOf()).toEqual([2, [0, 1], [0, 1]])
+    })
+
+    it('stay runs of their own when the folder holds several runs', () => {
+      for (const day of [1, 2]) save(`old/web/${day}.json`, { ciRunId: `${day}`, day })
+      native('old/native/1.xml', 1)
+      native('old/native/2.xml')
+      const { stderr } = run({ suites, history: ['Web=old/web', 'Native=old/native'] })
+      expect(stderr).toContain('does not say when it ran: old/native/2.xml')
+      expect(pastOf()).toEqual([3, [0, 2], [1]])
+    })
+
+    it('stay runs of their own when they ran on another day', () => {
+      save('old/web/1.json', { ciRunId: '1', day: 1 })
+      native('old/native/3.xml', 3)
+      run({ suites, history: ['Web=old/web', 'Native=old/native'] })
+      expect(pastOf()).toEqual([2, [0], [1]])
+    })
+
+    it('are not joined to a run when a test comes twice', () => {
+      save('old/web/1.json', { ciRunId: '1', day: 1 })
+      native('old/native/a.xml')
+      native('old/native/b.xml')
+      const { stderr } = run({ suites, history: ['Web=old/web', 'Native=old/native'] })
+      expect(stderr).toContain('old/native/a.xml, old/native/b.xml')
+      expect(pastOf()).toEqual([1, [0], undefined])
+    })
+  })
+
   it('says which earlier results have no date', () => {
     save('run.json')
     writeFileSync(join(cwd, 'old.xml'), '<testsuite><testcase name="a" /></testsuite>')
