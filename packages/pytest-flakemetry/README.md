@@ -119,6 +119,10 @@ and swallowed. A Flakemetry outage cannot turn a green test run red.
 When the server refuses the run, the line has the status, the error and the first field that is wrong.
 Your token is never in it.
 
+A redirect is not followed, because your token would go to another address with it. The line says
+where it leads, so set the endpoint to the right address. An answer that is not the acknowledgement
+of a Flakemetry server, such as the sign-in page of a proxy, is reported as a refusal too.
+
 ## Development
 
 ```bash

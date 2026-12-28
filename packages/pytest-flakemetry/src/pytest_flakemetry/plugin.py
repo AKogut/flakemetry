@@ -40,7 +40,7 @@ from .identity import (
     path_from_root,
 )
 from .parts import MAX_REQUEST_BYTES, encode, fit_executions, split_batch
-from .refusal import describe_refusal, one_line
+from .refusal import describe_refusal, is_acknowledged, one_line
 
 XDIST_ASSERTION = "\nassert False"
 RUNNING_TEST = "flakemetry_running_test"
@@ -244,6 +244,11 @@ class FlakemetryPlugin:
                 deliver(endpoint, token, part)
 
 
+class NoRedirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *_: Any) -> None:
+        return None
+
+
 def deliver(endpoint: str, token: str, batch: Dict[str, object]) -> Optional[int]:
     """Post the batch, reporting but never raising on failure."""
     url = f"{endpoint.rstrip('/')}/v1/ingest"
@@ -254,8 +259,14 @@ def deliver(endpoint: str, token: str, batch: Dict[str, object]) -> Optional[int
         method="POST",
     )
     try:
-        with urllib.request.urlopen(request, timeout=15) as response:
-            return int(response.status)
+        opener = urllib.request.build_opener(NoRedirects)
+        with opener.open(request, timeout=15) as response:
+            if is_acknowledged(response):
+                return int(response.status)
+            notice(
+                f"upload rejected ({response.status}: "
+                "no acknowledgement from a Flakemetry server)"
+            )
     except urllib.error.HTTPError as error:
         notice(f"upload rejected ({describe_refusal(error, token)})")
     except Exception as error:  # noqa: BLE001 - delivery must never fail the run
