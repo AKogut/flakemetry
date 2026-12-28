@@ -6,7 +6,7 @@ import { requestErasure } from '@flakemetry/queries'
 import { createMemoryObjectStore, projectArtifactPrefix } from '@flakemetry/storage'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 
-import { runErasureSweep } from '../erasure'
+import { LATE_UPLOAD_WINDOW_MS, removeLateUploads, runErasureSweep } from '../erasure'
 
 const hasDb = Boolean(process.env.DATABASE_URL)
 const prisma = createPrismaClient()
@@ -133,5 +133,60 @@ describe.skipIf(!hasDb)('erasure sweep', () => {
     const record = await prisma.dataRequest.findUnique({ where: { id: target.requestId } })
     expect(record?.status).toBe('failed')
     expect(record?.residue).toMatchObject({ artifacts: 1 })
+  })
+
+  describe('an upload that arrives after the erasure', () => {
+    const lateBy = async (delayMs: number) => {
+      const target = await seed()
+      const other = await prisma.org.create({ data: { name: 'Other', slug: randomUUID() } })
+      const kept = `${projectArtifactPrefix(other.id, randomUUID())}run/r/0/kept.png`
+      const store = createMemoryObjectStore()
+      await runErasureSweep(prisma, store)
+      await store.put(`${target.prefix}run/r/0/late.png`, new Uint8Array([1]), 'image/png')
+      await store.put(kept, new Uint8Array([1]), 'image/png')
+      const notices: string[] = []
+
+      const removed = await removeLateUploads(
+        prisma,
+        store,
+        (message) => notices.push(message),
+        new Date(Date.now() + delayMs),
+      )
+
+      const left = (await store.list('')).map(({ key }) => key)
+      return { removed, notices, left, kept, late: `${target.prefix}run/r/0/late.png` }
+    }
+
+    it('is removed while an upload link of the erased project can still be in use', async () => {
+      const { removed, notices, left, kept } = await lateBy(20 * 60 * 1000)
+
+      expect(removed).toBe(1)
+      expect(left).toEqual([kept])
+      expect(notices).toEqual([expect.stringContaining('uploaded after the erasure of project')])
+    })
+
+    it('is not looked for once every link has long expired', async () => {
+      const { removed, left, kept, late } = await lateBy(LATE_UPLOAD_WINDOW_MS + 60_000)
+
+      expect(removed).toBe(0)
+      expect(left.sort()).toEqual([kept, late].sort())
+    })
+
+    it('does not hide the others when the store fails for one', async () => {
+      await seed()
+      const target = await seed()
+      const store = createMemoryObjectStore()
+      await runErasureSweep(prisma, store)
+      await store.put(`${target.prefix}late.png`, new Uint8Array([1]), 'image/png')
+      const failing = {
+        ...store,
+        list: async (prefix: string) => {
+          if (prefix !== target.prefix) throw new Error('store is away')
+          return store.list(prefix)
+        },
+      }
+
+      expect(await removeLateUploads(prisma, failing)).toBe(1)
+    })
   })
 })

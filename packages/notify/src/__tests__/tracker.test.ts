@@ -110,12 +110,7 @@ describe('the GitLab tracker', () => {
   })
 
   it('reports a refusal instead of swallowing it', async () => {
-    const fetchImpl = vi.fn(async () => ({
-      ok: false,
-      status: 403,
-      json: async () => ({}),
-      text: async () => 'insufficient scope',
-    })) as unknown as typeof fetch
+    const fetchImpl = vi.fn(async () => new Response('insufficient scope', { status: 403 }))
     const tracker = createGitlabTracker({ project: 'a/b', token: 't', fetchImpl })
 
     await expect(tracker.comment('1', 'x')).rejects.toThrow(/403 insufficient scope/)

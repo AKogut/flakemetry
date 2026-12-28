@@ -1,3 +1,5 @@
+import { errorExcerpt } from './excerpt'
+
 export interface TrackerTicket {
   externalId: string
   url: string
@@ -121,9 +123,8 @@ class GithubTracker implements TrackerProvider {
       },
     )
     if (!response.ok) {
-      const detail = await response.text().catch(() => '')
       throw new TrackerRequestError(
-        `github ${method} ${path} failed: ${response.status} ${detail.slice(0, 200)}`,
+        `github ${method} ${path} failed: ${response.status} ${await errorExcerpt(response)}`,
         response.status,
       )
     }
@@ -231,9 +232,8 @@ class GitlabTracker implements TrackerProvider {
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     })
     if (!response.ok) {
-      const detail = await response.text().catch(() => '')
       throw new TrackerRequestError(
-        `gitlab ${method} ${path} failed: ${response.status} ${detail.slice(0, 200)}`,
+        `gitlab ${method} ${path} failed: ${response.status} ${await errorExcerpt(response)}`,
         response.status,
       )
     }

@@ -162,11 +162,16 @@ describe('deploy/backup/backup.sh', () => {
     assert.equal(timers?.length, 1)
     const command = timers[0]
       .replace('0 * * * * ', '')
-      .replace('/opt/flakemetry', REPOSITORY)
-      .replace('/var/backups/flakemetry', destination)
+      .replace('/opt/flakemetry', '"$REPOSITORY"')
+      .replace('/var/backups/flakemetry', '"$DESTINATION"')
 
     const { status } = spawnSync('/bin/sh', ['-c', command], {
-      env: { PATH: `${join(root, 'bin')}:/usr/bin:/bin`, DRILL: root },
+      env: {
+        PATH: `${join(root, 'bin')}:/usr/bin:/bin`,
+        DRILL: root,
+        REPOSITORY,
+        DESTINATION: destination,
+      },
     })
 
     assert.equal(status, 0)

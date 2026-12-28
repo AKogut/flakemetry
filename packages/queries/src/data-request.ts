@@ -217,6 +217,18 @@ export const claimErasures = async (
   return claimed
 }
 
+export interface ErasedPrefix {
+  subject: string
+  artifactPrefix: string
+}
+
+export const erasedSince = async (prisma: PrismaClient, since: Date): Promise<ErasedPrefix[]> =>
+  prisma.dataRequest.findMany({
+    where: { kind: 'erasure', status: 'completed', createdAt: { gte: since } },
+    orderBy: { createdAt: 'asc' },
+    select: { subject: true, artifactPrefix: true },
+  })
+
 export const keepErasure = async (
   prisma: PrismaClient,
   id: string,

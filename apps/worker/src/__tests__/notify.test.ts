@@ -27,7 +27,7 @@ describe('startNotifications', () => {
       FLAKEMETRY_SLACK_WEBHOOK: SLACK,
       FLAKEMETRY_DASHBOARD_URL: 'https://flakemetry.example.com',
     })
-    expect(enabled).toBe(true)
+    expect(enabled).not.toBeNull()
 
     events.emit('flaky.detected', {
       testIdentityId: 't1',
@@ -220,6 +220,29 @@ describe('startNotifications', () => {
 
   it('is disabled when no channels are configured', () => {
     const events = createEventBus()
-    expect(startNotifications(events, {})).toBe(false)
+    expect(startNotifications(events, {})).toBeNull()
+  })
+
+  it('can wait for the messages that are still on their way', async () => {
+    let answer = (): void => undefined
+    let delivered = false
+    global.fetch = vi.fn(async () => {
+      await new Promise<void>((resolve) => {
+        answer = resolve
+      })
+      delivered = true
+      return { ok: true, status: 200 } as Response
+    }) as unknown as typeof fetch
+    const events = createEventBus()
+    const settled = startNotifications(events, { FLAKEMETRY_SLACK_WEBHOOK: SLACK })
+
+    events.emit('ai.budget.spent', { projectId: 'p1', spent: 1, budget: 1 })
+    await vi.waitFor(() => expect(global.fetch).toHaveBeenCalled())
+    const waiting = settled?.()
+    expect(delivered).toBe(false)
+    answer()
+    await waiting
+
+    expect(delivered).toBe(true)
   })
 })
