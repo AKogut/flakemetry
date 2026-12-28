@@ -1,5 +1,12 @@
 # @flakemetry/sdk
 
+## 1.4.3
+
+### Patch Changes
+
+- Updated dependencies [575117f]
+  - @flakemetry/core@1.5.0
+
 ## 1.4.2
 
 ### Patch Changes

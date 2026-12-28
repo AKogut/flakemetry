@@ -1,5 +1,11 @@
 # @flakemetry/playwright-reporter
 
+## 1.2.6
+
+### Patch Changes
+
+- @flakemetry/sdk@1.4.3
+
 ## 1.2.5
 
 ### Patch Changes

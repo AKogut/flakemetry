@@ -1,5 +1,11 @@
 # @flakemetry/core
 
+## 1.5.0
+
+### Minor Changes
+
+- 575117f: `settleTests` joins the attempts of each test of a run and says whether it passed, failed, was flaky or was skipped. `checkoutRoots` and `withoutCheckout`, which take the folder of the checkout out of a stack, are exported too.
+
 ## 1.4.0
 
 ### Minor Changes
