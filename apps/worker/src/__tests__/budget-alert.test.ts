@@ -22,7 +22,7 @@ describe('the AI budget alert reaches a channel', () => {
       },
       () => Promise.resolve([]),
     )
-    expect(enabled, 'notifications did not start — the rest proves nothing').toBe(true)
+    expect(enabled, 'notifications did not start — the rest proves nothing').not.toBeNull()
 
     const originalFetch = globalThis.fetch
     globalThis.fetch = (async (_url: string, init: RequestInit) => {

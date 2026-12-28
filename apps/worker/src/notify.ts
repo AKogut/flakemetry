@@ -8,6 +8,7 @@ import {
   type EmailSender,
   isNotificationType,
   NOTIFICATION_TYPES,
+  type NotificationEvent,
   type NotificationType,
   parseSmtpConfig,
 } from '@flakemetry/notify'
@@ -69,7 +70,7 @@ export const startNotifications = (
   loadProjectChannels?: ProjectChannelLoader,
   loadProjectName?: ProjectNameLoader,
   onAttempt?: DispatcherOptions['onAttempt'],
-): boolean => {
+): (() => Promise<void>) | null => {
   const channels = buildChannels(env)
   const sendEmail = emailSenderFrom(env)
   if (sendEmail && env.FLAKEMETRY_EMAIL_TO) {
@@ -80,7 +81,7 @@ export const startNotifications = (
       types: parseTypes(env.FLAKEMETRY_NOTIFY_EVENTS),
     })
   }
-  if (channels.length === 0 && !loadProjectChannels) return false
+  if (channels.length === 0 && !loadProjectChannels) return null
 
   const dashboardUrl = dashboardFrom(env)
   const dispatcher = createDispatcher({
@@ -91,11 +92,19 @@ export const startNotifications = (
     onError: logNotifyError,
     onAttempt,
   })
+  const sending = new Set<Promise<unknown>>()
+  const send = (event: NotificationEvent): void => {
+    const sent: Promise<unknown> = dispatcher
+      .dispatch(event)
+      .catch(logNotifyError)
+      .finally(() => sending.delete(sent))
+    sending.add(sent)
+  }
   const testUrl = (projectId: string, testId: string): string | null =>
     dashboardUrl ? `${dashboardUrl}/projects/${projectId}/tests/${testId}` : null
 
   events.on('flaky.detected', (payload) => {
-    void dispatcher.dispatch({
+    send({
       type: 'flaky_detected',
       projectId: payload.projectId,
       heading: 'New flaky test detected',
@@ -111,7 +120,7 @@ export const startNotifications = (
   })
 
   events.on('ai.budget.spent', (payload) => {
-    void dispatcher.dispatch({
+    send({
       type: 'ai_budget_spent',
       projectId: payload.projectId,
       heading: 'AI budget spent for today',
@@ -128,7 +137,7 @@ export const startNotifications = (
   })
 
   events.on('quarantine.changed', (payload) => {
-    void dispatcher.dispatch({
+    send({
       type: 'quarantine_changed',
       projectId: payload.projectId,
       heading: payload.quarantined ? 'Test quarantined' : 'Test released from quarantine',
@@ -142,7 +151,7 @@ export const startNotifications = (
 
   events.on('suite.regressed', (payload) => {
     const pct = (value: number) => `${Math.round(value * 100)}%`
-    void dispatcher.dispatch({
+    send({
       type: 'suite_regressed',
       projectId: payload.projectId,
       heading: 'Suite health regression',
@@ -159,7 +168,7 @@ export const startNotifications = (
 
   events.on('suite.slowed', (payload) => {
     const secs = (ms: number) => `${(ms / 1000).toFixed(1)}s`
-    void dispatcher.dispatch({
+    send({
       type: 'suite_slowed',
       projectId: payload.projectId,
       heading: 'Suite duration regression',
@@ -175,7 +184,7 @@ export const startNotifications = (
   })
 
   events.on('rca.created', (payload) => {
-    void dispatcher.dispatch({
+    send({
       type: 'rca_ready',
       projectId: payload.projectId,
       heading: 'Root-cause analysis ready',
@@ -185,5 +194,7 @@ export const startNotifications = (
     })
   })
 
-  return true
+  return async () => {
+    await Promise.all(sending)
+  }
 }

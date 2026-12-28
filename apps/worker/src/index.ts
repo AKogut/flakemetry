@@ -38,17 +38,14 @@ const events = createEventBus((error) => {
   process.stderr.write(`worker: event handler failed ${String(error)}\n`)
 })
 
-if (
-  startNotifications(
-    events,
-    process.env,
-    createProjectChannelLoader(prisma),
-    createProjectNameLoader(prisma),
-    createAttemptRecorder(prisma),
-  )
-) {
-  process.stdout.write('worker: notifications enabled\n')
-}
+const notificationsSent = startNotifications(
+  events,
+  process.env,
+  createProjectChannelLoader(prisma),
+  createProjectNameLoader(prisma),
+  createAttemptRecorder(prisma),
+)
+if (notificationsSent) process.stdout.write('worker: notifications enabled\n')
 const stopChannelTests = startChannelTests(prisma)
 
 const plugins = await loadPluginsFromEnv(process.env)
@@ -71,7 +68,10 @@ const shutdown = async (): Promise<void> => {
   process.stdout.write('worker: shutting down\n')
   worker.stop()
   const deadline = new Promise<void>((resolve) => setTimeout(resolve, SHUTDOWN_DEADLINE_MS).unref())
-  await Promise.race([Promise.all([worker.drain(), stopChannelTests()]), deadline])
+  await Promise.race([
+    Promise.all([worker.drain().then(notificationsSent), stopChannelTests()]),
+    deadline,
+  ])
   await shutdownTelemetry?.()
   await prisma.$disconnect().catch(() => {})
   process.exit(0)
