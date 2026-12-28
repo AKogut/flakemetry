@@ -129,6 +129,7 @@ job in Postgres, and confirm workers are running and not crash-looping
 
 | Symptom                              | Likely cause                          | Action                                                                 |
 | ------------------------------------ | ------------------------------------- | ---------------------------------------------------------------------- |
+| No api reports metrics               | every api pod down, or the metrics path broken | Request `/health` on the api's public address. No answer: check the pods, their logs and the ingress. An answer: check `FLAKEMETRY_SELF_OTEL_ENDPOINT` and the collector |
 | `202` latency rising, 5xx on ingest  | api saturated or DB writes slow       | Confirm api HPA scaled; check DB CPU/connections; raise api max replicas |
 | Queue depth climbing, lag rising     | worker fleet undersized or stuck      | Check worker pods healthy; raise worker max replicas; check DB pool     |
 | Migrations hook failing on upgrade   | bad migration or DB unreachable       | Read the migrate Job logs; fix connectivity; migrations are idempotent  |
@@ -292,4 +293,23 @@ the SLOs above with unit tests, and a Grafana dashboard.
 | `FlakemetryQueueNotDraining` | page | the queue grew throughout the last 30 minutes |
 | `FlakemetryWorkersStalled` | page | runs are queued and no worker completed one for 15 minutes |
 | `FlakemetryRunsDeadLettered` | ticket | an accepted run was given up on after its retries |
-| `FlakemetryTelemetryMissing` | ticket | the api or worker stopped exporting, so the other alerts are blind |
+| `FlakemetryApiMetricsMissing` | page | no api has reported its metrics for 5 minutes. Either all of them are down, or the ingestion alerts are blind |
+| `FlakemetryTelemetryMissing` | ticket | no worker has reported its metrics for 10 minutes |
+
+### Probe it from outside
+
+These alerts are built from what the api and the worker say about themselves, and they travel through
+your collector and your Prometheus. When the cluster, its network or the collector is down, there may
+be nobody left to page. An expired certificate or a wrong DNS record does not show in them at all,
+because the pods are fine and only the clients are cut off.
+
+So let something outside the cluster request the public addresses as well: an uptime service, or
+Prometheus' blackbox exporter on another host.
+
+| Request | Expect | Page after |
+| --- | --- | --- |
+| `https://<api host>/health` | `200` with `"service":"api"` | 3 failures in a row, a minute apart |
+| `https://<dashboard host>/health` | `200` with `"service":"web"` | the same, or a ticket, since ingestion does not need the dashboard |
+
+`/health` says that the process answers. It does not touch Postgres, so a database outage shows in
+`FlakemetryIngestErrorBudgetBurn` instead, once runs arrive and fail.

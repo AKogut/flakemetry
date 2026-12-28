@@ -32,6 +32,9 @@ use `FLAKEMETRY_SELF_OTEL_ENDPOINT=http://localhost:4318`.
 - Load `rules/flakemetry.rules.yml` into Prometheus, or into a `PrometheusRule` under the
   Prometheus Operator.
 - Import the dashboard into Grafana.
+- Probe `/health` of the api from outside as well. Nothing here can page when the collector or
+  Prometheus is down together with the api
+  ([runbook](../RUNBOOK.md#probe-it-from-outside)).
 
 The rules and dashboard use the names Prometheus gives OTLP metrics by default: dots become
 underscores, counters end in `_total`, and millisecond histograms end in

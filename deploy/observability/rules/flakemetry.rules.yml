@@ -89,8 +89,8 @@ groups:
         expr: >
           flakemetry:queue_depth:max > 0
           and on ()
-          (sum(rate(flakemetry_worker_jobs_processed_total[15m])) or vector(0)) == 0
-        for: 15m
+          (sum(rate(flakemetry_worker_jobs_processed_total[5m])) or vector(0)) == 0
+        for: 10m
         labels:
           severity: page
         annotations:
@@ -109,15 +109,25 @@ groups:
             These runs were acknowledged to CI and will not be processed. Their last error is on the
             ingestion_job rows with status 'dead', and their payload for up to 30 days.
 
+      - alert: FlakemetryApiMetricsMissing
+        expr: absent_over_time(flakemetry_queue_depth{job="flakemetry-api"}[3m])
+        for: 2m
+        labels:
+          severity: page
+        annotations:
+          summary: No api has reported its metrics for 5 minutes, so ingestion may be down
+          description: >
+            Either every api pod is down, or their metrics no longer arrive and every ingestion
+            alert is blind. Request /health on the api's public address first. If it answers, check
+            FLAKEMETRY_SELF_OTEL_ENDPOINT and the collector. See "No api reports metrics" in
+            deploy/RUNBOOK.md.
+
       - alert: FlakemetryTelemetryMissing
-        expr: >
-          absent_over_time(flakemetry_queue_depth{job="flakemetry-api"}[10m])
-          or
-          absent_over_time(flakemetry_worker_queue_depth{job="flakemetry-worker"}[10m])
+        expr: absent_over_time(flakemetry_worker_queue_depth{job="flakemetry-worker"}[10m])
         labels:
           severity: ticket
         annotations:
-          summary: The api or worker stopped exporting its own metrics
+          summary: No worker has reported its metrics for 10 minutes
           description: >
-            Every other Flakemetry alert is blind without them. Check FLAKEMETRY_SELF_OTEL_ENDPOINT
-            on the api and worker and the collector they send to.
+            Processing lag and dead-lettered runs go unseen without them. Check that worker pods
+            are running, FLAKEMETRY_SELF_OTEL_ENDPOINT on the worker, and the collector it sends to.
