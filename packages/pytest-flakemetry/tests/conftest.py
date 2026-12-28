@@ -43,9 +43,11 @@ class IngestServer:
                 if status == 202:
                     server.batches.append(json.loads(body))
                 server.statuses.append(status)
+                answer = json.dumps({"receiptId": "job", "acceptedExecutions": 1}).encode()
                 self.send_response(status)
-                self.send_header("Content-Length", "0")
+                self.send_header("Content-Length", str(len(answer)))
                 self.end_headers()
+                self.wfile.write(answer)
 
             def log_message(self, *_: object) -> None:
                 pass

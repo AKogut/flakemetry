@@ -52,8 +52,19 @@ def explanation_in(body: bytes) -> str:
     return joined(answer.get("error"), answer.get("message"), issue)
 
 
+def is_acknowledged(response: Any) -> bool:
+    with suppress(Exception):
+        receipt = json.loads(read_short_body(response)).get("receiptId")
+        return isinstance(receipt, str) and receipt != ""
+    return False
+
+
 def describe_refusal(refusal: Any, token: str) -> str:
     explanation = ""
     with suppress(Exception):
-        explanation = explanation_in(read_short_body(refusal))
+        location = refusal.headers.get("Location")
+        if 300 <= refusal.code < 400 and location:
+            explanation = f"redirects to {location.partition('?')[0]}"
+        else:
+            explanation = explanation_in(read_short_body(refusal))
     return one_line(joined(str(refusal.code), explanation), token)
