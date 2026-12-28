@@ -58,6 +58,7 @@
   "dependencies": {
     "@flakemetry/contracts": "workspace:*",
     "@flakemetry/core": "workspace:*",
+    "@flakemetry/html-reporter": "workspace:*",
     "@flakemetry/sdk": "workspace:*",
     "commander": "^15.1.0",
     "cross-spawn": "^8.0.0",

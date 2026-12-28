@@ -21,12 +21,17 @@ const isArtifactPath = (path: string): boolean => {
   )
 }
 
-export const createArtifactReader = (cwd: string): ((path: string) => Uint8Array) => {
+export const createArtifactFinder = (cwd: string): ((path: string) => string) => {
   const workspace = realpathSync(workspaceOf(cwd))
   return (path) => {
     const file = realpathSync(path)
     if (!isArtifactPath(relative(workspace, file)))
       throw new Error(`${path} is not an artifact of this workspace`)
-    return new Uint8Array(readFileSync(file))
+    return file
   }
+}
+
+export const createArtifactReader = (cwd: string): ((path: string) => Uint8Array) => {
+  const find = createArtifactFinder(cwd)
+  return (path) => new Uint8Array(readFileSync(find(path)))
 }

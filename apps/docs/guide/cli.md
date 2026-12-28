@@ -6,8 +6,8 @@ the `flakemetry` command to the scripts in your `package.json`.
 
 All commands read `FLAKEMETRY_ENDPOINT` and `FLAKEMETRY_TOKEN` from the environment. `--endpoint`
 and `--token` override them on every command but `doctor` and `config`, which report what the
-environment and `flakemetry.yml` give. `flakemetry discord` uses neither: it talks to no
-Flakemetry server.
+environment and `flakemetry.yml` give. `flakemetry report` and `flakemetry discord` use
+neither: they talk to no Flakemetry server.
 
 ## `flakemetry run -- <command>`
 
@@ -201,6 +201,33 @@ e2e:
     - npx @flakemetry/cli run -- npx playwright test || true
     - npx @flakemetry/cli gate --base "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
 ```
+
+## `flakemetry report [files...]`
+
+Reads the result files of one run and writes an interactive [HTML report](/guide/html-report) that
+opens with no server.
+
+```bash
+flakemetry report results/
+flakemetry report --suite "Web=results/web" --suite "API=junit.xml" --title "Nightly regression"
+flakemetry report results/ --history earlier-results/ --output public/report
+```
+
+It reads the same three formats as [`flakemetry discord`](#flakemetry-discord-files), and joins the
+tries of a test in the same way.
+
+| Option | Meaning |
+| --- | --- |
+| `--suite "<name>=<path>"` | A suite and its file, folder or quoted glob. Repeat it for more suites, or repeat a name to give one suite several paths |
+| `--history <path>` | Results of earlier runs: a file, a folder or a quoted glob. Repeat it for more, and write `"<name>=<path>"` for the history of one suite. The newest 50 runs are shown |
+| `--output <folder>` | Where to write the report. `flakemetry-report` by default |
+| `--title <text>` | What ran. `Test run` by default |
+| `--no-artifacts` | Leave out the screenshots, videos and traces |
+
+The exit code is `0` when the report is written, whatever the tests did, and `1` when there is nothing
+to write it from. A file that cannot be read is named on stderr and in the report, which then says that
+results are missing. In GitHub Actions
+the report links the run and the commit it was made in.
 
 ## `flakemetry discord [files...]`
 

@@ -368,12 +368,21 @@ importers:
 
   examples/reporter-smoke:
     devDependencies:
+      '@axe-core/playwright':
+        specifier: ^4.14.1
+        version: 4.14.1(playwright-core@1.66.0)
+      '@flakemetry/cli':
+        specifier: workspace:*
+        version: link:../../packages/cli
       '@flakemetry/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
       '@flakemetry/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@flakemetry/html-reporter':
+        specifier: workspace:*
+        version: link:../../packages/html-reporter
       '@flakemetry/jest-reporter':
         specifier: workspace:*
         version: link:../../packages/jest-reporter
@@ -462,6 +471,9 @@ importers:
       '@flakemetry/core':
         specifier: workspace:*
         version: link:../core
+      '@flakemetry/html-reporter':
+        specifier: workspace:*
+        version: link:../html-reporter
       '@flakemetry/sdk':
         specifier: workspace:*
         version: link:../sdk
@@ -602,6 +614,52 @@ importers:
       typescript-eslint:
         specifier: ^8.76.0
         version: 8.76.0(eslint@10.17.0(jiti@2.7.0))(typescript@6.0.3)
+
+  packages/html-reporter:
+    dependencies:
+      '@flakemetry/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@flakemetry/core':
+        specifier: workspace:*
+        version: link:../core
+      '@flakemetry/sdk':
+        specifier: workspace:*
+        version: link:../sdk
+    devDependencies:
+      '@flakemetry/build-config':
+        specifier: workspace:*
+        version: link:../build-config
+      '@flakemetry/eslint-config':
+        specifier: workspace:*
+        version: link:../eslint-config
+      '@flakemetry/jest-reporter':
+        specifier: workspace:*
+        version: link:../jest-reporter
+      '@flakemetry/playwright-reporter':
+        specifier: workspace:*
+        version: link:../reporter
+      '@flakemetry/tsconfig':
+        specifier: workspace:*
+        version: link:../tsconfig
+      '@flakemetry/vitest-reporter':
+        specifier: workspace:*
+        version: link:../vitest-reporter
+      '@playwright/test':
+        specifier: ^1.66.0
+        version: 1.66.0
+      '@types/node':
+        specifier: ^22.20.8
+        version: 22.20.8
+      '@vitest/coverage-v8':
+        specifier: ^5.1.2
+        version: 5.1.2(vitest@5.1.2)
+      vite:
+        specifier: ^8.4.4
+        version: 8.4.4(@types/node@22.20.8)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@22.20.8)(@vitest/coverage-v8@5.1.2)(jsdom@29.1.1)(vite@8.4.4(@types/node@22.20.8)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
 
   packages/jest-reporter:
     dependencies:

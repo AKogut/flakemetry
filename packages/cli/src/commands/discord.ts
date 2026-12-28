@@ -8,9 +8,9 @@ import {
 } from '../discord-message'
 import type { CommandModule } from '../registry'
 import { needsAttention, readRunReport } from '../run-report'
+import { collect, suiteInputs } from '../suite-inputs'
 
 const DEFAULT_TITLE = 'Test run'
-const UNNAMED_SUITE = 'Tests'
 const MAX_HISTORY_URL = 500
 const REQUEST_TIMEOUT_SECONDS = 10
 const LONGEST_WAIT_SECONDS = 60
@@ -79,12 +79,6 @@ const postToDiscord = async (
   }
 }
 
-const parseSuite = (value: string): { name: string; path: string } | null => {
-  const [name = '', ...rest] = value.split('=')
-  const path = rest.join('=').trim()
-  return name.trim() && path ? { name: name.trim(), path } : null
-}
-
 const historyLink = (value: string): string | null => {
   if (!URL.canParse(value)) return null
   const { protocol, href } = new URL(value)
@@ -123,17 +117,8 @@ const refused = (message: string): DiscordResult => ({
 
 export const runDiscord = async (params: DiscordParams): Promise<DiscordResult> => {
   const { files = [], suites = [], cwd, env } = params
-  const pathsBySuite = new Map<string, string[]>()
-  const addPaths = (name: string, paths: readonly string[]): void => {
-    pathsBySuite.set(name, [...(pathsBySuite.get(name) ?? []), ...paths])
-  }
-  for (const value of suites) {
-    const suite = parseSuite(value)
-    if (!suite) return refused(`--suite must be "<name>=<file, folder or glob>", not "${value}"`)
-    addPaths(suite.name, [suite.path])
-  }
-  if (files.length > 0) addPaths(UNNAMED_SUITE, files)
-  if (pathsBySuite.size === 0) return refused('name the result files, or pass --suite')
+  const inputs = suiteInputs(files, suites)
+  if (typeof inputs === 'string') return refused(inputs)
 
   const history = params.historyUrl === undefined ? undefined : historyLink(params.historyUrl)
   if (history === null) {
@@ -157,7 +142,6 @@ export const runDiscord = async (params: DiscordParams): Promise<DiscordResult> 
     if (!endpoint) return notPosted('FLAKEMETRY_DISCORD_WEBHOOK is not a Discord webhook URL')
   }
 
-  const inputs = [...pathsBySuite].map(([name, paths]) => ({ name, paths }))
   const report = readRunReport(inputs, cwd)
   const notices = report.notices.map((notice) => `flakemetry: ${notice}\n`).join('')
   if (params.onlyFailures && !needsAttention(report)) {
@@ -175,8 +159,6 @@ export const runDiscord = async (params: DiscordParams): Promise<DiscordResult> 
   if (failure !== null) return notPosted(failure, notices)
   return { exitCode: 0, stdout: 'flakemetry: posted the report to Discord\n', stderr: notices }
 }
-
-const collect = (value: string, previous: string[]): string[] => [...previous, value]
 
 export const discordCommand: CommandModule = {
   name: 'discord',

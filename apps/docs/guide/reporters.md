@@ -3,7 +3,8 @@
 Flakemetry ships native reporters for **Playwright**, **Vitest**, **Jest**, **WebdriverIO**, and **pytest**. They share
 one OpenTelemetry model, so runs from any of them land with the same test identity and
 flaky scoring. No native reporter for your runner?
-[Upload JUnit XML instead](/guide/junit).
+[Upload JUnit XML instead](/guide/junit). To read one run in a browser with no server, write an
+[HTML report](/guide/html-report).
 
 Every reporter reads two environment variables:
 

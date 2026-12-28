@@ -104,8 +104,9 @@ describe('the published packages of this repository', () => {
     }
   })
 
-  it('have a changelog entry for their version', () => {
+  it('have a changelog entry for their version, once they have one', () => {
     for (const { directory, manifest } of publishedPackages(REPOSITORY)) {
+      if (manifest.version === '0.0.0') continue
       const changelog = readFileSync(join(directory, 'CHANGELOG.md'), 'utf8')
       assert.notEqual(changelogEntry(changelog, manifest.version), '', manifest.name)
     }
