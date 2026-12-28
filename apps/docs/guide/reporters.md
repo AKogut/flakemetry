@@ -382,6 +382,10 @@ one minute by default.
 What is not sent is skipped, with one line on stderr that names it. Set `FLAKEMETRY_BUFFER_DIR` to
 keep such a run on disk and send it with the next one.
 
+A run counts as sent only when the answer is one that Flakemetry or another OTLP receiver gives. The
+login page of a proxy is not, even with the status 200: the run is sent again as JSON, and kept in
+`FLAKEMETRY_BUFFER_DIR` when that fails too. A run in that directory stays there until it is sent.
+
 ## What a reporter sends
 
 Each reporter maps its framework's results onto the shared OTel test conventions —

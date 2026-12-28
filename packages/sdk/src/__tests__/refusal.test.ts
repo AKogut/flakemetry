@@ -156,7 +156,6 @@ describe('the line about a refused upload', () => {
     ['nothing', {}],
     ['an empty part', { partialSuccess: {} }],
     ['a warning about no span', { partialSuccess: { rejectedSpans: '0', errorMessage: 'old' } }],
-    ['something else than json', 'ok'],
   ])('is not there when the server took the run and answered with %s', async (_, body) => {
     refuse['/v1/traces'] = json(200, body)
 

@@ -12,7 +12,12 @@ import { notice } from './guard'
 import { toOtlpBodies } from './otlp'
 import { splitBatch } from './parts'
 import type { TestRunRecorder } from './recorder'
-import { describeRefusal, describeRefusedPart } from './refusal'
+import {
+  describeRefusal,
+  describeRefusedPart,
+  describeStranger,
+  isFromOtlpEndpoint,
+} from './refusal'
 import { Requests } from './requests'
 
 export interface OtlpExporterOptions {
@@ -83,7 +88,9 @@ const retryAfterMs = (response: Response): number | undefined => {
 
 const refusalOf = async (response: Response, token: string): Promise<Refusal | null> => {
   if (response.ok) {
-    const refusedPart = await describeRefusedPart(response, token)
+    const body = await response.text()
+    if (!isFromOtlpEndpoint(response, body)) throw new Error(describeStranger(response))
+    const refusedPart = describeRefusedPart(body, token)
     if (refusedPart) notice(refusedPart)
     return null
   }
