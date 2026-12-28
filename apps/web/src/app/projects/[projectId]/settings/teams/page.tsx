@@ -10,7 +10,7 @@ import {
   updateWorkspaceTeam,
 } from '@/lib/actions/teams'
 import { requireUser } from '@/lib/session'
-import { requireProjectAccess } from '@/lib/tenant'
+import { listAccessibleProjects, requireProjectAccess } from '@/lib/tenant'
 
 const prisma = getPrismaClient()
 
@@ -18,12 +18,17 @@ export default async function TeamsPage({ params }: { params: Promise<{ projectI
   const { projectId } = await params
   const user = await requireUser()
   const project = await requireProjectAccess(user.id, projectId)
+  const openable = await listAccessibleProjects(user.id)
 
   const [teams, members, grants] = await Promise.all([
     listTeams(prisma, project.orgId),
     listMembers(prisma, project.orgId),
     prisma.projectGrant.findMany({
-      where: { orgId: project.orgId, teamId: { not: null } },
+      where: {
+        orgId: project.orgId,
+        teamId: { not: null },
+        projectId: { in: openable.map(({ id }) => id) },
+      },
       orderBy: { createdAt: 'asc' },
       select: { teamId: true, role: true, project: { select: { name: true } } },
     }),
@@ -117,7 +122,9 @@ export default async function TeamsPage({ params }: { params: Promise<{ projectI
 
             <div className="muted" style={{ fontSize: '0.85rem', margin: '0.75rem 0' }}>
               {access.length === 0
-                ? 'No project grants.'
+                ? manager
+                  ? 'No project grants.'
+                  : 'No grants to projects you can open.'
                 : `Access: ${access.map((grant) => `${grant.project} (${grant.role})`).join(', ')}`}
             </div>
 
