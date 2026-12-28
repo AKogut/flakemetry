@@ -9,7 +9,8 @@
   display: flex;
   align-items: baseline;
   gap: 0 0.6rem;
-  height: 1.35rem;
+  height: calc(var(--readout-lines, 1) * 1.35rem);
+  flex-wrap: wrap;
   overflow: hidden;
   color: var(--muted);
   font-size: var(--text-sm);
@@ -21,6 +22,16 @@
 .readout > * {
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.readout > :nth-child(2) {
+  flex: 1 1 0;
+}
+
+.readout > .readout-note {
+  flex: 0 0 100%;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
 }
 
 .readout strong {
@@ -103,6 +114,82 @@
   height: 5px;
   background: var(--fail);
   transform: rotate(45deg);
+}
+
+.columns-track[data-outcomes='true'] {
+  height: 62px;
+}
+
+.columns-track[data-outcomes='true'] > .column {
+  display: grid;
+  grid-template-rows: 32px minmax(0, 1fr);
+  gap: 5px 0;
+  border-radius: 2px 2px 0 0;
+}
+
+.columns-track[data-outcomes='true'] .column-bar {
+  grid-row: 2;
+  align-self: end;
+  width: 100%;
+  background: var(--border-strong);
+}
+
+.column-outcome {
+  align-self: end;
+  width: 100%;
+  max-width: 28px;
+  margin: 0 auto;
+  border-radius: 1px;
+}
+
+.column-outcome[data-outcome='pass'] {
+  height: 14px;
+  background: var(--pass);
+  opacity: 0.8;
+}
+
+.column-outcome[data-outcome='fail'] {
+  height: 100%;
+  background: var(--fail);
+}
+
+.column-outcome[data-outcome='flaky'] {
+  height: 100%;
+  background:
+    linear-gradient(var(--flaky) 0 0) top / 100% 14px no-repeat,
+    linear-gradient(var(--flaky) 0 0) bottom / 100% 14px no-repeat;
+}
+
+.column-outcome[data-outcome='skip'] {
+  height: 5px;
+  background: var(--skip);
+}
+
+.column[aria-current='true'] {
+  background: var(--accent-soft);
+  box-shadow: 0 2px 0 var(--accent);
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 1rem;
+  margin: 0.6rem 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.legend > li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.legend .outcomes {
+  height: 12px;
+  width: auto;
 }
 
 .outcome-bar {

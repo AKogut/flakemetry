@@ -142,6 +142,11 @@ const snapshotProject = async (project) => {
         } else unlink(link)
         continue
       }
+      const selected = selectedExecutionOf(url, base)
+      if (selected && fileOf(new URL(selected.testPath, web)) === file) {
+        link.setAttribute('href', `#${selected.anchor}`)
+        continue
+      }
       const target = allowed(url) ? fileOf(url) : null
       if (!target) {
         if (isRunLink(url)) olderRunsUnlinked = true

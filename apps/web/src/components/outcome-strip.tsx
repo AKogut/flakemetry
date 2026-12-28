@@ -13,7 +13,7 @@ const shapeOf: Record<TestStatus, (x: number) => string> = {
 
 const STATUS_ORDER: TestStatus[] = ['pass', 'fail', 'flaky', 'skip']
 
-const WORD: Record<TestStatus, string> = {
+export const OUTCOME_WORD: Record<TestStatus, string> = {
   pass: 'passed',
   fail: 'failed',
   flaky: 'passed on a retry',
@@ -27,7 +27,7 @@ export const describeOutcomes = (outcomes: readonly TestStatus[]): string => {
   }))
   const parts = counts
     .filter(({ count }) => count > 0)
-    .map(({ status, count }) => `${count} ${WORD[status]}`)
+    .map(({ status, count }) => `${count} ${OUTCOME_WORD[status]}`)
   return `Last ${outcomes.length === 1 ? 'try' : `${outcomes.length} tries`}, oldest first: ${parts.join(', ')}`
 }
 

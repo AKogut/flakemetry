@@ -1,5 +1,6 @@
 import type { ExecutionListItem, RunCounts, RunDetail } from '@flakemetry/contracts'
-import { computeErrorSignature } from '@flakemetry/core'
+
+import { groupBySameError } from './same-error'
 
 export type RunTestOutcome = 'failed' | 'flaky' | 'skipped' | 'passed'
 
@@ -285,24 +286,11 @@ export interface FailureCluster {
 }
 
 export const clusterFailures = (tests: readonly RunTest[]): FailureCluster[] => {
-  const hashes = new Map<string, string>()
-  const hashOf = (message: string): string => {
-    const known = hashes.get(message)
-    if (known) return known
-    const hash = computeErrorSignature(message).normalizedHash
-    hashes.set(message, hash)
-    return hash
-  }
-
-  const clusters = new Map<string, RunTest[]>()
-  for (const test of tests) {
-    const message = test.shown.errorMessage?.trim()
-    const key = message ? hashOf(message) : test.testIdentityId
-    const cluster = clusters.get(key)
-    if (cluster) cluster.push(test)
-    else clusters.set(key, [test])
-  }
-
+  const clusters = groupBySameError(
+    tests,
+    (test) => test.shown.errorMessage,
+    (test) => test.testIdentityId,
+  )
   const all = [...clusters].map(([key, own]) => ({ key, tests: own, total: own.length }))
   return [
     ...all.filter(({ total }) => total > 1).sort((a, b) => b.total - a.total),

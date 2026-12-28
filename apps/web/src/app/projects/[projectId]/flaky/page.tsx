@@ -1,8 +1,19 @@
 import { getPrismaClient } from '@flakemetry/db'
-import { countTestsWithoutSignal, flakyBoard, getEffectiveProjectPolicy } from '@flakemetry/queries'
+import {
+  countTestsWithoutSignal,
+  flakyBoard,
+  getEffectiveProjectPolicy,
+  RECENT_TRIES,
+  recentOutcomes,
+} from '@flakemetry/queries'
 
+import { AppLink } from '@/components/app-link'
+import { FilterTabs } from '@/components/filter-tabs'
+import { OutcomeStrip } from '@/components/outcome-strip'
 import { ParamsChip } from '@/components/params-chip'
 import { ScoreBadge, TrendArrow } from '@/components/score'
+import { SearchField } from '@/components/search-field'
+import { findOnBoard, nextSort, parseSort, sortBoard, type SortKey, SORTS } from '@/lib/flaky-sort'
 import { formatPercent, formatWhen, testLocation } from '@/lib/format'
 import { paramLabels } from '@/lib/param-labels'
 import { requireProjectViewer } from '@/lib/viewer'
@@ -11,15 +22,31 @@ const prisma = getPrismaClient()
 
 const BOARD_LIMIT = 100
 
+const FILTERS = [
+  { key: 'candidates', label: 'Quarantine candidates' },
+  { key: 'rising', label: 'Getting worse' },
+] as const
+
+const SORT_KEYS = Object.keys(SORTS) as SortKey[]
+
 export default async function FlakyBoardPage({
   params,
   searchParams,
 }: {
   params: Promise<{ projectId: string }>
-  searchParams: Promise<{ filter?: string; owner?: string }>
+  searchParams: Promise<Record<string, string | string[] | undefined>>
 }) {
   const { projectId } = await params
-  const { filter, owner } = await searchParams
+  const query = await searchParams
+  const textOf = (name: string): string | undefined => {
+    const value = query[name]
+    return typeof value === 'string' && value.trim() ? value.trim().slice(0, 200) : undefined
+  }
+  const filter = FILTERS.find(({ key }) => key === textOf('filter'))?.key
+  const owner = textOf('owner')
+  const text = textOf('q')
+  const sort = parseSort(query.sort)
+  const sortText = textOf('sort')
   await requireProjectViewer(projectId)
 
   const [board, policy, withoutSignal] = await Promise.all([
@@ -34,16 +61,19 @@ export default async function FlakyBoardPage({
     countTestsWithoutSignal(prisma, projectId),
   ])
 
-  const items = board.items.filter((item) => {
+  const filtered = board.items.filter((item) => {
     if (filter === 'candidates') return item.quarantineCandidate
     if (filter === 'rising') return item.trend === 'rising'
     return true
   })
 
-  const labels = await paramLabels(
-    projectId,
-    items.map((item) => item.testIdentityId),
-  )
+  const items = sortBoard(text ? findOnBoard(filtered, text) : filtered, sort)
+
+  const listed = items.map((item) => item.testIdentityId)
+  const [labels, outcomes] = await Promise.all([
+    paramLabels(projectId, listed),
+    recentOutcomes(prisma, projectId, listed),
+  ])
 
   const showOwner = items.some((item) => item.owners.length > 0)
   const showStatus = items.some((item) => item.quarantined || item.quarantineCandidate)
@@ -64,25 +94,24 @@ export default async function FlakyBoardPage({
       : 'No scored tests yet — ingest a few runs to build history.'
 
   const base = `/projects/${projectId}/flaky`
-  const hrefWith = (patch: { filter?: string; owner?: string }): string => {
-    const next = new URLSearchParams()
-    const nextFilter = 'filter' in patch ? patch.filter : filter
-    const nextOwner = 'owner' in patch ? patch.owner : owner
-    if (nextFilter) next.set('filter', nextFilter)
-    if (nextOwner) next.set('owner', nextOwner)
-    const qs = next.toString()
-    return qs ? `${base}?${qs}` : base
+  const hrefWith = (patch: Record<string, string | undefined>): string => {
+    const wanted = Object.entries({ filter, owner, q: text, sort: sortText, ...patch }).filter(
+      (entry): entry is [string, string] => Boolean(entry[1]),
+    )
+    const next = new URLSearchParams(wanted).toString()
+    return next ? `${base}?${next}` : base
   }
-  const tab = (key: string | undefined, label: string) => (
-    <a
-      href={hrefWith({ filter: key })}
-      className="filter-tab"
-      data-active={(filter ?? '') === (key ?? '')}
-      aria-current={(filter ?? '') === (key ?? '') ? 'page' : undefined}
-    >
-      {label}
-    </a>
-  )
+  const sorted = (key: SortKey) => {
+    const active = sort.key === key
+    return (
+      <th aria-sort={active ? (sort.ascending ? 'ascending' : 'descending') : undefined}>
+        <AppLink href={hrefWith({ sort: nextSort(key, sort) })} scroll={false}>
+          {SORTS[key].label}
+          {active ? <span aria-hidden="true">{sort.ascending ? '↑' : '↓'}</span> : null}
+        </AppLink>
+      </th>
+    )
+  }
 
   return (
     <>
@@ -91,34 +120,71 @@ export default async function FlakyBoardPage({
         Tests ranked by how much they are eroding trust, with the signals behind each score.
       </p>
 
-      <div className="filters">
-        {tab(undefined, 'All')}
-        {tab('candidates', 'Quarantine candidates')}
-        {tab('rising', 'Getting worse')}
+      <div className="toolbar">
+        <FilterTabs
+          label="Tests to show"
+          chosen={filter ?? 'all'}
+          tabs={[
+            { key: 'all', label: 'All', href: hrefWith({ filter: undefined }) },
+            ...FILTERS.map(({ key, label }) => ({
+              key,
+              label,
+              href: hrefWith({ filter: key }),
+            })),
+          ]}
+        />
+        <SearchField
+          label="Find a test, a file or an owner"
+          value={text ?? ''}
+          keep={Object.fromEntries(
+            Object.entries({ filter, owner, sort: sortText }).flatMap(([name, value]) =>
+              value ? [[name, value]] : [],
+            ),
+          )}
+        />
+        <div className="only-on-a-phone" data-live="">
+          <span className="muted sort-label">Sort by</span>
+          <FilterTabs
+            label="Sort by"
+            chosen={sort.key}
+            tabs={SORT_KEYS.map((key) => ({
+              key,
+              label: SORTS[key].label,
+              href: hrefWith({ sort: nextSort(key, sort) }),
+            }))}
+          />
+        </div>
       </div>
 
       {owner ? (
         <p className="muted" style={{ marginTop: '0.6rem' }}>
           Filtered to tests owned by <span className="mono">{owner}</span> ·{' '}
-          <a href={hrefWith({ owner: undefined })}>clear</a>
+          <AppLink href={hrefWith({ owner: undefined })} className="link">
+            clear
+          </AppLink>
         </p>
       ) : null}
 
       <div className="card">
         {items.length === 0 ? (
           <div className="empty">
-            {board.items.length === 0 ? emptyBoardMessage : emptyFilterMessage}
+            {board.items.length === 0
+              ? emptyBoardMessage
+              : filtered.length === 0
+                ? emptyFilterMessage
+                : 'No test here matches.'}
           </div>
         ) : (
           <table className="table-stack">
             <thead>
               <tr>
-                <th>Score</th>
-                <th>Test</th>
+                {sorted('score')}
+                {sorted('test')}
+                <th>Last {RECENT_TRIES} tries</th>
                 {showOwner ? <th>Owner</th> : null}
-                <th>Flip rate</th>
-                <th>Pass on rerun</th>
-                <th>Last flaked (UTC)</th>
+                {sorted('flips')}
+                {sorted('rerun')}
+                {sorted('last')}
                 {showStatus ? <th>Status</th> : null}
               </tr>
             </thead>
@@ -132,7 +198,7 @@ export default async function FlakyBoardPage({
                     </span>
                   </td>
                   <td className="name stack-main">
-                    <a href={`/projects/${projectId}/tests/${item.testIdentityId}`}>
+                    <AppLink href={`/projects/${projectId}/tests/${item.testIdentityId}`}>
                       <div style={{ fontWeight: 600 }}>
                         {item.title}
                         <ParamsChip label={labels.get(item.testIdentityId)} />
@@ -140,7 +206,13 @@ export default async function FlakyBoardPage({
                       <div className="muted mono" style={{ fontSize: '0.8rem' }}>
                         {testLocation(item.suite, item.filePath)}
                       </div>
-                    </a>
+                    </AppLink>
+                  </td>
+                  <td className="stack-main">
+                    <OutcomeStrip
+                      outcomes={outcomes.get(item.testIdentityId) ?? []}
+                      slots={RECENT_TRIES}
+                    />
                   </td>
                   {showOwner ? (
                     <td className="muted name stack-optional" data-label="Owner">
@@ -148,14 +220,14 @@ export default async function FlakyBoardPage({
                         <span className="muted">—</span>
                       ) : (
                         item.owners.map((ownerHandle) => (
-                          <a
+                          <AppLink
                             key={ownerHandle}
                             href={hrefWith({ owner: ownerHandle })}
                             className="mono"
                             style={{ marginRight: '0.4rem' }}
                           >
                             {ownerHandle}
-                          </a>
+                          </AppLink>
                         ))
                       )}
                     </td>
@@ -189,7 +261,8 @@ export default async function FlakyBoardPage({
 
       {board.items.length === BOARD_LIMIT ? (
         <p className="muted" style={{ fontSize: '0.8rem', marginTop: '0.8rem' }}>
-          Showing the top {BOARD_LIMIT} scored tests.
+          Showing the top {BOARD_LIMIT} scored tests. The filters, the search and the order apply to
+          these.
         </p>
       ) : null}
 

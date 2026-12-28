@@ -250,3 +250,141 @@
     display: none;
   }
 }
+
+.stack > * {
+  margin-bottom: 1.25rem;
+}
+
+.history {
+  margin-bottom: 1.25rem;
+}
+
+.test-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (min-width: 1180px) {
+  .test-layout {
+    grid-template-columns: minmax(0, 1fr) 330px;
+    grid-template-rows: auto 1fr;
+    gap: 0 1.25rem;
+  }
+
+  .test-main {
+    grid-area: 1 / 1 / span 2;
+  }
+
+  .test-side {
+    grid-area: 1 / 2;
+  }
+
+  .test-manage {
+    grid-area: 2 / 2;
+  }
+}
+
+.try-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.1rem 1rem;
+}
+
+.try-facts > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.try-error {
+  max-height: 420px;
+  margin-bottom: 0;
+  overflow: auto;
+}
+
+.steps {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: var(--text-sm);
+}
+
+.filter-tab[data-off='true'],
+.filter-tab[data-off='true']:hover {
+  border-color: var(--border);
+  border-style: dashed;
+  background: none;
+  color: var(--muted);
+}
+
+.test-errors {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.test-errors > li {
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.55rem 0.7rem;
+  border-top: 1px solid var(--border);
+  font-size: var(--text-sm);
+}
+
+.test-errors > li > a {
+  overflow-wrap: anywhere;
+}
+
+.test-errors > li > a:hover {
+  text-decoration: underline;
+}
+
+.test-errors > li[data-current='true'] {
+  background: var(--surface-2);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+tr[aria-current='true'],
+tr:target {
+  background: var(--accent-soft);
+}
+
+th > a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+th > a:hover {
+  color: var(--text);
+}
+
+.only-on-a-phone {
+  display: none;
+}
+
+@media (max-width: 639.98px) {
+  .only-on-a-phone {
+    display: block;
+  }
+
+  .sort-label {
+    display: block;
+    margin-bottom: 0.3rem;
+    font-size: var(--text-sm);
+  }
+}
+
+.rca-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+}
+
+@media (min-width: 1180px) {
+  .test-side .reasons li {
+    display: block;
+  }
+
+  .test-side .reasons li > .muted {
+    display: block;
+    margin-top: 0.15rem;
+  }
+}
