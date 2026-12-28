@@ -13,11 +13,13 @@ import {
   createOtlpGrpcServer,
   failureStatus,
   forwardedFor,
+  httpEquivalent,
   type OtlpGrpcServer,
   parseGrpcPort,
   refusedAddress,
   tokenFrom,
 } from '../otlp-grpc'
+import { apiMetrics } from '../telemetry'
 import type { TrustProxy } from '../trust-proxy'
 import { asProtobuf, decodeTraceResponse, runSpans } from './otlp-fixtures'
 import {
@@ -500,6 +502,119 @@ describe('the limits keyed by the client address, over gRPC', () => {
     expect((await exportOverGrpc(otherProxy.port, body, from(NEIGHBOUR))).code).toBe(
       status.RESOURCE_EXHAUSTED,
     )
+  })
+})
+
+describe('an export in the request duration the ingestion SLOs are built on', () => {
+  interface Recorded {
+    milliseconds: number
+    route: unknown
+    status: unknown
+    transport: unknown
+  }
+
+  const body = asProtobuf(runSpans())
+  const token = { authorization: 'Bearer fm_in_memory' }
+
+  const found = async () => ({
+    id: 'token',
+    orgId: 'org',
+    projectId: 'project',
+    scopes: ['ingest'],
+  })
+
+  const memory = (
+    overrides: { findFirst?: () => Promise<unknown>; depth?: number } = {},
+  ): Partial<AppOptions> => ({
+    prisma: {
+      ingestToken: { findFirst: overrides.findFirst ?? found, update: async () => ({}) },
+    } as unknown as PrismaClient,
+    staging: {
+      receive: async () => ({ kind: 'enqueued', jobId: 'job', deduplicated: false }),
+      stagedSpans: async () => 0,
+    } as unknown as AppOptions['staging'],
+    queue: { depth: async () => overrides.depth ?? 0 } as unknown as AppOptions['queue'],
+    maxQueueDepth: 1,
+  })
+
+  const noDatabase = async () => {
+    throw new Error('the database is gone')
+  }
+
+  const record = () => {
+    const spy = vi.spyOn(apiMetrics.requestDuration, 'record')
+    return (): Recorded[] =>
+      spy.mock.calls.map(([milliseconds, attributes]) => ({
+        milliseconds,
+        route: attributes?.route,
+        status: attributes?.status,
+        transport: attributes?.transport,
+      }))
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it.each<[string, number, status, Partial<AppOptions>, Record<string, string>, Buffer]>([
+    ['is accepted', 200, status.OK, memory(), token, body],
+    ['does not decode', 400, status.INVALID_ARGUMENT, memory(), token, body.subarray(0, 40)],
+    ['has no token', 401, status.UNAUTHENTICATED, memory(), {}, body],
+    [
+      'comes from an address over its limit',
+      429,
+      status.RESOURCE_EXHAUSTED,
+      { ...memory(), addressLimit: { max: 0, windowMs: 60_000 } },
+      token,
+      body,
+    ],
+    ['meets a full queue', 503, status.UNAVAILABLE, memory({ depth: 1 }), token, body],
+    ['fails in the api', 500, status.INTERNAL, memory({ findFirst: noDatabase }), token, body],
+  ])(
+    'counts one that %s as %i, as over HTTP',
+    async (_case, expected, code, options, headers, bytes) => {
+      const { port, http } = await serve(options)
+      const recorded = record()
+
+      expect((await exportOverGrpc(port, bytes, headers)).code).toBe(code)
+      const [overGrpc] = recorded()
+      const answer = await fetch(`${http}/v1/traces`, {
+        method: 'POST',
+        headers: { ...headers, 'content-type': 'application/x-protobuf' },
+        body: new Uint8Array(bytes),
+      })
+      await answer.arrayBuffer()
+      await vi.waitFor(() => expect(recorded()).toHaveLength(2))
+      const overHttp = recorded()[1]
+
+      expect(answer.status).toBe(expected)
+      expect(overHttp).toMatchObject({ route: '/v1/traces', status: expected })
+      expect(overGrpc).toMatchObject({
+        route: '/v1/traces',
+        status: expected,
+        transport: 'grpc',
+      })
+    },
+  )
+
+  it('measures the export from its arrival to its answer', async () => {
+    const slow = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 120))
+      return found()
+    }
+    const { port } = await serve(memory({ findFirst: slow }))
+    const recorded = record()
+
+    expect((await exportOverGrpc(port, body, token)).code).toBe(status.OK)
+
+    expect(recorded()).toHaveLength(1)
+    expect(recorded()[0]?.milliseconds).toBeGreaterThanOrEqual(110)
+  })
+
+  it('takes a code it does not know for a server error', () => {
+    expect(httpEquivalent(status.INTERNAL)).toBe(500)
+    expect(httpEquivalent(status.UNKNOWN)).toBe(500)
+    expect(httpEquivalent(status.UNIMPLEMENTED)).toBe(415)
   })
 })
 

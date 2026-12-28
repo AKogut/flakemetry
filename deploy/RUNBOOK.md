@@ -22,7 +22,7 @@ broker to run.
 
 | SLO                          | Target                        | Measured by                                   |
 | ---------------------------- | ----------------------------- | --------------------------------------------- |
-| Ingestion availability       | 99.9% of ingest requests      | non-5xx / total `flakemetry.http.server.duration` on `/v1/ingest*` and `/v1/traces` |
+| Ingestion availability       | 99.9% of ingest requests      | non-5xx / total `flakemetry.http.server.duration` on `/v1/ingest*` and `/v1/traces`, exports over gRPC included |
 | Ingestion latency            | p99 `< 300ms` (enqueue only)  | share of those requests in the `le="300"` bucket |
 | Processing lag               | p95 run processed `< 60s`     | `flakemetry.worker.time_to_processed`, accepted to processed |
 | Dashboard availability       | 99.5%                         | non-5xx on web health + key queries           |
