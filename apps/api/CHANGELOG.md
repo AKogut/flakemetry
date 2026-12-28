@@ -1,5 +1,43 @@
 # @flakemetry/api
 
+## 0.6.0
+
+### Minor Changes
+
+- 8b861a6: The containers of `deploy/compose` and of the quickstart keep at most five log files of 20 MB each. Before, there was no limit, and on a Docker with default settings the log of the api grew until the disk of the host was full. `FLAKEMETRY_LOG_MAX_SIZE` and `FLAKEMETRY_LOG_MAX_FILES` in `.env` change the limits.
+  
+  The next `docker compose up -d` recreates the containers, so their logs start empty. If your Docker sends logs to another driver by default, these files now go to `json-file`: set the driver under `logging` in a compose override file to keep yours.
+- 34658b0: The Helm chart, now 0.1.8, starts with an `existingSecret` that has only `database-url` and `auth-secret`. Before, the pods waited in `CreateContainerConfigError` until the Secret had all seven keys, also the S3 keys next to an IAM role, the GitHub keys next to OIDC and the AI key next to Ollama. The keys are now listed in `values.yaml` and in the deploy guide.
+  
+  `ai.enabled` connects the worker to a model and no longer sets `FLAKEMETRY_AI_RCA=true`. Before, that variable won over the Policy page, so a project could not switch the analysis off. The analysis is still on by default, and a project that had switched it off on its Policy page stops being analysed with this upgrade. To force it for all projects, set `FLAKEMETRY_AI_RCA` in `worker.extraEnv` and `web.extraEnv`.
+  
+  `api`, `worker` and `web` have a PodDisruptionBudget when at least two replicas are guaranteed, so a node drain takes one pod of each at a time. An upgrade with `--reuse-values` keeps the old values and gets none. `nodeSelector`, `tolerations`, `affinity` and `topologySpreadConstraints` can be set for each of them, and the first three for the migration job.
+  
+  The example values leave the storage endpoints empty, as AWS S3 needs. Before, they signed uploads for `https://<bucket>.artifacts.<domain>/`, a host nobody had created. If you copied them for AWS, remove `storage.endpoint` and `storage.publicEndpoint`. For another store, set `storage.forcePathStyle: true`.
+  
+  Without `auth.url` the dashboard takes the address of the request, as `auth.trustHost` says. Before, the chart passed the empty value on, and sign-in failed with `UntrustedHost`.
+
+### Patch Changes
+
+- d9cb132: Exports over OTLP/gRPC are in the metric `flakemetry.http.server.duration`, so the ingestion SLOs and their alerts see them. Before, only requests over HTTP were, and an instance that takes its runs over gRPC could refuse every one of them without an alert.
+  
+  An export counts as a request to `/v1/traces` with the HTTP status its answer stands for, such as `503` for `UNAVAILABLE` and `401` for `UNAUTHENTICATED`, and has the attribute `transport` with the value `grpc`. The rules and the dashboard need no change.
+- 8b861a6: The alert rules in `deploy/observability` page when no api has reported its metrics for 5 minutes, with the new alert `FlakemetryApiMetricsMissing`. Before, an api that was down altogether opened only the ticket `FlakemetryTelemetryMissing` after 10 minutes, because the error budget has no requests to count then. That ticket is now about the worker only.
+  
+  `FlakemetryWorkersStalled` pages 15 minutes after the last processed run, as the runbook says. Before, it took about 30.
+  
+  Load the new `rules/flakemetry.rules.yml` into your Prometheus to get both. The runbook also says how to probe `/health` from outside, for the case that the metrics go down together with the api.
+- Updated dependencies [b88b288]
+- Updated dependencies [bb64110]
+- Updated dependencies [2cc90a2]
+- Updated dependencies [ac035b6]
+- Updated dependencies [118eef4]
+  - @flakemetry/storage@0.0.18
+  - @flakemetry/queries@0.1.3
+  - @flakemetry/notify@0.2.1
+  - @flakemetry/sdk@1.4.2
+  - @flakemetry/db@0.0.8
+
 ## 0.5.1
 
 ### Patch Changes
