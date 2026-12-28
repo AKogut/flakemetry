@@ -22,7 +22,7 @@ import {
   workerOf,
 } from '../read-results'
 import type { CommandModule } from '../registry'
-import { collect, suiteInputs } from '../suite-inputs'
+import { collect, parseSuite, suiteInputs } from '../suite-inputs'
 
 export interface ReportOptions {
   output?: string
@@ -43,6 +43,8 @@ export interface ReportResult {
   stdout: string
   stderr: string
 }
+
+const SAME_RUN_MS = 12 * 60 * 60 * 1000
 
 const sourceOf = (file: ResultFile): SourceTry => {
   const { batch, contents, junit, attempts, path } = file
@@ -67,6 +69,32 @@ const sourcesOf = (files: readonly ResultFile[], name?: string): RunSource[] =>
     tries: tries.map(sourceOf),
   }))
 
+const identitiesOf = ({ attempts }: ResultFile): string[] =>
+  attempts.map(({ filePath, suite, title, params }) =>
+    JSON.stringify([filePath, suite, title, params ?? null]),
+  )
+
+const junitRunKeys = (files: readonly ResultFile[]): Map<ResultFile, string> => {
+  const keys = new Map<ResultFile, string>()
+  const open = new Map<string, { key: string; startedAt: number; tests: Set<string> }>()
+  const timed = files
+    .map((file) => ({ file, startedAt: Date.parse(file.junit?.startedAt ?? '') }))
+    .filter(({ startedAt }) => !Number.isNaN(startedAt))
+    .sort((a, b) => a.startedAt - b.startedAt)
+  for (const { file, startedAt } of timed) {
+    const folder = dirname(file.path)
+    const tests = identitiesOf(file)
+    let run = open.get(folder)
+    const isSameRun =
+      run && startedAt - run.startedAt < SAME_RUN_MS && !tests.some((test) => run?.tests.has(test))
+    if (!run || !isSameRun) run = { key: file.path, startedAt, tests: new Set() }
+    for (const test of tests) run.tests.add(test)
+    open.set(folder, run)
+    keys.set(file, run.key)
+  }
+  return keys
+}
+
 const pastRunOf = (file: ResultFile): string => {
   const { ciProvider, ciRunId } = file.batch?.resource ?? {}
   if (ciRunId) return `${ciProvider} ${ciRunId}`
@@ -75,23 +103,49 @@ const pastRunOf = (file: ResultFile): string => {
   return `${dirname(file.path)} ${basename(worker[1]!).replace(/-\d+-\d+$/, '')}`
 }
 
-const readPastRuns = (paths: readonly string[], cwd: string, notices: string[]): RunSource[][] => {
-  const runs = new Map<string, ResultFile[]>()
+const historyInputs = (
+  values: readonly string[],
+  suites: ReadonlySet<string | undefined>,
+): Map<string | undefined, string[]> => {
+  const inputs = new Map<string | undefined, string[]>()
+  for (const value of values) {
+    const named = parseSuite(value)
+    const isNamed = named !== null && suites.has(named.name)
+    const name = isNamed ? named.name : undefined
+    inputs.set(name, [...(inputs.get(name) ?? []), isNamed ? named.path : value])
+  }
+  return inputs
+}
+
+const readPastRuns = (
+  inputs: ReadonlyMap<string | undefined, readonly string[]>,
+  cwd: string,
+  notices: string[],
+): RunSource[][] => {
+  const runs = new Map<string, Map<string | undefined, ResultFile[]>>()
   const undated: string[] = []
-  for (const file of readSuiteFiles(paths, cwd, notices).read.values()) {
-    if (!file.batch && !file.junit?.startedAt) {
-      undated.push(relative(cwd, file.path))
-      continue
+  for (const [name, paths] of inputs) {
+    const files = [...readSuiteFiles(paths, cwd, notices).read.values()]
+    const junitRuns = junitRunKeys(files.filter(({ batch }) => !batch))
+    for (const file of files) {
+      const key = file.batch ? pastRunOf(file) : junitRuns.get(file)
+      if (key === undefined) {
+        undated.push(relative(cwd, file.path))
+        continue
+      }
+      const run = runs.get(key) ?? new Map<string | undefined, ResultFile[]>()
+      run.set(name, [...(run.get(name) ?? []), file])
+      runs.set(key, run)
     }
-    const key = pastRunOf(file)
-    runs.set(key, [...(runs.get(key) ?? []), file])
   }
   if (undated.length > 0) {
     notices.push(
       `left out of the history, because it does not say when it ran: ${undated.join(', ')}`,
     )
   }
-  return [...runs.values()].map((files) => sourcesOf(files))
+  return [...runs.values()].map((run) =>
+    [...run].flatMap(([name, files]) => sourcesOf(files, name)),
+  )
 }
 
 const refused = (message: string, notices: readonly string[] = []): ReportResult => ({
@@ -106,14 +160,20 @@ export const runReport = (params: ReportParams): ReportResult => {
   if (typeof inputs === 'string') return refused(inputs)
 
   const notices: string[] = []
+  let missingInputs = 0
   const sources = inputs.flatMap(({ name, paths }) => {
-    const { read } = readSuiteFiles(paths, cwd, notices)
+    const { read, unreadable, emptyInputs } = readSuiteFiles(paths, cwd, notices)
+    missingInputs += unreadable.size + emptyInputs
     return sourcesOf([...read.values()], suites.length > 0 ? name : undefined)
   })
   if (sources.length === 0) return refused('no report was written, there are no results', notices)
 
   const historyNotices: string[] = []
-  const pastRuns = history.length > 0 ? readPastRuns(history, cwd, historyNotices) : []
+  const pastRuns = readPastRuns(
+    historyInputs(history, new Set(sources.map(({ name }) => name))),
+    cwd,
+    historyNotices,
+  )
   const every = [...notices, ...historyNotices]
   try {
     const { file, data } = writeReport(sources, {
@@ -124,6 +184,7 @@ export const runReport = (params: ReportParams): ReportResult => {
       history: pastRuns,
       links: linksFromEnv(env),
       notices: every,
+      missingInputs,
     })
     return {
       exitCode: 0,
@@ -144,7 +205,12 @@ export const reportCommand: CommandModule = {
       .description('Read the result files of one run and write an HTML report that opens anywhere')
       .argument('[files...]', 'reporter output, JUnit XML or xcresulttool JSON')
       .option('--suite <name=path>', 'a suite and its file, folder or glob', collect, [])
-      .option('--history <path>', 'results of earlier runs: file, folder or glob', collect, [])
+      .option(
+        '--history <path>',
+        'results of earlier runs: [name=]file, folder or glob',
+        collect,
+        [],
+      )
       .option('--output <folder>', 'where to write the report', DEFAULT_REPORT_FOLDER)
       .option('--title <text>', 'what ran, for example "Nightly regression"')
       .option('--no-artifacts', 'leave out screenshots, videos and traces')

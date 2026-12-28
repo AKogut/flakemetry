@@ -4,6 +4,8 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -75,6 +77,39 @@ describe('the files next to a report', () => {
     )
     expect(write([png], { artifacts: false })![0]!.missing).toBe('it was not copied')
     expect(existsSync(join(root, 'report/artifacts'))).toBe(false)
+  })
+
+  it('lose their secrets when they are text, and stay out when nobody can read them', () => {
+    writeFileSync(join(root, 'context.md'), 'login failed for bob@corp.com, token=abcdef123456')
+    writeFileSync(join(root, 'raw.txt'), Buffer.from([0xff, 0xfe, 0x41, 0x00]))
+    const [context, raw] = write([
+      { name: 'error-context', contentType: 'text/markdown', path: 'context.md' },
+      { name: 'raw', contentType: 'text/plain', path: 'raw.txt' },
+    ])!
+    const text = readFileSync(join(root, 'report', context!.href!), 'utf8')
+    expect(text).toContain('login failed for')
+    expect(text).not.toMatch(/corp\.com|abcdef123456/)
+    expect(raw!.missing).toBe('it is not UTF-8 text')
+  })
+
+  it('are never written or removed through a link', () => {
+    const outside = join(root, 'outside')
+    mkdirSync(outside)
+    writeFileSync(join(outside, 'artifact-7.png'), 'mine')
+    write([png])
+    const folder = join(root, 'report/artifacts')
+    rmSync(join(folder, 'artifact-1.png'))
+    symlinkSync(join(outside, 'artifact-7.png'), join(folder, 'artifact-1.png'))
+    rmSync(join(root, 'report/index.html'))
+    symlinkSync(join(outside, 'artifact-7.png'), join(root, 'report/index.html'))
+    write([png])
+    expect(readFileSync(join(outside, 'artifact-7.png'), 'utf8')).toBe('mine')
+    expect(readFileSync(join(folder, 'artifact-1.png'), 'utf8')).toBe('png')
+
+    rmSync(folder, { recursive: true })
+    symlinkSync(outside, folder)
+    expect(() => write([png])).toThrow('is a link to another place')
+    expect(readdirSync(outside)).toEqual(['artifact-7.png'])
   })
 
   it('of the report before are removed, and files of others are kept', () => {

@@ -14,7 +14,9 @@ export default class FlakemetryHtmlReporter {
   }
 
   onInit(context?: unknown): void {
-    this.report.startIn((context as { config?: { root?: string } } | undefined)?.config?.root)
+    const config = (context as { config?: { root?: string; watch?: boolean } } | undefined)?.config
+    this.report.startIn(config?.root)
+    this.report.watch(Boolean(config?.watch))
     this.recorder.onInit(context as never)
   }
 

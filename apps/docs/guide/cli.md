@@ -219,13 +219,14 @@ tries of a test in the same way.
 | Option | Meaning |
 | --- | --- |
 | `--suite "<name>=<path>"` | A suite and its file, folder or quoted glob. Repeat it for more suites, or repeat a name to give one suite several paths |
-| `--history <path>` | Results of earlier runs: a file, a folder or a quoted glob. Repeat it for more. Files with one CI run id are one run, and the newest 50 runs are shown |
+| `--history <path>` | Results of earlier runs: a file, a folder or a quoted glob. Repeat it for more, and write `"<name>=<path>"` for the history of one suite. The newest 50 runs are shown |
 | `--output <folder>` | Where to write the report. `flakemetry-report` by default |
 | `--title <text>` | What ran. `Test run` by default |
 | `--no-artifacts` | Leave out the screenshots, videos and traces |
 
 The exit code is `0` when the report is written, whatever the tests did, and `1` when there is nothing
-to write it from. A file that cannot be read is named on stderr and in the report. In GitHub Actions
+to write it from. A file that cannot be read is named on stderr and in the report, which then says that
+results are missing. In GitHub Actions
 the report links the run and the commit it was made in.
 
 ## `flakemetry discord [files...]`

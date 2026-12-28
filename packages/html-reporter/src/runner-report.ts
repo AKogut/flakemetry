@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -25,6 +25,8 @@ const say = (message: string): void => {
 export class RunnerReport {
   private folder: string | null = null
   private baseDir = process.cwd()
+  private isWatching = false
+  private attachments = 0
 
   constructor(private readonly options: HtmlReporterOptions) {}
 
@@ -43,6 +45,22 @@ export class RunnerReport {
 
   startIn(folder: string | null | undefined): void {
     if (folder) this.baseDir = folder
+  }
+
+  watch(isWatching: boolean): void {
+    this.isWatching = isWatching
+  }
+
+  attach(contents: Uint8Array): string | undefined {
+    if (!this.folder) return undefined
+    this.attachments += 1
+    const file = join(this.folder, `attachment-${this.attachments}`)
+    try {
+      if (this.options.artifacts !== false) writeFileSync(file, contents)
+    } catch (error) {
+      say(`an attachment was not kept (${reasonOf(error)})`)
+    }
+    return file
   }
 
   write(): void {
@@ -64,7 +82,7 @@ export class RunnerReport {
         },
       )
       say(`${summaryText(data)}. Report: ${pathFrom(process.cwd(), file)}`)
-      if (history) this.keep(history, batch)
+      if (history && !this.isWatching) this.keep(history, batch)
     } catch (error) {
       say(`the HTML report was not written (${reasonOf(error)})`)
     } finally {

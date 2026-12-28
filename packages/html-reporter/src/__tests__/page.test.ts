@@ -188,12 +188,12 @@ describe('the words about the history', () => {
 
   it('call a failure new only when every earlier result was a clean pass', () => {
     const fresh = report(execution('a', 'fail'), execution('a', 'pass'), execution('a', 'pass'))
-    expect(fresh.text).toContain('New: it passed on the first try in all 2 earlier runs.')
+    expect(fresh.text).toContain('New: it passed in all 2 earlier runs.')
     expect(isNewProblem(fresh.test)).toBe(true)
 
     const known = report(execution('a', 'fail'), execution('a', 'pass'), execution('a', 'fail'))
     expect(known.text).toContain('Failed in 1 of 2 earlier runs.')
-    expect(known.text).toContain('The same error stopped it in 1 earlier run.')
+    expect(known.text).toContain('The same error was there in 1 earlier run.')
     expect(isNewProblem(known.test)).toBe(false)
   })
 

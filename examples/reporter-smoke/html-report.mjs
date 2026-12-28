@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -128,6 +128,19 @@ const checkPage = async (runner, file) => {
 const checkHostileRun = async (file) => {
   const html = readFileSync(file, 'utf8')
   expect('playwright: the secret is in the file', html.includes('hunter2-sentinel'), false)
+  const kept = [join(root, 'playwright'), join(root, 'playwright-history')].flatMap((folder) =>
+    readdirSync(folder, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => join(entry.parentPath, entry.name)),
+  )
+  const leaks = kept.filter((path) => readFileSync(path).includes('hunter2-sentinel'))
+  expect('playwright: files with the secret', leaks, [])
+  expect(
+    'playwright: text files next to the report',
+    kept.some((path) => path.endsWith('.txt')),
+    true,
+  )
+
   const page = await openReport(file, { hash: '#q=owned' })
   await page.getByRole('heading', { level: 2 }).waitFor()
   expect('playwright: a test name ran as a script', (await page.title()).includes('owned'), false)

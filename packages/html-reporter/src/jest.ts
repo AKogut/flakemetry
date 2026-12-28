@@ -10,7 +10,10 @@ export default class FlakemetryHtmlReporter {
 
   constructor(globalConfig?: unknown, options: HtmlReporterOptions = {}) {
     this.report = new RunnerReport(options)
-    this.report.startIn((globalConfig as { rootDir?: string } | undefined)?.rootDir)
+    const config = globalConfig as
+      { rootDir?: string; watch?: boolean; watchAll?: boolean } | undefined
+    this.report.startIn(config?.rootDir)
+    this.report.watch(Boolean(config?.watch || config?.watchAll))
     this.recorder = new JestReporter(globalConfig as never, this.report.delivery())
   }
 

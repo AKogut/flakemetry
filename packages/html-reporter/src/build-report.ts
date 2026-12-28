@@ -23,12 +23,14 @@ import type {
   ReportTest,
   ReportTry,
 } from './data'
+import { type PlainNames, plainNames } from './plain-names'
 import type { RunSource, SourceExecution, SourceTry } from './run-source'
 
 export const MAX_PAST_RUNS = 50
 
 const NO_MESSAGE = 'No error message'
 const MAX_NAME_LENGTH = 1_000
+const MAX_CAUSE_TEXT = 2_000
 const MAX_MESSAGE_LENGTH = 20_000
 const MAX_STACK_LENGTH = 20_000
 const MAX_HEADLINE_LENGTH = 300
@@ -37,8 +39,6 @@ const MAX_SUBJECT_LENGTH = 200
 const MAX_SPANS = 60_000
 const ID_LENGTH = 12
 
-const WORST_FIRST: readonly Outcome[] = ['failed', 'flaky', 'passed', 'skipped']
-
 export type PlaceArtifact = (artifact: ArtifactRef, from: SourceTry) => ReportArtifact
 
 export interface BuildReportOptions {
@@ -46,6 +46,7 @@ export interface BuildReportOptions {
   history?: readonly (readonly RunSource[])[]
   links?: readonly ReportLink[]
   notices?: readonly string[]
+  missingInputs?: number
   placeArtifact?: PlaceArtifact
   now?: Date
 }
@@ -119,10 +120,10 @@ interface SettledSource {
   tests: SettledTest<OwnedExecution>[]
 }
 
-const settle = (source: RunSource): SettledSource => ({
+const settle = (source: RunSource, plain: PlainNames): SettledSource => ({
   source,
   tests: settleTests(
-    source.tries.map((from) => from.executions.map((execution) => ({ ...execution, from }))),
+    source.tries.map((from) => from.executions.map((execution) => ({ ...plain(execution), from }))),
   ),
 })
 
@@ -172,6 +173,8 @@ const factsOfResource = (
   }
 }
 
+const isFailedTry = ({ status }: SourceExecution): boolean => status === 'fail'
+
 interface Cause {
   headline: string
   subject: string
@@ -189,10 +192,16 @@ const subjectOf = (message: string): string => {
   return expected && received ? `expected ${expected.trim()}, received ${received.trim()}` : ''
 }
 
-const causeOf = (message: string): Cause => ({
-  headline: headlineOf(message),
-  subject: cut(nameText(subjectOf(plainErrorText(message))), MAX_SUBJECT_LENGTH),
-})
+export const causeText = (message: string): string =>
+  plainErrorText(message).trim().slice(0, MAX_CAUSE_TEXT) || NO_MESSAGE
+
+const causeOf = (message: string): Cause => {
+  const text = causeText(message)
+  return {
+    headline: headlineOf(text),
+    subject: cut(nameText(subjectOf(text)), MAX_SUBJECT_LENGTH),
+  }
+}
 
 const causeKey = ({ headline, subject }: Cause): string =>
   `${computeErrorSignature(headline).normalizedHash} ${subject}`
@@ -214,51 +223,80 @@ class Causes {
   }
 }
 
-const lastCauseOf = (attempts: readonly SourceExecution[]): Cause | null => {
-  const failure = attempts.filter(({ status }) => status === 'fail').at(-1)
-  return failure ? causeOf(failure.error?.message ?? '') : null
-}
+const causesOf = (attempts: readonly SourceExecution[]): Cause[] =>
+  attempts.filter(isFailedTry).map(({ error }) => causeOf(error?.message ?? ''))
 
 const triedDuration = (attempts: readonly SourceExecution[]): number =>
   attempts.reduce((sum, { durationMs }) => sum + durationMs, 0)
 
-interface PastRunResults {
-  facts: PastRun
-  results: Map<string, Omit<PastResult, 'run'>>
+interface PastTest {
+  source?: string
+  result: Omit<PastResult, 'run'>
+  errors: ReadonlySet<number>
 }
 
-const readPastRun = (sources: readonly RunSource[], causes: Causes): PastRunResults | null => {
+interface PastRunResults {
+  facts: PastRun
+  results: Map<string, PastTest[]>
+}
+
+const readPastRun = (
+  sources: readonly RunSource[],
+  causes: Causes,
+  plain: PlainNames,
+): PastRunResults | null => {
   const tries = triesOf(sources)
   const clock = clockOf(tries)
   if (!clock) return null
   const { commit, branch } = factsOfResource(tries)
-  const settled = sources.map(settle)
+  const settled = sources.map((source) => settle(source, plain))
   const results: PastRunResults['results'] = new Map()
-  for (const test of settled.flatMap(({ tests }) => tests)) {
-    const id = idOf(test)
-    const known = results.get(id)
-    if (known && WORST_FIRST.indexOf(known.outcome) <= WORST_FIRST.indexOf(test.outcome)) continue
-    const cause = lastCauseOf(test.attempts)
-    results.set(id, {
-      outcome: test.outcome,
-      durationMs: triedDuration(test.attempts),
-      ...(cause === null ? {} : { error: causes.of(cause) }),
-    })
+  for (const { source, tests } of settled) {
+    for (const test of tests) {
+      const errors = causesOf(test.attempts).map((cause) => causes.of(cause))
+      const last = errors.at(-1)
+      const past: PastTest = {
+        ...(source.name === undefined ? {} : { source: source.name }),
+        result: {
+          outcome: test.outcome,
+          durationMs: triedDuration(test.attempts),
+          ...(last === undefined ? {} : { error: last }),
+        },
+        errors: new Set(errors),
+      }
+      const id = idOf(test)
+      const known = results.get(id)
+      if (known) known.push(past)
+      else results.set(id, [past])
+    }
   }
   return {
     facts: {
       startedAt: new Date(clock.startedAt).toISOString(),
       ...(commit ? { commit } : {}),
       ...(branch ? { branch } : {}),
-      failed:
-        settled.some(failedOutsideTests) ||
-        [...results.values()].some(({ outcome }) => outcome === 'failed'),
+      failed: settled.some(
+        (each) =>
+          failedOutsideTests(each) || each.tests.some(({ outcome }) => outcome === 'failed'),
+      ),
     },
     results,
   }
 }
 
-const isFailedTry = ({ status }: SourceExecution): boolean => status === 'fail'
+const pastTestOf = (
+  results: readonly PastTest[],
+  source: string | undefined,
+  isAlone: boolean,
+): PastTest | 'unclear' | undefined => {
+  const own = results.filter(
+    (past) => past.source === undefined || source === undefined || past.source === source,
+  )
+  if (own.length === 0) return undefined
+  const [only] = own
+  const isNamed = only!.source !== undefined && source !== undefined
+  return own.length === 1 && (isAlone || isNamed) ? only : 'unclear'
+}
 
 class SpanBudget {
   private left = MAX_SPANS
@@ -312,16 +350,18 @@ export const buildReport = (
   sources: readonly RunSource[],
   options: BuildReportOptions = {},
 ): ReportData => {
-  const { history = [], links = [], notices = [], placeArtifact = leaveOutArtifact } = options
+  const { history = [], links = [], notices = [], missingInputs = 0 } = options
+  const { placeArtifact = leaveOutArtifact } = options
   const tries = triesOf(sources)
   const clock = clockOf(tries)
-  const settled = sources.map(settle)
+  const plain = plainNames()
+  const settled = sources.map((source) => settle(source, plain))
   const causes = new Causes()
   const pastErrors = new Causes()
   const budget = new SpanBudget()
 
   const past = history
-    .flatMap((run) => readPastRun(run, pastErrors) ?? [])
+    .flatMap((run) => readPastRun(run, pastErrors, plain) ?? [])
     .sort((a, b) => a.facts.startedAt.localeCompare(b.facts.startedAt))
     .slice(-MAX_PAST_RUNS)
 
@@ -330,6 +370,9 @@ export const buildReport = (
   const everyTest = settled.flatMap(({ source, tests }) =>
     tests.map((test) => ({ source, test, id: idOf(test) })),
   )
+  const sourcesWith = new Map<string, number>()
+  for (const { id } of everyTest) sourcesWith.set(id, (sourcesWith.get(id) ?? 0) + 1)
+
   const details = new Map<SettledTest<OwnedExecution>, ReportTry[]>()
   for (const wanted of [true, false]) {
     for (const { test } of everyTest) {
@@ -346,15 +389,21 @@ export const buildReport = (
   const tests = everyTest.map(({ source, test, id }): ReportTest => {
     const { first, attempts, outcome } = test
     const label = paramsText(first.params)
-    const cause = isProblem(test) ? lastCauseOf(attempts) : null
-    const results = past.flatMap(({ results }, run): PastResult[] => {
-      const result = results.get(id)
-      return result ? [{ run, ...result }] : []
+    const cause = isProblem(test) ? causesOf(attempts).at(-1) : undefined
+    const knownError = cause && pastErrors.find(cause)
+    const results: PastResult[] = []
+    const unclearRuns: number[] = []
+    let sameErrorBefore = 0
+    past.forEach(({ results: runResults }, run) => {
+      const isAlone = sourcesWith.get(id) === 1
+      const found = pastTestOf(runResults.get(id) ?? [], source.name, isAlone)
+      if (found === 'unclear') unclearRuns.push(run)
+      else if (found) {
+        results.push({ run, ...found.result })
+        if (knownError !== undefined && found.errors.has(knownError)) sameErrorBefore += 1
+      }
     })
-    const knownError = cause === null ? undefined : pastErrors.find(cause)
-    const sameErrorBefore = results.filter(
-      (result) => result.error !== undefined && result.error === knownError,
-    ).length
+    const recordsTries = attempts.length > 1 || (first.from.recordsTries && first.attempt === 1)
     return {
       id,
       file: nameText(first.filePath.replaceAll('\\', '/')),
@@ -364,9 +413,11 @@ export const buildReport = (
       ...(sources.length > 1 && source.name ? { source: nameText(source.name) } : {}),
       outcome,
       durationMs: triedDuration(attempts),
-      ...(cause === null ? {} : { cause: causes.of(cause) }),
+      ...(recordsTries ? {} : { otherTriesUnknown: true as const }),
+      ...(cause ? { cause: causes.of(cause) } : {}),
       tries: details.get(test) ?? [],
       ...(results.length > 0 ? { past: results } : {}),
+      ...(unclearRuns.length > 0 ? { unclearRuns } : {}),
       ...(sameErrorBefore > 0 ? { sameErrorBefore } : {}),
     }
   })
@@ -377,12 +428,13 @@ export const buildReport = (
     title: nameText(options.title ?? '') || 'Test run',
     generatedAt: (options.now ?? new Date()).toISOString(),
     run: {
-      passed: counts.failed === 0 && !outside && tests.length > 0,
+      passed: counts.failed === 0 && !outside && missingInputs === 0 && tests.length > 0,
       ...(clock ? { startedAt: new Date(clock.startedAt).toISOString() } : {}),
       durationMs: (clock ? clock.finishedAt - clock.startedAt : 0) + sumOfTests(tries),
       ...factsOfResource(tries),
       files: tries.length,
       failedOutsideTests: outside,
+      missingInputs,
     },
     counts,
     links: links.filter(({ url }) => /^https?:\/\//i.test(url) && URL.canParse(url)),

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { buildReport, MAX_PAST_RUNS } from '../build-report'
+import { summaryText } from '../render'
 import { sourceTryOf } from '../run-source'
 import { batchOf, execution, runOf, STARTED } from './samples'
 
@@ -261,5 +262,70 @@ describe('the links of a report', () => {
       ],
     })
     expect(links).toEqual([{ label: 'CI', url: 'https://ci.test/1' }])
+  })
+})
+
+describe('what the results do not say', () => {
+  const file = (name: string | undefined, title: string, status: 'pass' | 'fail') => ({
+    ...(name === undefined ? {} : { name }),
+    tries: [sourceTryOf(batchOf([execution(title, status)]))],
+  })
+  const earlier = (name: string | undefined, status: 'pass' | 'fail') => ({
+    ...(name === undefined ? {} : { name }),
+    tries: [sourceTryOf(batchOf([execution('login', status)], { startedAt: daysAgo(1) }))],
+  })
+  const now = [file('Chrome', 'login', 'pass'), file('Firefox', 'login', 'fail')]
+
+  it('does not give the results of one suite to another', () => {
+    const unnamed = buildReport(now, {
+      history: [[earlier(undefined, 'pass'), earlier(undefined, 'fail')]],
+    })
+    for (const test of unnamed.tests) {
+      expect(test.past).toBeUndefined()
+      expect(test.unclearRuns).toEqual([0])
+    }
+
+    const named = buildReport(now, {
+      history: [[earlier('Chrome', 'pass'), earlier('Firefox', 'fail')]],
+    })
+    expect(named.tests.map(({ past }) => past!.map(({ outcome }) => outcome))).toEqual([
+      ['passed'],
+      ['failed'],
+    ])
+  })
+
+  it('marks a test whose format keeps one try', () => {
+    const { tests } = buildReport([
+      { tries: [{ executions: [execution('a', 'pass')] }] },
+      { tries: [sourceTryOf(batchOf([execution('b', 'pass')]))] },
+    ])
+    expect(tests.map(({ otherTriesUnknown }) => otherTriesUnknown)).toEqual([true, undefined])
+  })
+
+  it('does not pass a run with missing results', () => {
+    const report = buildReport(runOf([execution('a', 'pass')]), { missingInputs: 1 })
+    expect(report.run).toMatchObject({ passed: false, missingInputs: 1 })
+    expect(summaryText(report)).toBe('some results are missing, 1 passed')
+  })
+})
+
+describe('an error in the history', () => {
+  const failed = (title: string, message: string, extra = {}) =>
+    execution(title, 'fail', { error: { message }, ...extra })
+
+  it('is known when any try of an earlier run had it', () => {
+    const { tests } = buildReport(runOf([failed('a', 'Error: timeout')]), {
+      history: [
+        runOf(
+          [
+            failed('a', 'Error: timeout'),
+            failed('a', 'Error: refused', { attempt: 2, retryOfIndex: 0 }),
+            execution('a', 'flaky', { attempt: 3, retryOfIndex: 0 }),
+          ],
+          { startedAt: daysAgo(1) },
+        ),
+      ],
+    })
+    expect(tests[0]!.sameErrorBefore).toBe(1)
   })
 })

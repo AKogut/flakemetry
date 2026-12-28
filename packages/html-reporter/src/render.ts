@@ -42,7 +42,11 @@ const countsText = ({ failed, flaky, passed, skipped }: ReportCounts): string =>
     .join(', ') || 'no tests'
 
 export const summaryText = ({ counts, run }: ReportData): string =>
-  run.failedOutsideTests ? `${countsText(counts)}, and the run did not pass` : countsText(counts)
+  [
+    run.missingInputs > 0 ? 'some results are missing, ' : '',
+    countsText(counts),
+    run.failedOutsideTests ? ', and the run did not pass' : '',
+  ].join('')
 
 export const renderReport = (data: ReportData): string =>
   `<!doctype html>

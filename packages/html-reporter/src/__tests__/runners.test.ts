@@ -67,13 +67,27 @@ describe('the reporters of the runners', () => {
     expect(said.filter((line) => line.includes('Report:'))).toHaveLength(1)
   })
 
-  it('write again after each run of the watch mode, with the runs before', async () => {
+  it('write again after each run, with the runs before', async () => {
     const reporter = new VitestReporter({ history: 'history' })
     await runVitest(reporter)
     reporter.onWatcherRerun()
     await reporter.onTestRunEnd([{ task: file() }], [], 'passed')
     expect(readReport().pastRuns).toHaveLength(1)
     expect(readReport().tests[0]!.past).toHaveLength(1)
+  })
+
+  it('keep no history of a watch mode, which would start it again', async () => {
+    const reporter = new VitestReporter({ history: 'history' })
+    reporter.onInit({ config: { root, watch: true } })
+    reporter.onTestRunStart()
+    await reporter.onTestRunEnd([{ task: file() }], [], 'passed')
+    const results = { startTime: Date.now(), numFailedTests: 0, testResults: [] }
+    for (const mode of [{ watch: true }, { watchAll: true }]) {
+      const jest = new JestReporter({ rootDir: root, ...mode }, { history: 'history' })
+      await jest.onRunComplete(undefined, results)
+    }
+    expect(readReport().counts).toBeDefined()
+    expect(existsSync(join(root, 'history'))).toBe(false)
   })
 
   it('leave the terminal to another reporter in Playwright', async () => {
@@ -89,10 +103,22 @@ describe('the reporters of the runners', () => {
         location: { file: join(root, 'shop.spec.ts') },
         expectedStatus: 'passed',
       },
-      { retry: 0, status: 'failed', startTime: new Date(), duration: 12, error: { message: 'no' } },
+      {
+        retry: 0,
+        status: 'failed',
+        startTime: new Date(),
+        duration: 12,
+        error: { message: 'no' },
+        attachments: [{ name: 'shot', contentType: 'image/png', body: Buffer.from('png') }],
+      },
     )
     await reporter.onEnd({ status: 'failed' })
-    expect(readReport('out/html').tests[0]).toMatchObject({ title: 'pays', outcome: 'failed' })
+    expect(readReport('out/html').tests[0]).toMatchObject({
+      title: 'pays',
+      outcome: 'failed',
+      tries: [{ artifacts: [{ name: 'shot', href: 'artifacts/artifact-1.png' }] }],
+    })
+    expect(readFileSync(join(root, 'out/html/artifacts/artifact-1.png'), 'utf8')).toBe('png')
   })
 
   it('take their options as the second argument in Jest', async () => {

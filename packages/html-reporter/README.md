@@ -59,8 +59,8 @@ For WebdriverIO, pytest, JUnit XML, or a suite split into shards, use [`flakemet
 |---|---|---|
 | `outputDir` | `flakemetry-report` | The folder of the report, from the folder of the Playwright config, Vitest's `root` or Jest's `rootDir` |
 | `title` | `Test run` | What ran |
-| `history` | off | A folder with the results of earlier runs. The report reads it, then adds this run and keeps the newest 50 |
-| `artifacts` | `true` | Copy screenshots, videos and traces into the report. Each file can have up to 50 MB |
+| `history` | off | A folder with the results of earlier runs. The report reads it, then adds this run and keeps the newest 50. Runs of a watch mode are not added |
+| `artifacts` | `true` | Copy screenshots, videos and traces into the report. Each file can have up to 50 MB, or 5 MB when it is text |
 
 ```ts
 reporter: [['@flakemetry/html-reporter/playwright', { title: 'Shop', history: '.flakemetry-history' }]]
@@ -79,7 +79,7 @@ Filters, the search and the open test stay in the address, so a link shows what 
 
 ## What gets into it
 
-Names, errors and steps pass the same filter as the other outputs of Flakemetry: tokens, passwords, email addresses, IP addresses and the names of home folders are replaced. Screenshots, videos and traces are copied as they are, so look at who can open the report, or turn `artifacts` off.
+Names, errors and steps pass the same filter as the other outputs of Flakemetry: tokens, passwords, email addresses, IP addresses and the names of home folders are replaced. The history folder and copied text files pass it too. Screenshots, videos and traces are copied as they are, so look at who can open the report, or turn `artifacts` off.
 
 ## License
 

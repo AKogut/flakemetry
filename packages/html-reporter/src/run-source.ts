@@ -19,6 +19,7 @@ export interface SourceTry {
   finishedAt?: Date | null
   didNotPass?: boolean
   rootDir?: string
+  recordsTries?: boolean
 }
 
 export interface RunSource {
@@ -32,5 +33,6 @@ export const sourceTryOf = (batch: IngestRunBatch, rootDir?: string): SourceTry 
   startedAt: batch.run.startedAt,
   finishedAt: batch.run.finishedAt,
   didNotPass: batch.run.status !== 'passed',
+  recordsTries: true,
   ...(rootDir === undefined ? {} : { rootDir }),
 })

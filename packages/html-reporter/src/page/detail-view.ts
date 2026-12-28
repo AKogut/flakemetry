@@ -1,16 +1,10 @@
-import type {
-  Outcome,
-  ReportArtifact,
-  ReportData,
-  ReportError,
-  ReportTest,
-  ReportTry,
-} from '../data'
+import type { Outcome, ReportArtifact, ReportData, ReportError, ReportTest } from '../data'
 import { copyText, h } from './dom'
-import { formatDate, formatDuration, OUTCOME_NAMES, placeOf, plural } from './format'
+import { formatDate, formatDuration, OUTCOME_NAMES, placeOf } from './format'
 import { glyph } from './glyphs'
 import { historyText } from './history'
 import { stepsView } from './steps-view'
+import { isSameError, verdictOf } from './verdict'
 
 const FRAME = /^\s*(?:at |File "|❯ )/
 const LIBRARY_FRAME = /node_modules|node:|<anonymous>\)?$|site-packages/
@@ -90,43 +84,14 @@ const artifactView = ({ name, contentType, href, missing }: ReportArtifact): HTM
   )
 }
 
-const isSameError = (a?: ReportError, b?: ReportError): boolean =>
-  a !== undefined && b !== undefined && a.headline === b.headline && a.message === b.message
-
-const failedTries = ({ tries }: ReportTest): ReportTry[] =>
-  tries.filter(({ outcome }) => outcome === 'failed')
-
-const verdictOf = (test: ReportTest): string => {
-  const { outcome, tries } = test
-  const failures = failedTries(test)
-  const total = tries.length
-  if (outcome === 'skipped') return 'Skipped'
-  if (outcome === 'passed') return 'Passed on the first try'
-  const differ = failures.some(({ error }) => !isSameError(error, failures[0]!.error))
-  const errors =
-    failures.length < 2
-      ? ''
-      : differ
-        ? ', with different errors'
-        : ', each time with the same error'
-  if (outcome === 'flaky') {
-    return failures.length === 0
-      ? 'Passed, and the runner marked it flaky'
-      : tries.at(-1)?.outcome === 'failed'
-        ? 'Failed, and a later try of its file did not repeat it'
-        : `Passed on try ${total} after ${plural(failures.length, 'failure')}${errors}`
-  }
-  return total === 1 ? 'Failed on its only try' : `Failed on all ${total} tries${errors}`
-}
-
 const historyView = (data: ReportData, test: ReportTest): HTMLElement | null => {
   const texts = historyText(data, test)
   if (texts.length === 0) return null
-  if (!test.past) {
+  if (!test.past && !test.unclearRuns) {
     return h('section', { class: 'block' }, h('h3', {}, 'History'), h('p', {}, ...texts))
   }
 
-  const byRun = new Map(test.past.map((result) => [result.run, result]))
+  const byRun = new Map((test.past ?? []).map((result) => [result.run, result]))
   const readout = h('p', { class: 'history-readout', 'aria-hidden': 'true' })
   const cell = (outcome: Outcome | null, description: string, extra?: string): HTMLElement => {
     const show = (): void => readout.replaceChildren(description, extra ? h('q', {}, extra) : '')
@@ -148,7 +113,10 @@ const historyView = (data: ReportData, test: ReportTest): HTMLElement | null => 
   const cells = data.pastRuns.map(({ startedAt, commit, branch }, run) => {
     const result = byRun.get(run)
     const where = [formatDate(startedAt), branch, commit?.slice(0, 7)].filter(Boolean).join(', ')
-    if (!result) return cell(null, `${where}: not in this run.`)
+    if (!result) {
+      const isUnclear = test.unclearRuns?.includes(run)
+      return cell(null, `${where}: ${isUnclear ? 'in more than one file' : 'not in this run'}.`)
+    }
     const { outcome, durationMs, error } = result
     return cell(
       outcome,
@@ -231,7 +199,7 @@ export const detailView = (
       ? h('p', { class: 'quiet' }, `The same error as on try ${earlier + 1}.`)
       : null,
     shown.error ? errorView(shown.error) : null,
-    !shown.error && shown.outcome === 'passed' && tries.length > 1
+    shown.outcome === 'passed' && tries.slice(0, wanted - 1).some(({ error }) => error)
       ? h('p', { class: 'quiet' }, 'This try passed. The tries before it hold the errors.')
       : null,
     shown.artifacts

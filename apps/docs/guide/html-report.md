@@ -50,7 +50,7 @@ your tests never changes, also when the report cannot be written.
 | `outputDir` | `flakemetry-report` | The folder of the report, from the folder of the Playwright config, Vitest's `root` or Jest's `rootDir` |
 | `title` | `Test run` | What ran |
 | `history` | off | A folder with the results of [earlier runs](#the-history-of-a-test) |
-| `artifacts` | `true` | Copy screenshots, videos and traces into the report. Each file can have up to 50 MB |
+| `artifacts` | `true` | Copy screenshots, videos and traces into the report. Each file can have up to 50 MB, or 5 MB when it is text |
 
 Add the folder of the report to your `.gitignore`. It is written again by every run.
 
@@ -67,7 +67,8 @@ npx @flakemetry/cli report --suite "Web=results/web" --suite "API=junit.xml" --t
 
 It takes the files the Flakemetry reporters write with `FLAKEMETRY_OUTPUT_FILE`, JUnit XML, and the
 output of `xcrun xcresulttool get test-results tests`. JUnit XML has no steps and no files, and keeps
-one try of a test unless your runner writes the others, so a report made from it shows less.
+one try of a test unless your runner writes the others, so a report made from it shows less. When a
+file cannot be read, the report says that results are missing and never that the run passed.
 
 ## The history of a test
 
@@ -82,12 +83,19 @@ run, and keeps the newest 50:
 reporter: [['@flakemetry/html-reporter/playwright', { history: '.flakemetry-history' }]]
 ```
 
-In CI, keep that folder in a cache between the runs. With the CLI, `--history` takes the results of
-earlier runs, as many times as you need. Files with one CI run id count as one run:
+Runs of a watch mode are not added. In CI, keep that folder in a cache between the runs. With the CLI, `--history` takes the results of
+earlier runs, as many times as you need:
 
 ```bash
 npx @flakemetry/cli report results/ --history earlier-results/
+npx @flakemetry/cli report --suite "Chrome=now/chrome" --suite "Firefox=now/firefox" \
+  --history "Chrome=old/chrome" --history "Firefox=old/firefox"
 ```
+
+Files with one CI run id count as one run. JUnit XML has no such id, so its files in one folder are
+one run until a test comes again. When the same tests run in several suites, name the suite in
+`--history` too. Without the name nothing says which result belongs to which suite, and the report
+says so and does not count it.
 
 These are counts of what happened. The [flaky score](/concepts/flaky-scoring), quarantine and the
 history of the whole team need the Flakemetry server.
@@ -138,6 +146,9 @@ past 60,000 steps, those of the passed tests are left out, and the test says so.
 Test names, errors and steps come from code that may not be yours, so the page only ever shows them
 as text. They also pass the filter the other outputs of Flakemetry use: tokens, passwords, email
 addresses, IP addresses and the names of home folders are replaced.
+
+The history folder and the text files next to the report, such as the error context of Playwright, pass
+the same filter.
 
 Screenshots, videos and traces are copied as they are. Look at who can open the report, or leave them
 out with `artifacts: false`, or `--no-artifacts` in the CLI. The CLI copies only files of the

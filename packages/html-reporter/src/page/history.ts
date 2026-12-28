@@ -20,7 +20,15 @@ export const changedOnCommit = ({ pastRuns, run }: ReportData, test: ReportTest)
 
 export const historyText = (data: ReportData, test: ReportTest): string[] => {
   const past = (test.past ?? []).filter(({ outcome }) => outcome !== 'skipped')
+  const unclear = test.unclearRuns?.length ?? 0
+  const notCounted =
+    unclear > 0
+      ? [
+          `${plural(unclear, 'earlier run')} not counted: this test is in more than one file, and nothing says which result is its own.`,
+        ]
+      : []
   if (past.length === 0) {
+    if (unclear > 0) return notCounted
     return data.pastRuns.length > 0
       ? [`Not in the ${plural(data.pastRuns.length, 'earlier run')} given to this report.`]
       : []
@@ -33,8 +41,8 @@ export const historyText = (data: ReportData, test: ReportTest): string[] => {
     const isProblem = test.outcome === 'failed' || test.outcome === 'flaky'
     lines.push(
       isProblem
-        ? `New: it passed on the first try in ${past.length === 1 ? 'the' : 'all'} ${runs}.`
-        : `Passed on the first try in ${past.length === 1 ? 'the' : 'all'} ${runs}.`,
+        ? `New: it passed in ${past.length === 1 ? 'the' : 'all'} ${runs}.`
+        : `Passed in ${past.length === 1 ? 'the' : 'all'} ${runs}.`,
     )
   } else {
     const parts = [failed > 0 && `failed in ${failed}`, flaky > 0 && `was flaky in ${flaky}`]
@@ -42,13 +50,13 @@ export const historyText = (data: ReportData, test: ReportTest): string[] => {
     lines.push(`${text[0]!.toUpperCase()}${text.slice(1)} of ${runs}.`)
   }
   if (test.sameErrorBefore) {
-    lines.push(`The same error stopped it in ${plural(test.sameErrorBefore, 'earlier run')}.`)
+    lines.push(`The same error was there in ${plural(test.sameErrorBefore, 'earlier run')}.`)
   } else if (test.outcome === 'failed' && failed + flaky > 0) {
     lines.push('This error is new for it.')
   }
   const commit = changedOnCommit(data, test)
   if (commit) lines.push(`It both passed and failed on commit ${commit.slice(0, 7)}.`)
-  return lines
+  return [...lines, ...notCounted]
 }
 
 export const isNewProblem = (test: ReportTest): boolean =>

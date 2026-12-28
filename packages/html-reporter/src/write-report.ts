@@ -1,4 +1,14 @@
-import { copyFileSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import {
+  constants,
+  copyFileSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 
 import { artifactContentType, MAX_ARTIFACT_BYTES } from '@flakemetry/contracts'
@@ -12,6 +22,7 @@ import type { RunSource } from './run-source'
 export const DEFAULT_REPORT_FOLDER = 'flakemetry-report'
 
 const ARTIFACTS = 'artifacts'
+const MAX_TEXT_BYTES = 5 * 1024 * 1024
 const OWN_ARTIFACT = /^artifact-\d+\.[a-z]+$/
 
 const EXTENSIONS = new Map([
@@ -45,7 +56,19 @@ export const pathFrom = (folder: string, file: string): string => {
 
 const clearOwnArtifacts = (folder: string): void => {
   for (const entry of readdirSync(folder, { withFileTypes: true })) {
-    if (entry.isFile() && OWN_ARTIFACT.test(entry.name)) rmSync(join(folder, entry.name))
+    if (entry.isDirectory() || !OWN_ARTIFACT.test(entry.name)) continue
+    rmSync(join(folder, entry.name), { force: true })
+  }
+}
+
+const isText = (type: string): boolean => type.startsWith('text/') || type === 'application/json'
+
+const plainContents = (file: string): string | null => {
+  try {
+    return plainErrorText(new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(file)))
+  } catch (error) {
+    if (error instanceof TypeError) return null
+    throw error
   }
 }
 
@@ -75,15 +98,20 @@ const artifactCopier = (
       checkArtifact?.(file)
       const stats = statSync(file)
       if (!stats.isFile()) return { ...about, missing: 'it is not a file' }
-      if (stats.size > MAX_ARTIFACT_BYTES) {
-        return { ...about, missing: `it is over ${MAX_ARTIFACT_BYTES / 1024 / 1024} MB` }
+      const limit = isText(type) ? MAX_TEXT_BYTES : MAX_ARTIFACT_BYTES
+      if (stats.size > limit) {
+        return { ...about, missing: `it is over ${limit / 1024 / 1024} MB` }
       }
+      const text = isText(type) ? plainContents(file) : undefined
+      if (text === null) return { ...about, missing: 'it is not UTF-8 text' }
       if (!isReady) {
         mkdirSync(folder, { recursive: true })
         isReady = true
       }
       const target = `artifact-${copied.size + 1}.${extension}`
-      copyFileSync(file, join(folder, target))
+      const place = join(folder, target)
+      if (text === undefined) copyFileSync(file, place, constants.COPYFILE_EXCL)
+      else writeFileSync(place, text, { flag: 'wx' })
       const href = `${ARTIFACTS}/${target}`
       copied.set(file, href)
       return { ...about, href }
@@ -99,14 +127,17 @@ export const writeReport = (
 ): WrittenReport => {
   const folder = resolve(outputDir)
   mkdirSync(folder, { recursive: true })
-  if (statSync(join(folder, ARTIFACTS), { throwIfNoEntry: false })?.isDirectory()) {
-    clearOwnArtifacts(join(folder, ARTIFACTS))
+  const artifactsFolder = lstatSync(join(folder, ARTIFACTS), { throwIfNoEntry: false })
+  if (artifactsFolder?.isSymbolicLink()) {
+    throw new Error(`${join(folder, ARTIFACTS)} is a link to another place`)
   }
+  if (artifactsFolder?.isDirectory()) clearOwnArtifacts(join(folder, ARTIFACTS))
   const data = buildReport(sources, {
     ...options,
     ...(artifacts ? { placeArtifact: artifactCopier(folder, checkArtifact) } : {}),
   })
   const file = join(folder, 'index.html')
+  if (lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink()) rmSync(file)
   writeFileSync(file, renderReport(data))
   return { file, data }
 }

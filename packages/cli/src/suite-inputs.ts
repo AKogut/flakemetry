@@ -5,7 +5,7 @@ export interface SuiteInput {
 
 const UNNAMED_SUITE = 'Tests'
 
-const parseSuite = (value: string): { name: string; path: string } | null => {
+export const parseSuite = (value: string): { name: string; path: string } | null => {
   const [name = '', ...rest] = value.split('=')
   const path = rest.join('=').trim()
   return name.trim() && path ? { name: name.trim(), path } : null

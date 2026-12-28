@@ -44,6 +44,7 @@ const headline = ({ counts, run, tests }: ReportData): string => {
   const { failed, flaky, passed, skipped } = counts
   if (failed > 0) return `${plural(failed, 'test')} failed`
   if (run.failedOutsideTests) return 'The run did not pass, though no test failed'
+  if (run.missingInputs > 0) return 'Some results are missing'
   if (tests.length === 0) return 'No tests ran'
   if (flaky > 0) return `Passed, with ${plural(flaky, 'flaky test')}`
   if (passed === 0) return `${plural(skipped, 'test')} skipped`

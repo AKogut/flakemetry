@@ -4,10 +4,10 @@ import { join } from 'node:path'
 import { type IngestRunBatch, recordedRunSchema } from '@flakemetry/contracts'
 import { plainErrorText } from '@flakemetry/core'
 
-import { MAX_PAST_RUNS } from './build-report'
+import { causeText, MAX_PAST_RUNS } from './build-report'
+import { plainNames } from './plain-names'
 import { type RunSource, sourceTryOf } from './run-source'
 
-const MAX_KEPT_MESSAGE = 2_000
 const KEPT_RUN = /^run-\d{13,}-\w+\.json$/
 
 const keptRuns = (folder: string): string[] =>
@@ -15,18 +15,40 @@ const keptRuns = (folder: string): string[] =>
     .filter((name) => KEPT_RUN.test(name))
     .sort()
 
-const keptMessage = (message: string): string =>
-  plainErrorText(message).trim().slice(0, MAX_KEPT_MESSAGE) || 'No error message'
-
-const onlyResults = (batch: IngestRunBatch): IngestRunBatch => ({
-  ...batch,
-  executions: batch.executions.map(
-    ({ spans: _spans, artifacts: _artifacts, attributes: _attributes, error, ...execution }) => ({
-      ...execution,
-      error: error ? { message: keptMessage(error.message) } : null,
+const onlyResults = ({
+  contractVersion,
+  idempotencyKey,
+  resource,
+  run,
+  executions,
+}: IngestRunBatch): IngestRunBatch => {
+  const plain = plainNames()
+  return {
+    contractVersion,
+    idempotencyKey: plainErrorText(idempotencyKey),
+    resource: {
+      ciProvider: resource.ciProvider,
+      ciRunId: resource.ciRunId,
+      commitSha: resource.commitSha,
+      branch: plainErrorText(resource.branch),
+      prNumber: resource.prNumber,
+      trigger: resource.trigger,
+    },
+    run: { status: run.status, startedAt: run.startedAt, finishedAt: run.finishedAt },
+    executions: executions.map((execution) => {
+      const { filePath, suite, title, params, status, attempt, retryOfIndex } = execution
+      return {
+        ...plain({ filePath, suite, title, params }),
+        status,
+        attempt,
+        retryOfIndex,
+        startedAt: execution.startedAt,
+        durationMs: execution.durationMs,
+        error: execution.error ? { message: causeText(execution.error.message) } : null,
+      }
     }),
-  ),
-})
+  }
+}
 
 export const readHistory = (folder: string): RunSource[][] => {
   let names: string[]
@@ -51,7 +73,9 @@ export const keepRun = (folder: string, batch: IngestRunBatch): void => {
   mkdirSync(folder, { recursive: true })
   const suffix = batch.idempotencyKey.replace(/\W/g, '').slice(-8) || 'run'
   const startedAt = String(batch.run.startedAt.getTime()).padStart(13, '0')
-  writeFileSync(join(folder, `run-${startedAt}-${suffix}.json`), JSON.stringify(onlyResults(batch)))
+  const file = join(folder, `run-${startedAt}-${suffix}.json`)
+  rmSync(file, { force: true })
+  writeFileSync(file, JSON.stringify(onlyResults(batch)), { flag: 'wx' })
   for (const name of keptRuns(folder).slice(0, -MAX_PAST_RUNS)) {
     rmSync(join(folder, name), { force: true })
   }

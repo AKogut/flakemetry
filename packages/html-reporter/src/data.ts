@@ -64,9 +64,11 @@ export interface ReportTest {
   source?: string
   outcome: Outcome
   durationMs: number
+  otherTriesUnknown?: true
   cause?: number
   tries: ReportTry[]
   past?: PastResult[]
+  unclearRuns?: number[]
   sameErrorBefore?: number
 }
 
@@ -86,6 +88,7 @@ export interface RunFacts {
   prNumber?: number
   files: number
   failedOutsideTests: boolean
+  missingInputs: number
 }
 
 export interface ReportData {

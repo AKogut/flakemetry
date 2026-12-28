@@ -122,6 +122,46 @@ describe('flakemetry report', () => {
     ])
   })
 
+  it('does not call a run passed when a file of it cannot be read', () => {
+    save('r/good.json')
+    writeFileSync(join(cwd, 'r/cut.json'), '{"executions": [')
+    const { exitCode, stdout } = run({ files: ['r'] })
+    expect(exitCode).toBe(0)
+    expect(stdout).toContain('some results are missing, 1 passed')
+    expect(readReport().run.passed).toBe(false)
+  })
+
+  it('reads the JUnit files of one folder as one run until a test comes again', () => {
+    const xml = (name: string, day: number, test: string): void => {
+      mkdirSync(join(cwd, 'old'), { recursive: true })
+      const time = `2026-12-0${day}T10:00:00Z`
+      const text = `<testsuite timestamp="${time}"><testcase classname="${test}" name="works" /></testsuite>`
+      writeFileSync(join(cwd, 'old', name), text)
+    }
+    xml('a-1.xml', 1, 'A')
+    xml('b-1.xml', 1, 'B')
+    xml('a-2.xml', 2, 'A')
+    xml('b-2.xml', 2, 'B')
+    save('run.json')
+    run({ files: ['run.json'], history: ['old'] })
+    expect(readReport().pastRuns).toHaveLength(2)
+  })
+
+  it('takes the history of each suite by its name', () => {
+    save('chrome.json')
+    save('firefox.json', { status: 'fail' })
+    save('old/chrome.json', { ciRunId: '1' })
+    save('old/firefox.json', { ciRunId: '1', status: 'fail' })
+    const suites = ['Chrome=chrome.json', 'Firefox=firefox.json']
+    run({ suites, history: ['Chrome=old/chrome.json', 'Firefox=old/firefox.json'] })
+    const { pastRuns, tests } = readReport()
+    expect(pastRuns).toHaveLength(1)
+    expect(tests.map(({ past }) => past!.map(({ outcome }) => outcome))).toEqual([
+      ['passed'],
+      ['failed'],
+    ])
+  })
+
   it('says which earlier results have no date', () => {
     save('run.json')
     writeFileSync(join(cwd, 'old.xml'), '<testsuite><testcase name="a" /></testsuite>')
