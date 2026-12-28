@@ -81,7 +81,8 @@ public project takes it private. Both changes are in the audit log.
 
 A team is a named group of people in the workspace: **Teams**, in any project's settings.
 Owners and admins create teams, add and remove people, and delete them; everyone else can see
-who is in which team.
+who is in which team. The page also lists the projects a team is granted, but only those you can
+open yourself.
 
 Grant a team access to a restricted project on the same **Access to this project** card as a
 person. From then on, joining the team gives access and leaving it takes access away, with no
