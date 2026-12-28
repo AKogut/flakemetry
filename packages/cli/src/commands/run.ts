@@ -6,6 +6,7 @@ import {
   resolveRunContext,
   TestRunRecorder,
 } from '@flakemetry/sdk'
+import type { Command } from 'commander'
 
 import type { CommandModule } from '../registry'
 import { createTemporaryResults, DEFAULT_RESULTS_FILE, watchResults } from '../results-files'
@@ -19,15 +20,21 @@ export interface WrappedCommand {
 
 /**
  * `flakemetry run -- pnpm test` and `flakemetry run pnpm test` both read naturally, so both
- * are accepted; everything after the first `--` is the command.
+ * are accepted; a `--` after the command belongs to the command.
  */
 export const parseWrappedCommand = (argv: readonly string[]): WrappedCommand | null => {
-  const separator = argv.indexOf('--')
-  const parts = (separator === -1 ? argv : argv.slice(separator + 1)).filter(
-    (part) => part.length > 0,
-  )
-  const [command, ...args] = parts
-  return command ? { command, args } : null
+  const start = argv.findIndex((part) => part !== '' && part !== '--')
+  const command = argv[start]
+  return command ? { command, args: argv.slice(start + 1) } : null
+}
+
+const restoreSeparator = (parsed: readonly string[], typed: readonly string[]): string[] => {
+  const given = typed.slice(typed.indexOf('run') + 1)
+  const separator = given.indexOf('--')
+  if (separator === -1) return [...parsed]
+  const after = given.slice(separator + 1)
+  const before = parsed.slice(0, parsed.length - after.length).filter((part) => part !== '--')
+  return before.length > 0 ? [...before, '--', ...after] : after
 }
 
 type Env = Record<string, string | undefined>
@@ -112,9 +119,13 @@ const runAndUpload = async (
   temporaryFile: string | null,
 ): Promise<RunResult> => {
   const notice = params.onNotice ?? (() => undefined)
+  let wasStopped = false
+  const onStop = () => {
+    wasStopped = true
+  }
   const spawner: Spawner =
     params.spawner ??
-    ((command, args, env) => startCommand(command, args, { env, onNotice: notice }))
+    ((command, args, env) => startCommand(command, args, { env, onNotice: notice, onStop }))
   const exists = params.fileExists
   const written = exists ? () => (exists(file) ? [file] : []) : watchResults(file)
   const writtenTemporarily = temporaryFile ? watchResults(temporaryFile) : () => []
@@ -132,7 +143,7 @@ const runAndUpload = async (
       reason: temporaryFile ? 'the command wrote no results file' : `no results file at ${file}`,
     }
     notice(`flakemetry: nothing to upload — ${skipped.reason}`)
-    if (exitCode !== 0) {
+    if (exitCode !== 0 && !wasStopped) {
       const reported = await (
         params.reportNoTests ?? (() => reportRunWithoutTests(params))
       )().catch(() => false)
@@ -183,7 +194,8 @@ export const runCommand: CommandModule = {
       .allowUnknownOption()
       .action(
         async (parts: string[], options: { file?: string; endpoint?: string; token?: string }) => {
-          const command = parseWrappedCommand(parts)
+          const { rawArgs } = program as Command & { rawArgs: string[] }
+          const command = parseWrappedCommand(restoreSeparator(parts, rawArgs))
           if (!command) {
             process.stderr.write('flakemetry: nothing to run\n')
             process.exitCode = 1

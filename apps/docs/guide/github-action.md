@@ -69,6 +69,9 @@ All three actions need `token` and `endpoint`. The rest is optional:
 | `strictness` | gate | `new` | `new`, `any` or `off`, see [the quality gate](#the-quality-gate) |
 | `fail-on-gate` | gate | `true` | `false` posts the verdict and never fails the step |
 
+Each request to Flakemetry has 30 seconds to be answered, and an upload gets a second more for each
+megabyte it sends, so a server that never answers does not hold the job.
+
 ## Pin a version
 
 `v1` is a tag that moves to each [product release](https://github.com/AKogut/flakemetry/releases), so

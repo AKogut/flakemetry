@@ -2,6 +2,7 @@ import { type JsonRecord, testLabel } from '@flakemetry/contracts'
 import { describeAnswer } from '@flakemetry/sdk'
 
 import type { CommandModule } from '../registry'
+import { askServer, NOT_FROM_FLAKEMETRY, readAnswer } from '../server-request'
 
 export interface FlakyRow {
   testIdentityId: string
@@ -24,30 +25,16 @@ export interface FlakyQuery {
   quarantinedOnly?: boolean
   all?: boolean
   owner?: string
+  timeoutMs?: number
   fetchImpl?: typeof fetch
 }
 
 export type FlakyOutcome =
   { ok: true; rows: FlakyRow[] } | { ok: false; reason: string; hint?: string }
 
-export const fetchFlaky = async (query: FlakyQuery): Promise<FlakyOutcome> => {
-  const url = new URL('/v1/flaky', query.endpoint)
-  url.searchParams.set('limit', String(query.limit ?? 20))
-  if (query.minScore !== undefined) url.searchParams.set('minScore', String(query.minScore))
-  if (query.owner) url.searchParams.set('owner', query.owner)
-  const withSignalOnly = !query.quarantinedOnly && !query.all
-  if (query.quarantinedOnly) url.searchParams.set('quarantinedOnly', 'true')
-  if (withSignalOnly) url.searchParams.set('withSignalOnly', 'true')
+const wantsSignalOnly = (query: FlakyQuery): boolean => !query.quarantinedOnly && !query.all
 
-  let response: Response
-  try {
-    response = await (query.fetchImpl ?? fetch)(url.toString(), {
-      headers: { authorization: `Bearer ${query.token}` },
-    })
-  } catch (error) {
-    return { ok: false, reason: error instanceof Error ? error.message : String(error) }
-  }
-
+const readFlaky = async (response: Response, query: FlakyQuery): Promise<FlakyOutcome> => {
   if (response.status === 403) {
     return {
       ok: false,
@@ -64,16 +51,37 @@ export const fetchFlaky = async (query: FlakyQuery): Promise<FlakyOutcome> => {
     return { ok: false, reason: await describeAnswer(response, query.token) }
   }
 
-  const body = (await response.json().catch(() => null)) as { items?: FlakyRow[] } | null
-  const rows = body?.items ?? []
+  const body = (await readAnswer(response)) as { items?: FlakyRow[] } | null
+  if (!Array.isArray(body?.items)) return { ok: false, ...NOT_FROM_FLAKEMETRY }
   return {
     ok: true,
-    rows: rows.filter(
+    rows: body.items.filter(
       (row) =>
         (!query.quarantinedOnly || row.quarantined) &&
-        (!withSignalOnly || row.lastFlakedAt !== null),
+        (!wantsSignalOnly(query) || row.lastFlakedAt !== null),
     ),
   }
+}
+
+export const fetchFlaky = async (query: FlakyQuery): Promise<FlakyOutcome> => {
+  const { endpoint, token, timeoutMs, fetchImpl } = query
+  return askServer(
+    {
+      endpoint,
+      path: '/v1/flaky',
+      token,
+      query: {
+        limit: String(query.limit ?? 20),
+        minScore: query.minScore?.toString(),
+        owner: query.owner || undefined,
+        quarantinedOnly: query.quarantinedOnly ? 'true' : undefined,
+        withSignalOnly: wantsSignalOnly(query) ? 'true' : undefined,
+      },
+      timeoutMs,
+      fetchImpl,
+    },
+    (response) => readFlaky(response, query),
+  )
 }
 
 export const renderFlakyTable = (rows: readonly FlakyRow[], quarantinedOnly = false): string => {

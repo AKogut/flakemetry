@@ -10,6 +10,9 @@ const failOnError = /^(1|true)$/i.test(process.env.FLAKEMETRY_FAIL_ON_ERROR || '
 
 const MAX_ARTIFACTS_PER_REQUEST = 200
 const MAX_ARTIFACT_MB = 50
+const BYTES_PER_MB = 1024 * 1024
+const ANSWER_MS = 30_000
+const MS_PER_MB = 1_000
 const ARTIFACT_CONTENT_TYPES = [
   'image/png',
   'image/jpeg',
@@ -23,6 +26,9 @@ const ARTIFACT_CONTENT_TYPES = [
 ]
 
 const say = speakerFor('flakemetry')
+
+const timeToSend = (body) =>
+  AbortSignal.timeout(ANSWER_MS + Math.floor(Buffer.byteLength(body) / BYTES_PER_MB) * MS_PER_MB)
 
 const finish = (ok, message) => {
   say(message)
@@ -50,7 +56,7 @@ const readArtifact = (root, path) => {
     if (isAbsolute(inside) || segments[0] === '..' || segments.includes('.git')) return null
     if (basename(inside).startsWith('.')) return null
     const body = readFileSync(real)
-    return body.byteLength > MAX_ARTIFACT_MB * 1024 * 1024 ? null : body
+    return body.byteLength > MAX_ARTIFACT_MB * BYTES_PER_MB ? null : body
   } catch {
     return null
   }
@@ -115,6 +121,7 @@ const sendChunk = async (artifacts) => {
         sizeBytes: body.byteLength,
       })),
     }),
+    signal: AbortSignal.timeout(ANSWER_MS),
   })
   if (!presign.ok) throw new Error(`presign failed with status ${await describeRefusal(presign)}`)
 
@@ -129,6 +136,7 @@ const sendChunk = async (artifacts) => {
       method: 'PUT',
       headers: { 'content-type': artifact.ref.contentType },
       body: artifact.body,
+      signal: timeToSend(artifact.body),
     })
     if (!put.ok) {
       if (refused.count === 0) refused.reason = await describeRefusal(put)
@@ -181,6 +189,7 @@ try {
 }
 
 try {
+  const results = JSON.stringify(batch)
   const response = await fetch(`${endpoint}/v1/ingest`, {
     method: 'POST',
     headers: {
@@ -188,7 +197,8 @@ try {
       authorization: `Bearer ${token}`,
       'idempotency-key': batch.idempotencyKey,
     },
-    body: JSON.stringify(batch),
+    body: results,
+    signal: timeToSend(results),
   })
   if (!response.ok) finish(false, `failed — ingestion returned ${await describeRefusal(response)}`)
   const ack = await response.json().catch(() => ({}))
