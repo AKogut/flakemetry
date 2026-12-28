@@ -42,6 +42,15 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.existingSecret | default (printf "%s-migrate" (include "flakemetry.fullname" .)) }}
                   key: database-url
+            {{- if .Values.database.caBundle }}
+            {{- include "flakemetry.databaseCaEnv" . | nindent 12 }}
+            {{- end }}
+          {{- if .Values.database.caBundle }}
+          {{- include "flakemetry.databaseCaMount" . | nindent 10 }}
+          {{- end }}
           resources:
             {{- toYaml .Values.migrate.resources | nindent 12 }}
+      {{- if .Values.database.caBundle }}
+      {{- include "flakemetry.databaseCaVolume" (dict "configMap" (printf "%s-migrate-database-ca" (include "flakemetry.fullname" .))) | nindent 6 }}
+      {{- end }}
 {{- end }}
