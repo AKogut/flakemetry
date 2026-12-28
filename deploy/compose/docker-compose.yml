@@ -51,8 +51,17 @@ x-policy: &policy
   FLAKEMETRY_STORAGE_MAX_EXECUTIONS: ${FLAKEMETRY_STORAGE_MAX_EXECUTIONS:-}
   FLAKEMETRY_STORAGE_MAX_ARTIFACT_MB: ${FLAKEMETRY_STORAGE_MAX_ARTIFACT_MB:-}
 
+# Docker keeps every line a container has written unless told otherwise, and the disk of
+# this host is also the disk of Postgres. The limit is for each container.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: ${FLAKEMETRY_LOG_MAX_SIZE:-20m}
+    max-file: '${FLAKEMETRY_LOG_MAX_FILES:-5}'
+
 services:
   caddy:
+    logging: *logging
     image: caddy:2-alpine
     restart: unless-stopped
     # The only service that touches the outside world.
@@ -72,6 +81,7 @@ services:
       - api
 
   postgres:
+    logging: *logging
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
@@ -88,6 +98,7 @@ services:
       retries: 10
 
   minio:
+    logging: *logging
     image: pgsty/silo:RELEASE.2026-12-07T07-00-00Z
     scale: ${FLAKEMETRY_BUNDLED_STORE:-1}
     restart: unless-stopped
@@ -104,6 +115,7 @@ services:
       retries: 10
 
   createbuckets:
+    logging: *logging
     image: pgsty/silo:RELEASE.2026-12-07T07-00-00Z
     scale: ${FLAKEMETRY_BUNDLED_STORE:-1}
     depends_on:
@@ -121,6 +133,7 @@ services:
     restart: 'no'
 
   migrate:
+    logging: *logging
     image: ghcr.io/akogut/flakemetry-migrate:${FLAKEMETRY_IMAGE_TAG:-latest}
     build:
       context: ../..
@@ -133,6 +146,7 @@ services:
     restart: 'no'
 
   api:
+    logging: *logging
     restart: unless-stopped
     image: ghcr.io/akogut/flakemetry-api:${FLAKEMETRY_IMAGE_TAG:-latest}
     build:
@@ -163,6 +177,7 @@ services:
       retries: 6
 
   worker:
+    logging: *logging
     restart: unless-stopped
     image: ghcr.io/akogut/flakemetry-worker:${FLAKEMETRY_IMAGE_TAG:-latest}
     build:
@@ -201,6 +216,7 @@ services:
       FLAKEMETRY_TRACKER_GITLAB_URL: ${FLAKEMETRY_TRACKER_GITLAB_URL:-}
 
   web:
+    logging: *logging
     restart: unless-stopped
     image: ghcr.io/akogut/flakemetry-web:${FLAKEMETRY_IMAGE_TAG:-latest}
     build:

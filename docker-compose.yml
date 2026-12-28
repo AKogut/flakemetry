@@ -1,9 +1,17 @@
+# Docker keeps every line a container has written unless told otherwise.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: ${FLAKEMETRY_LOG_MAX_SIZE:-20m}
+    max-file: '${FLAKEMETRY_LOG_MAX_FILES:-5}'
+
 # Published ports bind to loopback by default. Docker publishes straight past the host
 # firewall, so `${POSTGRES_PORT}:5432` on a machine with a public address puts Postgres —
 # with the development password below — on the internet. Set BIND_ADDRESS=0.0.0.0 only if
 # you mean it; for a real deployment use deploy/compose, which publishes nothing but Caddy.
 services:
   postgres:
+    logging: *logging
     image: postgres:16-alpine
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-flakemetry}
@@ -21,6 +29,7 @@ services:
       retries: 10
 
   minio:
+    logging: *logging
     image: pgsty/silo:RELEASE.2026-12-07T07-00-00Z
     command: server /data --console-address ":9001"
     environment:
@@ -38,6 +47,7 @@ services:
       retries: 10
 
   createbuckets:
+    logging: *logging
     image: pgsty/silo:RELEASE.2026-12-07T07-00-00Z
     depends_on:
       minio:
@@ -53,6 +63,7 @@ services:
       S3_BUCKET: ${S3_BUCKET:-flakemetry-artifacts}
 
   migrate:
+    logging: *logging
     build:
       context: .
       target: migrate
@@ -64,6 +75,7 @@ services:
     restart: 'no'
 
   api:
+    logging: *logging
     restart: unless-stopped
     build:
       context: .
@@ -103,6 +115,7 @@ services:
       retries: 6
 
   worker:
+    logging: *logging
     restart: unless-stopped
     build:
       context: .
@@ -168,6 +181,7 @@ services:
       FLAKEMETRY_AI_TEMPERATURE: ${FLAKEMETRY_AI_TEMPERATURE:-}
 
   web:
+    logging: *logging
     restart: unless-stopped
     build:
       context: .
@@ -225,6 +239,7 @@ services:
       retries: 6
 
   otel-collector:
+    logging: *logging
     profiles: [observability]
     image: otel/opentelemetry-collector-contrib:0.167.0
     command: ['--config=/etc/otelcol/config.yaml']
@@ -236,6 +251,7 @@ services:
       - prometheus
 
   prometheus:
+    logging: *logging
     profiles: [observability]
     image: prom/prometheus:v3.17.0
     command:
@@ -250,6 +266,7 @@ services:
       - '${BIND_ADDRESS:-127.0.0.1}:${PROMETHEUS_PORT:-9090}:9090'
 
   grafana:
+    logging: *logging
     profiles: [observability]
     image: grafana/grafana:13.4.0
     volumes:

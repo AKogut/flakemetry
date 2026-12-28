@@ -192,6 +192,13 @@ Migrations run as a one-shot `migrate` service before the apps start, and are ad
 upgrade is `git pull`, to keep this compose file in step with the images, then the last two
 commands above.
 
+**Logs are bounded.** Each container keeps up to five files of 20 MB, and Docker deletes the oldest
+one after that. The api writes two lines for each request, health checks included, so its 100 MB hold
+about 170,000 requests: almost three weeks of health checks alone, less with traffic. The whole stack stays
+under 1 GB. Set `FLAKEMETRY_LOG_MAX_SIZE` and `FLAKEMETRY_LOG_MAX_FILES` in `.env` to keep more or
+less, and run `up -d`. It recreates the containers, and a new container starts with an empty log. To
+send the logs somewhere else, give the services another `logging` driver in a compose override file.
+
 **Back up Postgres.** It is the system of record — history, identities, scores, the queue.
 Artifacts are regenerable; the database is not.
 
