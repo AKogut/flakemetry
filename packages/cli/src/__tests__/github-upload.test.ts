@@ -31,10 +31,12 @@ let origin: string
 let workspace: string
 let receipt: string
 let silentOn: RegExp | null
+let loginPage: boolean
 
 beforeEach(async () => {
   receipt = 'r-1'
   silentOn = null
+  loginPage = false
   workspace = mkdtempSync(join(tmpdir(), 'flakemetry-upload-'))
   for (const name of ['kept', 'refused', 'refused-too']) {
     writeFileSync(join(workspace, `${name}.png`), name)
@@ -47,6 +49,10 @@ beforeEach(async () => {
       if (request.method === 'PUT') {
         response.statusCode = request.url?.includes('refused') ? 403 : 200
         response.end(response.statusCode === 403 ? SIGNATURE_REFUSED : '')
+        return
+      }
+      if (loginPage) {
+        response.end('<!doctype html><title>Sign in</title>')
         return
       }
       if (request.url !== '/v1/artifacts/presign') {
@@ -121,6 +127,14 @@ describe('the upload action', () => {
       'flakemetry: uploaded 1 execution(s) (receipt r-1)',
       '',
     ])
+  })
+
+  it('does not call a run uploaded when a login page answered', async () => {
+    loginPage = true
+
+    expect(await upload(resultsWith())).toBe(
+      'flakemetry: failed — the answer did not come from Flakemetry, check the endpoint\n',
+    )
   })
 
   it('says why the server could not be reached, and keeps its address out of the log', async () => {

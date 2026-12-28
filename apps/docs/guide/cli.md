@@ -160,10 +160,10 @@ Each test is a new failure, a known flake or quarantined, with its flaky score a
   unchanged. Posting the comment to a merge request is left to the pipeline.
 
 The exit code is the verdict: `1` when the gate blocks, `0` when it passes. When there is no
-verdict, because the endpoint or the token is not set or the endpoint is wrong, no commit or base branch is named, the run
-is not processed after the retries, the token is refused or the server fails, the command prints
-one line on stderr and exits `0`, so a problem with Flakemetry does not fail the build. Pass
-`--fail-on-error` to exit `1` instead.
+verdict, because the endpoint or the token is not set or the endpoint is wrong, no commit or base
+branch is named, the run is not processed after the retries, the token is refused or the server
+fails, the command prints one line on stderr and exits `0`, so a problem with Flakemetry does not
+fail the build. Pass `--fail-on-error` to exit `1` instead.
 
 ### When results are still to come
 

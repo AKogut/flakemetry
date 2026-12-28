@@ -201,11 +201,13 @@ try {
     signal: timeToSend(results),
   })
   if (!response.ok) finish(false, `failed — ingestion returned ${await describeRefusal(response)}`)
-  const ack = await response.json().catch(() => ({}))
+  const ack = await response.json().catch(() => null)
+  if (!ack?.receiptId)
+    finish(false, 'failed — the answer did not come from Flakemetry, check the endpoint')
   if (ack.deduplicated)
-    finish(true, `already received, nothing new stored (receipt ${ack.receiptId ?? 'n/a'})`)
+    finish(true, `already received, nothing new stored (receipt ${ack.receiptId})`)
   const accepted = ack.acceptedExecutions ?? batch.executions?.length ?? 0
-  finish(true, `uploaded ${accepted} execution(s) (receipt ${ack.receiptId ?? 'n/a'})`)
+  finish(true, `uploaded ${accepted} execution(s) (receipt ${ack.receiptId})`)
 } catch (error) {
   finish(false, `failed — ${describeFailure(error)}`)
 }
