@@ -98,8 +98,21 @@ const gatherEvidence = async (
   }
 }
 
-const titleOf = (candidate: TrackerCandidate): string =>
-  `Flaky test: ${testLabel(candidate)}${candidate.suite ? ` (${candidate.suite})` : ''}`
+const MAX_TITLE_LENGTH = 255
+const SUITE_KEPT = 60
+
+const cut = (text: string, length: number): string =>
+  text.length <= length ? text : `${text.slice(0, length - 1).replace(/[\uD800-\uDBFF]$/, '')}…`
+
+const titleOf = (candidate: TrackerCandidate): string => {
+  const { title, suite } = candidate
+  const write = (shownTitle: string, shownSuite: string): string =>
+    `Flaky test: ${testLabel({ ...candidate, title: shownTitle })}${shownSuite ? ` (${shownSuite})` : ''}`
+
+  const excess = write(title, suite).length - MAX_TITLE_LENGTH
+  const shownSuite = cut(suite, Math.max(SUITE_KEPT, suite.length - excess))
+  return write(cut(title, MAX_TITLE_LENGTH - write('', shownSuite).length), shownSuite)
+}
 
 const ISSUE_LABEL = 'flaky-test'
 

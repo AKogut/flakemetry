@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 
 import { createPrismaClient, type Prisma } from '@flakemetry/db'
-import { afterAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { getTestHealthMetrics } from '../health'
 import { mergeIdentities, splitIdentity, unmergeIdentity } from '../identity'
@@ -389,6 +389,116 @@ describe.skipIf(!hasDb)('what a merge keeps of the merged test', () => {
 
       expect(await messagesOf(target)).toEqual(['the merged test times out'])
       expect(await messagesOf(source)).toEqual(['the source times out'])
+    })
+  })
+
+  describe('while a worker stores a run with the same tests', () => {
+    const worker = createPrismaClient()
+
+    afterAll(() => worker.$disconnect())
+
+    const waitUntilBlocked = async (sessions: number): Promise<void> => {
+      await vi.waitFor(
+        async () => {
+          const [row] = await prisma.$queryRaw<{ count: number }[]>`
+            SELECT count(*)::int AS count FROM pg_stat_activity
+            WHERE datname = current_database() AND wait_event_type = 'Lock'
+          `
+          expect(row!.count).toBe(sessions)
+        },
+        { timeout: 5_000 },
+      )
+    }
+
+    const whileStoring = async <T>(
+      moves: Record<string, string>,
+      changes: readonly (() => Promise<T>)[],
+      holdMs = 0,
+    ): Promise<T[]> => {
+      const { started } = await worker.$transaction(
+        async (tx) => {
+          for (const [id, alias] of Object.entries(moves)) {
+            await tx.testIdentity.update({ where: { id }, data: { aliases: { push: alias } } })
+          }
+          const started = Promise.allSettled(changes.map((change) => change()))
+          await waitUntilBlocked(changes.length)
+          await new Promise((resolve) => setTimeout(resolve, holdMs))
+          return { started }
+        },
+        { timeout: 15_000 },
+      )
+      return (await started).map((outcome) => {
+        if (outcome.status === 'rejected') throw outcome.reason
+        return outcome.value
+      })
+    }
+
+    const createStitched = (fingerprint: string, alias: string): Promise<string> =>
+      createTest(fingerprint, {
+        aliases: [alias],
+        stitches: {
+          create: {
+            ...tenant,
+            level: 'L2',
+            fromFingerprint: alias,
+            fromFilePath: 'src/old.test.ts',
+            fromTitle: 'adds one item',
+            toFilePath: 'src/cart.test.ts',
+            toTitle: 'adds an item',
+            runStartedAt: dayAt(3),
+          },
+        },
+      })
+
+    const split = (sourceIdentityId: string, fingerprint: string) =>
+      splitIdentity(prisma, { ...tenant, sourceIdentityId, fingerprint })
+
+    const aliasesOf = async (id: string): Promise<string[]> =>
+      (await prisma.testIdentity.findUniqueOrThrow({ where: { id } })).aliases
+
+    it('a merge, a split and an undo wait for a long one', async () => {
+      const [target, source] = [await createTest('target'), await createTest('source')]
+      const stitched = await createStitched('stitched', 'old place')
+      const [merged, folded] = [await createTest('merged'), await createTest('folded')]
+      await merge(merged, folded)
+
+      const outcomes = await whileStoring<unknown>(
+        { [source]: 'moved 1', [stitched]: 'moved 2', [merged]: 'moved 3' },
+        [() => merge(target, source), () => split(stitched, 'old place'), () => undo(merged)],
+        6_000,
+      )
+
+      expect(outcomes).toMatchObject([{ status: 'merged' }, { status: 'split' }, folded])
+    })
+
+    it('a merge keeps the places both tests were found at meanwhile', async () => {
+      const [target, source] = [await createTest('target'), await createTest('source')]
+
+      await whileStoring({ [target]: 'target moved', [source]: 'source moved' }, [
+        () => merge(target, source),
+      ])
+
+      expect((await aliasesOf(target)).sort()).toEqual(['source', 'source moved', 'target moved'])
+      expect(await undo(target)).toBe(source)
+      expect(await aliasesOf(target)).toEqual(['target moved'])
+      expect(await aliasesOf(source)).toEqual(['source moved'])
+    })
+
+    it('a split keeps the place the test was found at meanwhile', async () => {
+      const source = await createStitched('own', 'old place')
+
+      await whileStoring({ [source]: 'moved' }, [() => split(source, 'old place')])
+
+      expect(await aliasesOf(source)).toEqual(['moved'])
+    })
+
+    it('an undo keeps the place the test was found at meanwhile', async () => {
+      const [target, source] = [await createTest('target'), await createTest('source')]
+      await merge(target, source)
+
+      await whileStoring({ [target]: 'moved' }, [() => undo(target)])
+
+      expect(await aliasesOf(target)).toEqual(['moved'])
     })
   })
 })

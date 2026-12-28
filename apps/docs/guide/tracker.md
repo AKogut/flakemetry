@@ -69,6 +69,9 @@ account to know what they are looking at:
 - the owner from CODEOWNERS
 - a dashboard link, when `FLAKEMETRY_DASHBOARD_URL` is set
 
+The title has the name of the test, its parameters and its suite. GitHub and GitLab limit the length
+of a title, so a very long name or suite is cut there with `…`. The issue itself has both in full.
+
 ## While it is open
 
 The sweep runs hourly. It looks at every test with an open issue, whatever its score, and at the 200
