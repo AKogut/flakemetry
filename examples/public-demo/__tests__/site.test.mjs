@@ -8,6 +8,7 @@ import {
   relativeLink,
   selectedExecutionOf,
   testCaseIdOf,
+  writePage,
 } from '../lib/site.mjs'
 
 const BASE = '/projects/11111111-1111-4111-8111-111111111111'
@@ -96,6 +97,14 @@ describe('testCaseIdOf', () => {
     expect(testCaseIdOf('test_TC_AUTH_001_validLogin')).toBe('TC-AUTH-001')
     expect(testCaseIdOf('TC_AUTH_001_successfulLogin')).toBe('TC-AUTH-001')
     expect(testCaseIdOf('something else')).toBeNull()
+  })
+})
+
+describe('writePage', () => {
+  it('writes the page it read, with its doctype and the markup inside <noscript>', () => {
+    const html =
+      '<!DOCTYPE html><html lang="en"><head><title>a</title></head><body><noscript><p>b &amp; c</p></noscript><svg viewBox="0 0 1 1"><path d="M0 0"></path></svg></body></html>'
+    expect(writePage(parsePage(html))).toBe(html)
   })
 })
 

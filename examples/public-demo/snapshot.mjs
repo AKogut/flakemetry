@@ -2,7 +2,6 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSyn
 import { dirname, join } from 'node:path'
 
 import { getPrismaClient } from '@flakemetry/db'
-import * as cheerio from 'cheerio'
 
 import { analysedFailuresOf } from './lib/analyses.mjs'
 import { browserTestsOf, renderOverview } from './lib/overview.mjs'
@@ -13,6 +12,7 @@ import {
   refusedElements,
   relativeLink,
   selectedExecutionOf,
+  writePage,
 } from './lib/site.mjs'
 
 const [provisionedFile, output] = process.argv.slice(2)
@@ -38,9 +38,9 @@ mkdirSync(join(output, 'assets'), { recursive: true })
 copyFileSync(new URL('../../apps/web/src/app/icon.svg', import.meta.url), join(output, ICON))
 
 const stylesheets = new Map()
-const collectStylesheets = async ($) => {
-  for (const element of $('link[rel="stylesheet"]').toArray()) {
-    const href = $(element).attr('href')
+const collectStylesheets = async (document) => {
+  for (const element of document.querySelectorAll('link[rel="stylesheet"]')) {
+    const href = element.getAttribute('href')
     if (href && !stylesheets.has(href)) {
       const response = await fetch(`${web}${href}`)
       if (!response.ok) throw new Error(`stylesheet ${href}: ${response.status}`)
@@ -113,65 +113,85 @@ const snapshotProject = async (project) => {
   const renderPage = async (file, path) => {
     const response = await fetch(`${web}${path}`, { redirect: 'manual' })
     if (response.status !== 200) throw new Error(`${path}: answered ${response.status}`)
-    const $ = cheerio.load(await response.text())
-    await collectStylesheets($)
+    const document = parsePage(await response.text())
+    await collectStylesheets(document)
 
-    $('script, link[as="script"], link[rel="preload"], meta[name="next-size-adjust"]').remove()
-    $('link[rel="stylesheet"], link[rel="icon"]').remove()
-    $('head').append(`<link rel="stylesheet" href="${relativeLink(file, STYLESHEET)}">`)
-    $('head').append(`<link rel="icon" type="image/svg+xml" href="${relativeLink(file, ICON)}">`)
+    const unneeded =
+      'script, link[as="script"], link[rel="preload"], link[rel="stylesheet"], link[rel="icon"], meta[name="next-size-adjust"]'
+    for (const element of document.querySelectorAll(unneeded)) element.remove()
+    document.head.insertAdjacentHTML(
+      'beforeend',
+      `<link rel="stylesheet" href="${relativeLink(file, STYLESHEET)}"><link rel="icon" type="image/svg+xml" href="${relativeLink(file, ICON)}">`,
+    )
+
+    const unlink = (link) => {
+      const text = document.createElement('span')
+      text.append(...link.childNodes)
+      link.replaceWith(text)
+    }
 
     let olderRunsUnlinked = false
-    for (const element of $('a[href]').toArray()) {
-      const link = $(element)
-      const href = link.attr('href')
+    for (const link of document.querySelectorAll('a[href]')) {
+      const href = link.getAttribute('href')
       if (/^https?:\/\//.test(href) && !href.startsWith(web)) continue
       const url = new URL(href, `${web}${path}`)
       if (isRunPage(file)) {
         const existing = runPageLink(url)
-        if (existing) link.attr('href', `${relativeLink(file, existing.target)}${existing.anchor}`)
-        else link.replaceWith(`<span>${link.html() ?? ''}</span>`)
+        if (existing) {
+          link.setAttribute('href', `${relativeLink(file, existing.target)}${existing.anchor}`)
+        } else unlink(link)
         continue
       }
       const target = allowed(url) ? fileOf(url) : null
       if (!target) {
         if (isRunLink(url)) olderRunsUnlinked = true
-        link.replaceWith(`<span>${link.html() ?? ''}</span>`)
+        unlink(link)
         continue
       }
       enqueue(url.pathname + url.search)
-      link.attr('href', relativeLink(file, target))
+      link.setAttribute('href', relativeLink(file, target))
     }
 
     if (isRunList(file) && olderRunsUnlinked) {
-      $('table')
-        .first()
-        .closest('.card')
-        .before(
+      document
+        .querySelector('table')
+        ?.closest('.card')
+        ?.insertAdjacentHTML(
+          'beforebegin',
           `<p class="muted snapshot-note">Only the ${RUN_PAGES_PER_PROJECT} most recent runs of this project have a page in this snapshot, so older rows do not open. A running instance opens every run.</p>`,
         )
     }
 
-    for (const element of $('*').toArray()) {
-      const node = $(element)
-      if (node.children().length === 0 && node.text().trim().startsWith('Select a span')) {
-        node.text('This is a static snapshot. A running instance shows the details of a span here.')
+    for (const element of document.querySelectorAll('*')) {
+      if (
+        element.childElementCount === 0 &&
+        element.textContent.trim().startsWith('Select a span')
+      ) {
+        element.textContent =
+          'This is a static snapshot. A running instance shows the details of a span here.'
       }
     }
 
     const home = relativeLink(file, 'index.html')
-    $('.brand').wrapInner(`<a href="${home}" style="color:inherit;text-decoration:none"></a>`)
-    $('.nav').prepend(`<a href="${home}">All projects</a>`)
-    $('.user').html(
-      `<div class="muted">Snapshot of real CI results, rebuilt nightly.</div><a href="${project.repository ?? `https://github.com/${project.repo}`}">Source repository</a>`,
-    )
-    $('head > title').text(
-      `${$('.page-title').first().text().trim() || project.name} · Flakemetry demo`,
-    )
+    for (const brand of document.querySelectorAll('.brand')) {
+      const link = document.createElement('a')
+      link.setAttribute('href', home)
+      link.setAttribute('style', 'color:inherit;text-decoration:none')
+      link.append(...brand.childNodes)
+      brand.append(link)
+    }
+    for (const nav of document.querySelectorAll('.nav')) {
+      nav.insertAdjacentHTML('afterbegin', `<a href="${home}">All projects</a>`)
+    }
+    for (const user of document.querySelectorAll('.user')) {
+      user.innerHTML = `<div class="muted">Snapshot of real CI results, rebuilt nightly.</div><a href="${project.repository ?? `https://github.com/${project.repo}`}">Source repository</a>`
+    }
+    const title = document.querySelector('.page-title')?.textContent.trim() || project.name
+    document.title = `${title} · Flakemetry demo`
 
     const target = join(output, file)
     mkdirSync(dirname(target), { recursive: true })
-    writeFileSync(target, $.html())
+    writeFileSync(target, writePage(document))
     done.add(file)
   }
 
@@ -231,20 +251,23 @@ for (const page of pages) {
   const html = readFileSync(join(output, page), 'utf8')
   if (/fmk_[a-z0-9]{8,}/i.test(html)) problems.push(`${page}: has something like an ingest token`)
   if (/bdg_[a-z0-9]{8,}/i.test(html)) problems.push(`${page}: has a badge token`)
-  const $ = parsePage(html)
-  for (const name of refusedElements($)) problems.push(`${page}: has a ${name}`)
-  if (pointsAtApp($, web)) problems.push(`${page}: points at the app`)
-  if ($('.pager span:contains("Next page")').length > 0) {
+  const document = parsePage(html)
+  for (const name of refusedElements(document)) problems.push(`${page}: has a ${name}`)
+  if (pointsAtApp(document, web)) problems.push(`${page}: points at the app`)
+  const pagerTexts = [...document.querySelectorAll('.pager span')]
+  if (pagerTexts.some((element) => element.textContent.includes('Next page'))) {
     problems.push(`${page}: has a dead "Next page"`)
   }
-  const unopened = $('tbody tr').filter((_, row) => $(row).find('a.run-link').length === 0)
+  const unopened = [...document.querySelectorAll('tbody tr')].filter(
+    (row) => !row.querySelector('a.run-link'),
+  )
   if (/\/runs(-[0-9a-f]{8})?\.html$/.test(page) && unopened.length > 0) {
-    if ($('.snapshot-note').length === 0) {
+    if (!document.querySelector('.snapshot-note')) {
       problems.push(`${page}: ${unopened.length} run(s) do not open and the page does not say why`)
     }
   }
-  for (const element of $('a[href], link[href]').toArray()) {
-    const href = $(element).attr('href')
+  for (const element of document.querySelectorAll('a[href], link[href]')) {
+    const href = element.getAttribute('href')
     if (/^https?:\/\//.test(href) || href.startsWith('#')) continue
     const [path, anchor] = href.split('#')
     const resolved = join(dirname(join(output, page)), path)

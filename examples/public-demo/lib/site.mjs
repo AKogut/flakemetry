@@ -1,4 +1,4 @@
-import * as cheerio from 'cheerio'
+import { JSDOM } from 'jsdom'
 
 export const testCaseIdOf = (title) => {
   const match = /TC[-_]([A-Z]+)[-_](\d{3})/.exec(title)
@@ -65,16 +65,27 @@ export const selectedExecutionOf = (url, projectBase) => {
     : null
 }
 
-export const parsePage = (html) => cheerio.load(html, { scriptingEnabled: false })
+const { DOMParser } = new JSDOM('').window
 
-export const refusedElements = ($) => ['script', 'form'].filter((name) => $(name).length > 0)
+export const parsePage = (html) => new DOMParser().parseFromString(html, 'text/html')
+
+export const writePage = (page) => `<!DOCTYPE html>${page.documentElement.outerHTML}`
+
+export const everyElement = (root) =>
+  [...root.querySelectorAll('*')].flatMap((element) =>
+    element.localName === 'template' ? [element, ...everyElement(element.content)] : [element],
+  )
+
+export const refusedElements = (page) => {
+  const names = new Set(everyElement(page).map((element) => element.localName))
+  return ['script', 'form'].filter((name) => names.has(name))
+}
 
 const ADDRESS_ATTRIBUTES = ['href', 'src', 'srcset', 'action', 'formaction', 'poster', 'content']
 
-export const pointsAtApp = ($, web) =>
-  $('*')
-    .toArray()
-    .flatMap((element) => ADDRESS_ATTRIBUTES.map((name) => $(element).attr(name) ?? ''))
+export const pointsAtApp = (page, web) =>
+  everyElement(page)
+    .flatMap((element) => ADDRESS_ATTRIBUTES.map((name) => element.getAttribute(name) ?? ''))
     .some((address) => address.includes(web) || /(^|[\s=,])\/sign-in(?![\w-])/.test(address))
 
 export const escapeHtml = (value) =>
