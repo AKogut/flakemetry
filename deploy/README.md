@@ -54,8 +54,48 @@ done
 Copy [`helm/example-values.yaml`](helm/example-values.yaml) and fill in the database URL,
 object-store credentials, `auth.secret` (`openssl rand -base64 32`), GitHub OAuth app, the
 image tag, and your hostnames. Inject secrets from your secret manager, or point
-`existingSecret` at a pre-created Kubernetes Secret with the expected keys and set nothing
-sensitive in values.
+`existingSecret` at a pre-created Kubernetes Secret and set nothing sensitive in values. The
+chart reads these keys from it:
+
+| Key | In place of | Needed |
+| --- | --- | --- |
+| `database-url` | `database.url` | Always. The migration job reads it too |
+| `auth-secret` | `auth.secret` | Always |
+| `s3-access-key-id`, `s3-secret-access-key` | `storage.accessKeyId`, `storage.secretAccessKey` | Unless the service account has an IAM role |
+| `auth-github-id`, `auth-github-secret` | `auth.githubId`, `auth.githubSecret` | For sign-in with GitHub |
+| `ai-api-key` | `ai.apiKey` | With `ai.enabled`, for a model that asks for a key. Ollama does not |
+
+A key that is missing counts as an empty value. Without one of the first two, the pods that read it
+stay in `CreateContainerConfigError`.
+
+For sign-in through your own OIDC provider, set `AUTH_OIDC_ISSUER`, `AUTH_OIDC_ID` and
+`AUTH_OIDC_SECRET` in `web.extraEnv`. An entry can take its value from the same Secret:
+
+```yaml
+web:
+  extraEnv:
+    - name: AUTH_OIDC_ISSUER
+      value: https://login.example.com/
+    - name: AUTH_OIDC_ID
+      value: flakemetry
+    - name: AUTH_OIDC_SECRET
+      valueFrom:
+        secretKeyRef:
+          name: flakemetry-credentials
+          key: auth-oidc-secret
+```
+
+On AWS S3, `storage.region` alone gives the address of the bucket: leave `storage.endpoint` and
+`storage.publicEndpoint` empty. For another store, set the endpoint, `storage.publicEndpoint` when
+CI runners and browsers reach the store by another address, and `storage.forcePathStyle: true`.
+Without path style, uploads go to `https://<bucket>.<host>/`, which needs a DNS name and a
+certificate of its own.
+
+`ai.enabled` connects the worker to a model. It does not force the analysis on: every project can
+turn it off on its Policy page, where it is on by default. To decide for all projects, set
+`FLAKEMETRY_AI_RCA` to `true` or `false` in both `worker.extraEnv` and `web.extraEnv`. The
+environment wins over the Policy page, and that is also why `ai.dailyTokenBudget`, when set, is the
+cap for every project.
 
 Notifications, tracker issues and badges link to the dashboard, and the Badges page prints the
 address of the api. The chart takes them from `auth.url` and, with `ingress.enabled`, from
@@ -98,8 +138,10 @@ To take OTLP over gRPC as well, for an OpenTelemetry Collector's `otlp` exporter
 to `OTEL_EXPORTER_OTLP_PROTOCOL=grpc`, set `api.otlpGrpc.enabled`. The api then listens on
 `api.otlpGrpc.port`, `4317`, as plaintext HTTP/2, and its Service gets an `otlp-grpc` port
 with `appProtocol: kubernetes.io/h2c`, which a collector inside the cluster can export to as
-`<release>-flakemetry-api.<namespace>:4317` with `tls.insecure: true`. To reach it from outside
-the cluster, also set `ingress.otlpGrpc.enabled`. That adds a second Ingress on
+`flakemetry-api.<namespace>:4317` with `tls.insecure: true`. That is the Service of a release
+called `flakemetry`, as in step 4. A release whose name does not contain `flakemetry` has
+`<release>-flakemetry-api` instead. To reach it from outside the cluster, also set
+`ingress.otlpGrpc.enabled`. That adds a second Ingress on
 `ingress.api.host` (or `ingress.otlpGrpc.host`) for the path
 `/opentelemetry.proto.collector.trace.v1.TraceService` only, annotated
 `nginx.ingress.kubernetes.io/backend-protocol: GRPC` so that ingress-nginx speaks gRPC to the
@@ -109,6 +151,23 @@ TLS, so give the host a certificate in `ingress.tls` or `ingress.otlpGrpc.tls`, 
 connects to `<host>:443`. ingress-nginx passes `X-Forwarded-For` to a gRPC backend as it does to
 an HTTP one, so `api.trustProxy` covers both. Another controller needs its own annotation in
 `ingress.otlpGrpc.annotations` in place of that one.
+
+A drain of a node takes one pod of each component at a time. The chart has a PodDisruptionBudget for
+`api`, `worker` and `web`, each rendered only when at least two replicas are guaranteed, so a
+component with one replica never blocks a drain. Change it in `<component>.podDisruptionBudget`.
+`nodeSelector`, `tolerations`, `affinity` and `topologySpreadConstraints` under `api`, `worker` and
+`web` decide where the pods run. The first three also exist under `migrate`, because the migration
+job has to find a node before the pods do. To keep the replicas of the api in different zones:
+
+```yaml
+api:
+  topologySpreadConstraints:
+    - maxSkew: 1
+      topologyKey: topology.kubernetes.io/zone
+      whenUnsatisfiable: ScheduleAnyway
+```
+
+A constraint without a `labelSelector` counts the pods of its own component.
 
 ### 4. Install
 

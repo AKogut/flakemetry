@@ -30,6 +30,9 @@ spec:
       {{- end }}
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- with include "flakemetry.scheduling" (dict "root" $ "component" "api" "values" .Values.api) }}
+      {{- . | nindent 6 }}
+      {{- end }}
       containers:
         - name: api
           image: {{ include "flakemetry.image" (dict "root" $ "name" .Values.api.image.name "tag" .Values.api.image.tag) }}
