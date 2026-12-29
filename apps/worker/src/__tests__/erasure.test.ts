@@ -1,10 +1,9 @@
 import { randomUUID } from 'node:crypto'
-import { setTimeout } from 'node:timers/promises'
 
 import { createPrismaClient } from '@flakemetry/db'
 import { requestErasure } from '@flakemetry/queries'
 import { createMemoryObjectStore, projectArtifactPrefix } from '@flakemetry/storage'
-import { afterAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { LATE_UPLOAD_WINDOW_MS, removeLateUploads, runErasureSweep } from '../erasure'
 
@@ -91,13 +90,22 @@ describe.skipIf(!hasDb)('erasure sweep', () => {
         orderBy: { createdAt: 'asc' },
         select: { status: true, startedAt: true },
       })
+    const startOf = (requests: Awaited<ReturnType<typeof look>>): number =>
+      requests[0]?.startedAt?.getTime() ?? 0
     const slow = {
       ...memory,
       list: async (prefix: string) => {
         if (seen.length === 0) {
-          seen.push(await look())
-          await setTimeout(150)
-          seen.push(await look())
+          const before = await look()
+          seen.push(before)
+          await vi.waitFor(
+            async () => {
+              const after = await look()
+              expect(after[0]?.startedAt?.getTime()).toBeGreaterThan(startOf(before))
+              seen.push(after)
+            },
+            { timeout: 10_000, interval: 20 },
+          )
         }
         return memory.list(prefix)
       },
@@ -106,9 +114,8 @@ describe.skipIf(!hasDb)('erasure sweep', () => {
     const result = await runErasureSweep(prisma, slow, undefined, 20)
 
     expect(result).toEqual({ completed: 2, failed: 0 })
-    const [before, after] = seen
-    expect(before?.map(({ status }) => status)).toEqual(['running', 'pending'])
-    expect(after?.[0]?.startedAt?.getTime()).toBeGreaterThan(before?.[0]?.startedAt?.getTime() ?? 0)
+    expect(seen).toHaveLength(2)
+    expect(seen[0]?.map(({ status }) => status)).toEqual(['running', 'pending'])
   })
 
   it('says so loudly when data survived the erasure', async () => {
