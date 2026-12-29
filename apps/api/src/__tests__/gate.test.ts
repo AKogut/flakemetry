@@ -127,6 +127,48 @@ describe.skipIf(!hasDb)('GET /v1/runs/gate', () => {
     }
   })
 
+  it('finds a commit whichever case it is sent and asked in', async () => {
+    const { raw, tenant } = await seedRun()
+    const app = buildApp({ prisma })
+    const headers = { authorization: `Bearer ${raw}` }
+    const get = async (url: string) => (await app.inject({ method: 'GET', url, headers })).json()
+
+    for (const commit of ['abc1234', 'ABC1234']) {
+      const query = `commitSha=${commit}`
+      expect(await get(`/v1/runs/gate?${query}&baseBranch=main`)).toMatchObject({ found: true })
+      expect(await get(`/v1/runs/summary?${query}`)).toMatchObject({ found: true })
+    }
+
+    const sent = await app.inject({
+      method: 'POST',
+      url: '/v1/ingest',
+      headers,
+      payload: {
+        contractVersion: '0.1.0',
+        idempotencyKey: 'upper-case-1',
+        resource: {
+          ciProvider: 'jenkins',
+          commitSha: 'FEEDFACE',
+          branch: 'main',
+          trigger: 'push',
+        },
+        run: { status: 'passed', startedAt: new Date() },
+        executions: [],
+      },
+    })
+    expect(sent.statusCode).toBe(202)
+    const job = await prisma.ingestionJob.findFirstOrThrow({ where: tenant })
+    expect(job.commitSha).toBe('feedface')
+    expect(job.payload).toMatchObject({ resource: { commitSha: 'feedface' } })
+    for (const commit of ['feedface', 'FEEDFACE']) {
+      expect(await get(`/v1/runs/summary?commitSha=${commit}`)).toMatchObject({
+        found: false,
+        progress: { queuedBatches: 1 },
+      })
+    }
+    await app.close()
+  })
+
   it.each(['', 'main\nother', 'x'.repeat(1001)])(
     'refuses %j as a base branch',
     async (baseBranch) => {

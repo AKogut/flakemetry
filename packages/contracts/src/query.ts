@@ -6,6 +6,7 @@ import {
   idSchema,
   jsonRecordSchema,
   runStatusSchema,
+  storableDateSchema,
   storableTextSchema,
   testStatusSchema,
   timestampSchema,
@@ -172,8 +173,8 @@ export const flakyBoardItemSchema = z
 export const runsListInputSchema = z.object({
   branch: storableTextSchema.min(1).optional().describe('Restrict to one branch'),
   status: runStatusSchema.optional().describe('Restrict to one status'),
-  since: timestampSchema.optional().describe('ISO timestamp lower bound'),
-  until: timestampSchema.optional().describe('ISO timestamp upper bound'),
+  since: storableDateSchema.optional().describe('ISO timestamp lower bound'),
+  until: storableDateSchema.optional().describe('ISO timestamp upper bound'),
   cursor: idSchema.optional().describe('`nextCursor` from the previous page'),
   limit: z.number().int().min(1).max(100).default(20).describe('Page size, 1-100 (default 20)'),
 })
@@ -184,7 +185,9 @@ export const runsListResultSchema = z.object({
 })
 
 export const runSummaryInputSchema = z.object({
-  commitSha: commitShaSchema.describe('The commit, 7 to 40 hexadecimal characters'),
+  commitSha: commitShaSchema.describe(
+    'The commit, 7 to 40 hexadecimal characters in upper or lower case',
+  ),
 })
 
 export const runGateInputSchema = runSummaryInputSchema.extend({

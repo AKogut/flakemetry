@@ -25,6 +25,8 @@ import {
   type IngestSpan,
   MAX_EXECUTIONS_PER_BATCH,
   MAX_SPANS_PER_EXECUTION,
+  MAX_STORED_INTEGER,
+  NUMBER_LIMIT,
   type SpanKind,
   type SpanStatus,
 } from './ingestion'
@@ -649,6 +651,9 @@ export const otlpTraceProblem = (group: OtlpTraceGroup): string | null => {
       if (!version.success) return firstIssue(version.error, 'contract version')
       const period = ingestRunSchema.safeParse(runOf(group.runSpan, []))
       if (!period.success) return firstIssue(period.error, `test.run span ${group.runSpan.spanId}`)
+      if ((declaredSpanCount(group.runSpan) ?? 0) > MAX_STORED_INTEGER) {
+        return `test.run span ${group.runSpan.spanId}: ${SPAN_ATTR.traceSpanCount}: ${NUMBER_LIMIT}`
+      }
     }
     return null
   } catch (error) {
