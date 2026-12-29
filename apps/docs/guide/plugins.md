@@ -40,6 +40,8 @@ services:
     volumes: ['./plugins:/plugins:ro']
 ```
 
+The containers run as user 1000, not as root, so that user has to be able to read the directory and the files in it: `chmod -R a+rX plugins`.
+
 Plugins load when the service starts, and **a plugin that fails to load stops the service** with a message naming it. A typo in `FLAKEMETRY_PLUGINS` should not quietly leave you without the analysis you configured. Each loaded plugin is logged on startup (`worker: plugin slow-outlier loaded`).
 
 ## Writing an analyzer

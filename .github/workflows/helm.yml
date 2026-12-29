@@ -6,12 +6,14 @@ on:
     paths:
       - 'deploy/helm/**'
       - 'Dockerfile'
+      - 'deploy/migrate/**'
       - 'packages/db/prisma/**'
       - '.github/workflows/helm.yml'
   pull_request:
     paths:
       - 'deploy/helm/**'
       - 'Dockerfile'
+      - 'deploy/migrate/**'
       - 'packages/db/prisma/**'
       - '.github/workflows/helm.yml'
 
@@ -211,6 +213,28 @@ jobs:
             fields --set "$constraint.labelSelector.matchLabels.mine=yes" > /dev/null
             test "$(grep -A4 'topologySpreadConstraints:' /tmp/scheduling.yaml | grep -c 'app.kubernetes.io')" -eq 0
           done
+
+      - name: Every pod runs without root, extra rights, a writable image or a token, unless the values say so
+        run: |
+          count() {
+            line=$1
+            shift
+            helm template ci deploy/helm/flakemetry --set existingSecret=mine "$@" > /tmp/strict.yaml
+            grep -cE "^ *(- )?$line\$" /tmp/strict.yaml || true
+          }
+          test "$(count 'runAsNonRoot: true')" -eq 4
+          test "$(count 'type: RuntimeDefault')" -eq 4
+          test "$(count 'readOnlyRootFilesystem: true')" -eq 4
+          test "$(count 'allowPrivilegeEscalation: false')" -eq 4
+          test "$(count 'automountServiceAccountToken: false')" -eq 4
+          test "$(count 'mountPath: /tmp')" -eq 4
+          test "$(count 'mountPath: /app/apps/web/.next/.*')" -eq 2
+          test "$(count 'emptyDir: \{\}')" -eq 6
+          test "$(count 'automountServiceAccountToken: true' --set serviceAccount.automount=true)" -eq 3
+          test "$(count 'automountServiceAccountToken: false' --set serviceAccount.automount=null)" -eq 4
+          test "$(count 'readOnlyRootFilesystem: true' --set securityContext.readOnlyRootFilesystem=false)" -eq 0
+          test "$(count 'type: RuntimeDefault' --set podSecurityContext.seccompProfile=null)" -eq 0
+          test "$(count 'runAsUser: .*' --set podSecurityContext.runAsUser=null)" -eq 0
 
       - name: The example values sign uploads for the bucket's own address
         run: |
@@ -424,6 +448,22 @@ jobs:
             if [ "$stored" -eq 300 ]; then break; fi
             if [ "$attempt" = 60 ]; then echo "stored $stored of 300 executions"; exit 1; fi
             sleep 2
+          done
+
+      - name: The pods meet the restricted Pod Security Standard and write only where they may
+        run: |
+          kubectl create namespace restricted
+          kubectl label namespace restricted pod-security.kubernetes.io/warn=restricted
+          helm template strict deploy/helm/flakemetry --set existingSecret=mine |
+            kubectl -n restricted apply --dry-run=server -f - 2>&1 | tee /tmp/restricted
+          test "$(grep -cE '^(deployment|job).* created' /tmp/restricted)" -eq 4
+          if grep 'would violate' /tmp/restricted; then exit 1; fi
+          kubectl -n flakemetry exec deploy/fm-flakemetry-web -- \
+            wget -qO- 'http://127.0.0.1:3000/_next/image?url=%2Ficon.svg&w=64&q=75' || true
+          for component in api worker web; do
+            pod="deploy/fm-flakemetry-$component"
+            kubectl -n flakemetry exec "$pod" -- sh -c 'touch /tmp/probe && ! touch /app/probe && test ! -e /var/run/secrets/kubernetes.io'
+            if kubectl -n flakemetry logs -l "app.kubernetes.io/component=$component" --tail=-1 | grep -E 'EACCES|EROFS'; then exit 1; fi
           done
 
       - name: The api takes OTLP over gRPC through its Service
