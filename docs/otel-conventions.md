@@ -122,7 +122,7 @@ A span without a trace id or a span id cannot be held, and is refused in the par
 - a `test.case` or `test.run` span that starts before the year 2000 or more than one day ahead of the server's clock. A clock that is a few hours wrong is accepted
 - a trace id or a span id longer than 128 characters
 - an attribute with more than 200 levels of arrays and maps inside each other
-- `test.attempt`, `vcs.pr_number`, `test.shard.index` or `test.shard.total` over 2,147,483,647
+- `test.attempt`, `vcs.pr_number`, `test.shard.index`, `test.shard.total` or `flakemetry.trace.span_count` over 2,147,483,647
 - a `flakemetry.contract_version` that is not a version such as `1.0.0`
 - a time or an integer that is not a number, in any span
 
