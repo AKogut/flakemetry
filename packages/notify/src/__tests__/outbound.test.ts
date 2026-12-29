@@ -93,6 +93,17 @@ describe('resolvesToPublicAddress', () => {
     '::ffff:10.0.0.1',
     '64:ff9b::a9fe:a9fe',
     '192.0.0.8',
+    '192.0.2.1',
+    '198.18.0.1',
+    '224.0.0.1',
+    '240.0.0.1',
+    '255.255.255.255',
+    'ff02::1',
+    '2001:db8::1',
+    '2002:7f00:1::1',
+    '64:ff9b:1::7f00:1',
+    '100::1',
+    '::ffff:198.18.0.1',
     'not an address',
   ])('rejects a name that resolves to %s', async (address) => {
     const lookup: Lookup = async () => [{ address, family: address.includes(':') ? 6 : 4 }]
@@ -104,6 +115,7 @@ describe('resolvesToPublicAddress', () => {
     const lookup: Lookup = async () => [
       { address: '2606:4700:4700::1111', family: 6 },
       { address: '::ffff:8.8.8.8', family: 6 },
+      { address: '64:ff9b::808:808', family: 6 },
     ]
 
     expect(await resolvesToPublicAddress('fd.acme.com', lookup)).toBe(true)

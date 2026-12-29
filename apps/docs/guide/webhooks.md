@@ -122,6 +122,11 @@ server-side request forgery. So, for this kind and for Slack, Discord and Teams 
   not enough: a perfectly ordinary hostname can resolve to `169.254.169.254` and reach the
   cloud metadata service. Every resolved address is checked, not just the first — a name
   answering with one public and one private address would otherwise be a coin toss.
+- **Public means reachable from the whole internet.** Loopback, private and link-local addresses
+  are refused, and so are the ranges kept for documentation, benchmarks, multicast, broadcast and
+  future use. IPv6 addresses that stand for an IPv4 one are refused too, 6to4, Teredo and
+  `64:ff9b:1::/48` among them. Only `::ffff:0:0/96` and `64:ff9b::/96` are accepted, and only when
+  the IPv4 address inside is public. The same holds for an address written in the URL.
 - **Redirects are never followed.** A `302` to an internal address would defeat every check
   above, and no legitimate receiver needs one.
 - **Eight second timeout.** A receiver that never answers must not hold the worker.

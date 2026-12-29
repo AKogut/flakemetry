@@ -7,9 +7,10 @@ export const NO_SMTP_REASON = 'no SMTP settings on the worker'
 export const NO_SECRET_REASON = 'the channel has no signing secret'
 
 export const PRIVATE_URL_REASON =
-  'the address must start with https:// and must not name a private host or hold a password'
+  'the address must start with https:// and must not name a private or reserved host or hold a password'
 
-export const PRIVATE_HOST_REASON = 'the host does not resolve, or resolves to a private address'
+export const PRIVATE_HOST_REASON =
+  'the host does not resolve, or resolves to a private or reserved address'
 
 export const timeoutReason = (ms: number): string => `no answer within ${ms / 1000} seconds`
 
