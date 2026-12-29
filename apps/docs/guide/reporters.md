@@ -406,7 +406,7 @@ which framework produced it. See [OTel test conventions](/concepts/otel-conventi
 the span and attribute model.
 
 Beyond the run itself, the JavaScript reporters also sync project context best-effort: test
-artifacts (screenshots, video, traces), CODEOWNERS for [code ownership](/concepts/architecture),
+artifacts (screenshots, video, traces), CODEOWNERS for [code ownership](/guide/team#code-owners),
 and notification routing from `flakemetry.yml`. Uploading a results file later, with the GitHub
 Action or `flakemetry upload`, sends the results and the artifacts. CODEOWNERS and the routing are
 sent only by the reporter itself, so for those the step that runs the tests needs
