@@ -65,9 +65,7 @@ export const selectedExecutionOf = (url, projectBase) => {
     : null
 }
 
-const { DOMParser } = new JSDOM('').window
-
-export const parsePage = (html) => new DOMParser().parseFromString(html, 'text/html')
+export const parsePage = (html) => new JSDOM(html).window.document
 
 export const writePage = (page) => `<!DOCTYPE html>${page.documentElement.outerHTML}`
 
