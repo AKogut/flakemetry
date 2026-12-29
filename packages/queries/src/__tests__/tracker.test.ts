@@ -300,7 +300,7 @@ describe('planTrackerSync', () => {
 describe('renderTrackerIssue', () => {
   const evidence = {
     reasonCodes: [{ code: 'PASS_ON_RERUN', message: 'passed on rerun in 85% of retried runs' }],
-    owner: '@acme/web',
+    owners: ['@acme/web'],
     topError: 'Timeout 30000ms exceeded',
     cause: {
       reportId: 'report-1',
@@ -352,6 +352,18 @@ describe('renderTrackerIssue', () => {
     expect(body).toContain('\n`````\nexpected\n```\n@smoke\n````\nto be shown\n`````\n')
   })
 
+  it('names the owners so that the tracker tells them, and shows any other text as written', () => {
+    const owners = [
+      ...['@acme/web', '@jo-doe', '@@maintainer', '@group/sub.group/team_a', 'qa+web@acme.com'],
+      ...['[docs](https://example.com)', '<b>x</b>', 'a|b', '@acme/web[x](https://example.com)'],
+    ]
+
+    expect(renderTrackerIssue(candidate(), { ...evidence, owners })).toContain(
+      '| Owner | @acme/web, @jo-doe, @@maintainer, @group/sub.group/team_a, qa+web@acme.com, ' +
+        '`[docs](https://example.com)`, `<b>x</b>`, `a\\|b`, `@acme/web[x](https://example.com)` |',
+    )
+  })
+
   it('carries a marker so the issue can be recognised later', () => {
     expect(renderTrackerIssue(candidate(), evidence)).toContain(TRACKER_MARKER)
   })
@@ -365,7 +377,7 @@ describe('renderTrackerIssue', () => {
   it('renders without optional evidence', () => {
     const body = renderTrackerIssue(candidate(), {
       reasonCodes: [],
-      owner: null,
+      owners: [],
       topError: null,
       cause: null,
       history: [],

@@ -1,7 +1,12 @@
 'use server'
 
 import { getPrismaClient } from '@flakemetry/db'
-import { generateWebhookSecret, isEmailAddress, isSafeWebhookUrl } from '@flakemetry/notify'
+import {
+  generateWebhookSecret,
+  isEmailAddress,
+  isSafeWebhookUrl,
+  MAX_TARGET_LENGTH,
+} from '@flakemetry/notify'
 import {
   canManage,
   CHANNEL_TEST_PAUSE_SECONDS,
@@ -24,6 +29,9 @@ const CHANNEL_KINDS = ['slack', 'discord', 'teams', 'email', 'webhook']
 
 const refuseTarget = (kind: string, target: string): string | null => {
   if (!CHANNEL_KINDS.includes(kind)) return 'Choose what kind of channel this is.'
+  if (target.length > MAX_TARGET_LENGTH) {
+    return `The address must not be longer than ${MAX_TARGET_LENGTH} characters.`
+  }
   if (kind === 'email') {
     return isEmailAddress(target) ? null : 'An email channel needs an address such as qa@acme.com.'
   }

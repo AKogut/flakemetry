@@ -214,6 +214,10 @@ describe.skipIf(!hasDb)('what the actions refuse', () => {
     [{ kind: 'teams', target: 'http://hooks.example.com/x' }, /https/],
     [{ kind: 'webhook', target: 'hooks.example.com/x' }, /https/],
     [{ kind: 'email', target: 'https://hooks.example.com/x' }, /email channel needs an address/],
+    [
+      { kind: 'slack', target: `https://hooks.example.com/${'x'.repeat(4_096)}` },
+      /longer than 4096/,
+    ],
     [{ kind: 'pager', target: 'https://hooks.example.com/x' }, /what kind of channel/],
   ] as [Record<string, string>, RegExp][])('hands the channel %j back', async (fields, error) => {
     await expectRefusal(createNotificationChannel, fields, error)

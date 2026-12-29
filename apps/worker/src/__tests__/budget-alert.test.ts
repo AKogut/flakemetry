@@ -21,6 +21,9 @@ describe('the AI budget alert reaches a channel', () => {
         FLAKEMETRY_NOTIFY_EVENTS: 'ai_budget_spent',
       },
       () => Promise.resolve([]),
+      undefined,
+      undefined,
+      (url, init) => globalThis.fetch(url, init),
     )
     expect(enabled, 'notifications did not start — the rest proves nothing').not.toBeNull()
 
@@ -53,6 +56,9 @@ describe('the AI budget alert reaches a channel', () => {
         FLAKEMETRY_NOTIFY_EVENTS: 'ai_budget_spent',
       },
       () => Promise.resolve([]),
+      undefined,
+      undefined,
+      (url, init) => globalThis.fetch(url, init),
     )
 
     const originalFetch = globalThis.fetch
