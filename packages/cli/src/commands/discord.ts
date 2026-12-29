@@ -6,6 +6,7 @@ import {
   linksOf,
   renderMessage,
 } from '../discord-message'
+import { printable, printableLines } from '../printable'
 import type { CommandModule } from '../registry'
 import { needsAttention, readRunReport } from '../run-report'
 import { collect, suiteInputs } from '../suite-inputs'
@@ -112,7 +113,7 @@ export interface DiscordResult {
 const refused = (message: string): DiscordResult => ({
   exitCode: 1,
   stdout: '',
-  stderr: `flakemetry: ${message}\n`,
+  stderr: `flakemetry: ${printable(message)}\n`,
 })
 
 export const runDiscord = async (params: DiscordParams): Promise<DiscordResult> => {
@@ -143,7 +144,7 @@ export const runDiscord = async (params: DiscordParams): Promise<DiscordResult> 
   }
 
   const report = readRunReport(inputs, cwd)
-  const notices = report.notices.map((notice) => `flakemetry: ${notice}\n`).join('')
+  const notices = report.notices.map((notice) => `flakemetry: ${printable(notice)}\n`).join('')
   if (params.onlyFailures && !needsAttention(report)) {
     const stdout = 'flakemetry: nothing posted — no test failed or was flaky\n'
     return { exitCode: 0, stdout, stderr: notices }
@@ -152,7 +153,7 @@ export const runDiscord = async (params: DiscordParams): Promise<DiscordResult> 
   const title = params.title?.trim() || DEFAULT_TITLE
   const message = buildDiscordMessage(report, title, linksOf(env, history))
   if (endpoint === null) {
-    return { exitCode: 0, stdout: `${renderMessage(message)}\n`, stderr: notices }
+    return { exitCode: 0, stdout: `${printableLines(renderMessage(message))}\n`, stderr: notices }
   }
 
   const failure = await postToDiscord(endpoint, message, params)

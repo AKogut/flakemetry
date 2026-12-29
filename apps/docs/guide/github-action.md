@@ -51,7 +51,9 @@ CODEOWNERS and notification routing are
 ::: warning Results from a fork
 A results file names the files to send. If a job that holds secrets uploads a results file made by a
 pull request from a fork, the pull request chooses which files of that workspace are sent to your
-Flakemetry. Hidden files and `.git` are never sent, but keep other secrets out of that workspace.
+Flakemetry. Hidden files and anything in a
+hidden folder are never sent, except from the folders test runners write to: `.playwright`, `.vitest`
+and `.vitest-attachments`. Keep other secrets out of that workspace.
 :::
 
 ## Node.js on the runner

@@ -1,6 +1,7 @@
 import { type ConfigKeyWithoutEffect, TOKEN_SCOPES } from '@flakemetry/contracts'
 
 import { describeKeysWithoutEffect, redactToken } from '../config-loader'
+import { printableJson, printableLines } from '../printable'
 import type { CommandModule } from '../registry'
 import { addressOf, WRONG_ENDPOINT } from '../server-request'
 
@@ -202,7 +203,9 @@ export const runDoctor = async (params: DoctorParams): Promise<Check[]> => {
 const SYMBOL: Record<CheckStatus, string> = { ok: '✓', warn: '!', fail: '✗' }
 
 export const renderChecks = (checks: readonly Check[]): string =>
-  checks.map((check) => `${SYMBOL[check.status]} ${check.name}: ${check.detail}`).join('\n')
+  checks
+    .map((check) => `${SYMBOL[check.status]} ${check.name}: ${printableLines(check.detail)}`)
+    .join('\n')
 
 export const worstStatus = (checks: readonly Check[]): CheckStatus =>
   checks.some((check) => check.status === 'fail')
@@ -230,7 +233,7 @@ export const doctorCommand: CommandModule = {
         })
 
         process.stdout.write(
-          options.json ? `${JSON.stringify(checks, null, 2)}\n` : `${renderChecks(checks)}\n`,
+          options.json ? `${printableJson(checks, 2)}\n` : `${renderChecks(checks)}\n`,
         )
 
         // A warning is not a failure: a token that can upload but not query is a perfectly

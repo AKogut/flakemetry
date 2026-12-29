@@ -3,6 +3,7 @@ import { ConfigValidationError } from '@flakemetry/contracts'
 
 import { ConfigFileError } from './config-loader'
 import { buildProgram } from './index'
+import { printableLines } from './printable'
 
 /**
  * A configuration mistake is a diagnosis, not a crash. Without this a typo in
@@ -11,7 +12,7 @@ import { buildProgram } from './index'
  */
 const report = (error: unknown): never => {
   if (error instanceof ConfigValidationError || error instanceof ConfigFileError) {
-    process.stderr.write(`flakemetry: ${error.message}\n`)
+    process.stderr.write(`flakemetry: ${printableLines(error.message)}\n`)
     process.exit(1)
   }
   throw error

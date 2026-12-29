@@ -392,9 +392,10 @@ describe('flakemetry report', () => {
     ])
   })
 
-  it('says that a hidden file is not copied', () => {
-    writeFileSync(join(cwd, '.secret.png'), 'png')
-    save('own.json', { path: '.secret.png' })
+  it.each(['.secret.png', '.folder/shot.png'])('says that %s is hidden and not copied', (path) => {
+    mkdirSync(join(cwd, '.folder'))
+    writeFileSync(join(cwd, path), 'png')
+    save('own.json', { path })
     expect(run({ files: ['own.json'] }).stderr).toBe('')
     expect(readReport().tests[0]!.tries[0]!.artifacts![0]!.missing).toBe('it is a hidden file')
   })
