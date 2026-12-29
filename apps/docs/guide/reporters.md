@@ -271,6 +271,10 @@ Some failures no reporter can see. A Jest `globalSetup` that throws ends the run
 starts, so no run is stored. A Jest or Vitest global teardown and the coverage thresholds of both
 fail after the reporter has finished, so the run is stored without them.
 
+Listing the tests is not a run. `playwright test --list`, `pytest --collect-only` and the dry run of
+Mocha in WebdriverIO, `mochaOpts.dryRun`, send nothing and leave the last results file as it was. In
+Playwright and WebdriverIO a file that does not load is still recorded.
+
 ## Variants
 
 The same test on two browsers is two sets of evidence. A test that always fails on WebKit is not
