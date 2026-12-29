@@ -20,7 +20,7 @@ import { DEFAULT_PLUGIN_TIMEOUT_MS } from '@flakemetry/plugin-host'
 import { countRun, readRunDays, scoreInChunks } from '@flakemetry/queries'
 
 import type { EventBus } from './events'
-import { refreshParamsHashes } from './params-hash'
+import { loadKnownTests } from './known-tests'
 import { runAnalyzers } from './plugins'
 import type { ProviderPause } from './provider-pause'
 import { type FailureRecord, processFailures } from './rca'
@@ -183,36 +183,6 @@ export const processJob = async (
       return { execution: stored, paramsHash, fingerprint }
     })
 
-    const fingerprints = [...new Set(prepared.map((item) => item.fingerprint))]
-    const suites = [...new Set(prepared.map((item) => item.execution.suite))]
-    const titles = [...new Set(prepared.map((item) => item.execution.title))]
-    const filePaths = [...new Set(prepared.map((item) => item.execution.filePath))]
-
-    const storedIdentities =
-      prepared.length === 0
-        ? []
-        : await tx.testIdentity.findMany({
-            where: {
-              projectId: ctx.projectId,
-              OR: [
-                { fingerprint: { in: fingerprints } },
-                { aliases: { hasSome: fingerprints } },
-                { suite: { in: suites }, title: { in: titles } },
-                { filePath: { in: filePaths } },
-              ],
-            },
-            select: {
-              id: true,
-              fingerprint: true,
-              suite: true,
-              title: true,
-              paramsHash: true,
-              params: true,
-              aliases: true,
-              filePath: true,
-            },
-          })
-    const identities = await refreshParamsHashes(tx, storedIdentities)
     const candidates = prepared.map(({ execution, paramsHash, fingerprint }) => ({
       fingerprint,
       suite: execution.suite,
@@ -220,6 +190,7 @@ export const processJob = async (
       paramsHash,
       filePath: execution.filePath,
     }))
+    const identities = await loadKnownTests(tx, ctx.projectId, candidates)
     const { existing, seenIdentityIds, separated, rescoredIdentityIds, movedDays } =
       await separateSameNameTests(tx, tenant, { id: run.id, resource }, candidates, identities)
     newIdentities += separated.length
