@@ -257,6 +257,27 @@ describe.skipIf(!hasDb)('OTLP over gRPC with a token', () => {
     expect(await prisma.ingestionJob.count()).toBe(0)
   })
 
+  it('refuses a number of spans that cannot be stored, over HTTP as well', async () => {
+    const stack = await startStack()
+    const { raw, projectId } = await seedProject()
+    const spans = runSpans()
+    const run = spans.find((span) => span.name === SPAN_NAMES.run)!
+    run.attributes['flakemetry.trace.span_count'] = 2_147_483_648
+    const problem = `test.run span ${run.spanContext().spanId}: flakemetry.trace.span_count: a number can be at most 2147483647`
+
+    const overGrpc = await exportOverGrpc(stack.grpcPort, asProtobuf(spans), bearer(raw))
+    const overHttp = await fetch(stack.tracesUrl, {
+      method: 'POST',
+      headers: { ...bearer(raw), 'content-type': 'application/json' },
+      body: asJson(spans),
+    })
+
+    expect(overGrpc).toMatchObject({ code: status.INVALID_ARGUMENT, details: problem })
+    expect(overHttp.status).toBe(400)
+    expect(await overHttp.json()).toMatchObject({ partialSuccess: { errorMessage: problem } })
+    expect(await prisma.otlpTrace.count({ where: { projectId } })).toBe(0)
+  })
+
   it('counts gRPC and HTTP against one per-project limit and says when to retry', async () => {
     const stack = await startStack({ rateLimit: { max: 1, windowMs: 60_000 } })
     const { raw } = await seedProject()

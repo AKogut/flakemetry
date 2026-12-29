@@ -6,6 +6,8 @@ import {
   flakyScoreSchema,
   ingestRunBatchSchema,
   runSchema,
+  runsListInputSchema,
+  runSummaryInputSchema,
   semverSchema,
   testExecutionSchema,
   testIdentitySchema,
@@ -296,5 +298,34 @@ describe('test identity schema', () => {
       lastSeenAt: new Date(),
     }
     expect(testIdentitySchema.parse(identity).aliases).toContain('sha256:old')
+  })
+})
+
+describe('a commit', () => {
+  it('is read in lower case, whichever case it is written in', () => {
+    const commitSha = 'A1B2C3D'
+    const batch = { ...validBatch, resource: { ...validBatch.resource, commitSha } }
+
+    expect(ingestRunBatchSchema.parse(batch).resource.commitSha).toBe('a1b2c3d')
+    expect(runSummaryInputSchema.parse({ commitSha }).commitSha).toBe('a1b2c3d')
+    expect(runSummaryInputSchema.safeParse({ commitSha: 'A1B2C3G' }).success).toBe(false)
+  })
+})
+
+describe('the dates of a list of runs', () => {
+  it.each(['-000001-01-01T00:00:00Z', '0000-12-31T23:59:59Z', '+010000-01-01T00:00:00Z'])(
+    'cannot be %s, which the database cannot hold',
+    (date) => {
+      for (const bound of ['since', 'until']) {
+        const { error } = runsListInputSchema.safeParse({ [bound]: date })
+        expect(error?.issues).toMatchObject([
+          { path: [bound], message: 'a date has to be between the years 1 and 9999' },
+        ])
+      }
+    },
+  )
+
+  it('can be any other', () => {
+    expect(runsListInputSchema.safeParse({ since: '0001-01-01T00:00:00Z' }).success).toBe(true)
   })
 })

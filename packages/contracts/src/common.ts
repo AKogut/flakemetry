@@ -4,7 +4,22 @@ export const CONTRACT_VERSION = '0.1.0'
 
 export const idSchema = z.string().uuid()
 export const timestampSchema = z.coerce.date()
-export const commitShaSchema = z.string().regex(/^[0-9a-fA-F]{7,40}$/)
+
+const FIRST_STORED_DATE = Date.parse('0001-01-01T00:00:00.000Z')
+export const LAST_STORED_DATE = Date.parse('9999-12-31T23:59:59.999Z')
+
+export const isStorableDate = (date: Date): boolean =>
+  date.getTime() >= FIRST_STORED_DATE && date.getTime() <= LAST_STORED_DATE
+
+export const storableDateSchema = timestampSchema.refine(
+  isStorableDate,
+  'a date has to be between the years 1 and 9999',
+)
+
+export const commitShaSchema = z
+  .string()
+  .regex(/^[0-9a-fA-F]{7,40}$/)
+  .toLowerCase()
 export const UNKNOWN_COMMIT = '0000000'
 export const isKnownCommit = (commitSha: string): boolean => !/^0+$/.test(commitSha)
 export const storableTextSchema = z
