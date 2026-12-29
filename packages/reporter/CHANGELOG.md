@@ -1,5 +1,16 @@
 # @flakemetry/playwright-reporter
 
+## 1.2.8
+
+### Patch Changes
+
+- d108850: What a test types is left out of the names of its steps and of the call log in an error, because a
+  password looks like any other text. The step says where it went instead, as in
+  `Fill "[hidden]" getByLabel('Password')`. The names a test gives its own steps stay as they are.
+- Updated dependencies [d108850]
+  - @flakemetry/contracts@1.6.2
+  - @flakemetry/sdk@1.4.5
+
 ## 1.2.7
 
 ### Patch Changes

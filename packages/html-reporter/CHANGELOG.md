@@ -1,5 +1,19 @@
 # @flakemetry/html-reporter
 
+## 0.1.2
+
+### Patch Changes
+
+- d108850: What a test types is left out of the names of its steps and of the call log in an error, because a
+  password looks like any other text. The step says where it went instead, as in
+  `Fill "[hidden]" getByLabel('Password')`. The names a test gives its own steps stay as they are.
+- Updated dependencies [d108850]
+- Updated dependencies [d108850]
+- Updated dependencies [d7b23f0]
+  - @flakemetry/core@1.6.0
+  - @flakemetry/contracts@1.6.2
+  - @flakemetry/sdk@1.4.5
+
 ## 0.1.1
 
 ### Patch Changes

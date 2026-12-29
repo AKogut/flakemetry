@@ -1,5 +1,15 @@
 # @flakemetry/db
 
+## 0.0.11
+
+### Patch Changes
+
+- Updated dependencies [d108850]
+- Updated dependencies [d108850]
+- Updated dependencies [d7b23f0]
+  - @flakemetry/core@1.6.0
+  - @flakemetry/contracts@1.6.2
+
 ## 0.0.10
 
 ### Patch Changes

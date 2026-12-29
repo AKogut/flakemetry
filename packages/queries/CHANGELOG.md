@@ -1,5 +1,17 @@
 # @flakemetry/queries
 
+## 0.1.6
+
+### Patch Changes
+
+- Updated dependencies [d108850]
+- Updated dependencies [d108850]
+- Updated dependencies [d7b23f0]
+  - @flakemetry/core@1.6.0
+  - @flakemetry/contracts@1.6.2
+  - @flakemetry/ai@0.0.21
+  - @flakemetry/db@0.0.11
+
 ## 0.1.5
 
 ### Patch Changes

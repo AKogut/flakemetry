@@ -1,5 +1,15 @@
 # @flakemetry/sdk
 
+## 1.4.5
+
+### Patch Changes
+
+- Updated dependencies [d108850]
+- Updated dependencies [d108850]
+- Updated dependencies [d7b23f0]
+  - @flakemetry/core@1.6.0
+  - @flakemetry/contracts@1.6.2
+
 ## 1.4.4
 
 ### Patch Changes

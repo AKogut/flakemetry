@@ -1,5 +1,29 @@
 # @flakemetry/core
 
+## 1.6.0
+
+### Minor Changes
+
+- d7b23f0: `resolveIdentities` finds renamed tests through the words of their titles, with the same results and much
+  faster: 5,000 renamed tests in a file of 5,000 long titles take a second instead of a minute. The search
+  stops at `RENAME_WORK_LIMIT`, or at the new option `renameWorkLimit`. The titles that are left count as
+  new tests, and the new option `onRenamesSkipped` gets their number.
+
+### Patch Changes
+
+- d108850: The type of an error is cleaned of credentials like its message, and `isSecretName` tells whether a
+  field named so holds one. Parameters that a server cleaned carry the hash of what they were, so
+  `hashParams` gives the test the same identity as before, and the label of the test ends with the start
+  of that hash, so two variants that differ only in a hidden value can still be told apart.
+- d108850: More credentials are taken out of an error before it is stored or shown: tokens of npm, Stripe, Google,
+  SendGrid, Hugging Face, DigitalOcean, Shopify, PyPI, Docker, Atlassian and Linear, the secret part of
+  Slack, Discord, Teams and Telegram URLs, signatures of signed URLs, a token used as the user of a URL,
+  the values of cookies, passwords given to `curl` or as an option such as `--password value`, XML
+  elements named after a secret, and tokens that colour codes split. An error that holds one of these can
+  get another signature than before. Text without any sign of a credential is passed over much faster.
+- Updated dependencies [d108850]
+  - @flakemetry/contracts@1.6.2
+
 ## 1.5.1
 
 ### Patch Changes

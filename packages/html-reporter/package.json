@@ -1,6 +1,6 @@
 {
   "name": "@flakemetry/html-reporter",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "An interactive HTML report of a test run, with every try of a flaky test, for Playwright, Vitest and Jest",
   "license": "MIT",
   "engines": {
