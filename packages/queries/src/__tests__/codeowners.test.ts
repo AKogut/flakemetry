@@ -108,4 +108,26 @@ describe.skipIf(!hasDb)('flakyBoard ownership', () => {
 
     expect(board.items.map((item) => item.filePath)).toEqual(['e2e/cart.spec.ts'])
   })
+
+  it('finds the tests of an owner by a folder, and takes no note for an owner', async () => {
+    const projectId = await seedProject()
+    await prisma.project.update({
+      where: { id: projectId },
+      data: { codeowners: '* @org/qa # ask @boss\n/checkout @org/payments\n/src' },
+    })
+    const filesOf = async (owner?: string) => {
+      const board = await flakyBoard(prisma, projectId, {
+        limit: 20,
+        minScore: 0,
+        includeQuarantined: true,
+        owner,
+      })
+      return board.items.map((item) => item.filePath)
+    }
+
+    expect(await filesOf('@org/payments')).toEqual(['checkout/pay.ts'])
+    expect(await filesOf('@org/qa')).toEqual(['e2e/login.spec.ts'])
+    expect(await filesOf('@boss')).toEqual([])
+    expect(await filesOf()).toHaveLength(3)
+  })
 })

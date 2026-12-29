@@ -105,6 +105,36 @@ drops someone from all its teams, and deleting a team drops its grants.
 
 Syncing teams from an identity provider (SCIM) is not supported yet.
 
+## Code owners
+
+A test gets its owners from the CODEOWNERS file of the repository, by the path of its file. The
+reporter sends that file with each run, and the flaky board, its owner filter, health by owner, the
+test page and tracker issues use it. The syntax is the one of
+[GitHub](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners):
+
+| Line | Whose tests |
+| --- | --- |
+| `*.spec.ts @acme/qa` | Every file with such a name, in any folder |
+| `/tests/checkout @acme/pay` | Everything in that folder of the repository, with or without a `/` at the end |
+| `checkout/ @acme/pay` | Everything in each folder called `checkout` |
+| `/tests/* @acme/qa` | The files directly in `tests`, not those in its folders |
+| `**/smoke @acme/qa` | Everything in each `smoke` folder, at any depth |
+| `/tests/legacy` | Nobody: a line without owners takes away the owners set above it |
+| `/my\ tests/ @acme/qa # note` | A folder with a space in its name. What follows `#` is a note |
+
+The last line that matches a file wins, and upper and lower case differ.
+
+A file with [GitLab sections](https://docs.gitlab.com/user/project/codeowners/reference/), such as
+`[Backend]`, `^[Docs]` or `[Backend][2] @acme/api`, follows the rules of GitLab:
+
+- Each section gives its owners apart from the others, so a test can have the owners of several.
+- A line without owners takes the default owners of its section.
+- A path that does not start with `/` is looked for in every folder.
+- A line that starts with `!` takes a file out of its section. This works without sections too.
+
+A folder pattern covers everything below it in both kinds of file, also where GitLab itself asks for
+a `/` at the end.
+
 ## Audit log
 
 **Audit log** (owners and admins) lists every change to access, teams, tokens, policy,
