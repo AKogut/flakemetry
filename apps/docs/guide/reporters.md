@@ -70,6 +70,7 @@ failed the first time.
 ## Jest
 
 ```js
+// jest.config.mjs
 export default {
   reporters: ['default', '@flakemetry/jest-reporter'],
 }

@@ -111,6 +111,9 @@ flakemetry quarantine <testIdentityId> --release
 flakemetry quarantine <testIdentityId> --auto
 ```
 
+`--json` prints the state after the call as `quarantined`, `override` and `changed`, or
+`{"error": "…"}` with exit code `1` when the call failed.
+
 Its own scope, deliberately. Quarantining is the one call that can hide a real regression, so
 neither a token that reads a dashboard nor the one pasted into every CI job in the company
 gets to make that decision.
