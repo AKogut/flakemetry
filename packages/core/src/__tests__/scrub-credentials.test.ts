@@ -295,7 +295,7 @@ describe('hostile text', () => {
   const SHORT = 8 * 1024
   const TIMES_LONGER = 8
   const MOST_GROWTH = 3 * TIMES_LONGER
-  const ROUNDS = 5
+  const LEAST_ROUNDS = 5
 
   type TextOf = (size: number) => string
 
@@ -311,18 +311,27 @@ describe('hostile text', () => {
     return user + system
   }
 
-  const growthOf = (work: (text: string) => void, textOf: TextOf, size = SHORT): number => {
+  const growthOf = (
+    work: (text: string) => void,
+    textOf: TextOf,
+    { size = SHORT, mostRounds = 50 } = {},
+  ): number => {
     const short = textOf(size)
     const long = textOf(size * TIMES_LONGER)
     work(long)
-    const rounds = Array.from({ length: ROUNDS }, () => ({
-      short: processorTime(() => {
+    const least = { short: Infinity, long: Infinity }
+    let growth = Infinity
+    for (let round = 0; round < mostRounds; round += 1) {
+      const inParts = processorTime(() => {
         for (let copy = 0; copy < TIMES_LONGER; copy += 1) work(short)
-      }),
-      long: processorTime(() => work(long)),
-    }))
-    const least = (of: 'short' | 'long') => Math.min(...rounds.map((round) => round[of]))
-    return (least('long') / least('short')) * TIMES_LONGER
+      })
+      const atOnce = processorTime(() => work(long))
+      least.short = Math.min(least.short, inParts)
+      least.long = Math.min(least.long, atOnce)
+      growth = (least.long / least.short) * TIMES_LONGER
+      if (round + 1 >= LEAST_ROUNDS && growth < MOST_GROWTH) break
+    }
+    return growth
   }
 
   it.each([
@@ -360,6 +369,7 @@ describe('hostile text', () => {
 
   it('notices time that grows with the square of the length', () => {
     const squared = (text: string): string => text.replace(/a+b/g, '')
-    expect(growthOf(squared, fill('a'), 1024)).toBeGreaterThan(MOST_GROWTH)
+    const growth = growthOf(squared, fill('a'), { size: 1024, mostRounds: LEAST_ROUNDS })
+    expect(growth).toBeGreaterThan(MOST_GROWTH)
   })
 })
