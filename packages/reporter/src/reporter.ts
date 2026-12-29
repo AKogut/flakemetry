@@ -77,6 +77,10 @@ export default class FlakemetryReporter implements Reporter {
     this.env = process.env
   }
 
+  printsToStdio(): boolean {
+    return false
+  }
+
   onBegin(config: FullConfig, _suite: Suite): void {
     recordSafely(() => {
       this.rootDir = config.rootDir
