@@ -124,6 +124,15 @@ only when no second candidate comes within 0.2 of the best one. Anything less ce
 new identity. Parameters are hashed with their keys sorted, so the same parameters in another
 order stay one identity.
 
+A word is a run of letters and numbers in any alphabet, and an emoji counts as a word of its own.
+Languages written without spaces, such as Japanese, Chinese or Thai, give one long word for a whole
+phrase, so a renamed test there mostly starts a new identity. Join the two with a
+[merge](#confidence-and-history-re-stitching) on the test's page.
+
+A new title is compared with the 5,000 tests of the same file, suite and parameters that were seen
+last. The limit matters only for a file whose titles change on every run, for example because they
+hold a date or a random number.
+
 Every stitch is stored with its level and its confidence, so an identity decision can be read
 back and undone. The resolver is pure code in
 [`packages/core/src/identity.ts`](https://github.com/AKogut/flakemetry/blob/main/packages/core/src/identity.ts),
