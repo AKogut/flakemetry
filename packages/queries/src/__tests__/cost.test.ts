@@ -146,6 +146,78 @@ describe.skipIf(!hasDb)('getFlakinessCost', () => {
     expect(cost.avoided).not.toHaveProperty('ciSpend')
   })
 
+  const record = (
+    tenant: { orgId: string; projectId: string },
+    testIdentityId: string,
+    kind: 'quarantined' | 'unquarantined',
+    at: string,
+  ) =>
+    prisma.testHealthEvent.create({
+      data: { ...tenant, testIdentityId, kind, createdAt: new Date(at) },
+    })
+
+  const seedFlakyDays = async (
+    tenant: { orgId: string; projectId: string },
+    testIdentityId: string,
+  ) => {
+    for (const day of ['2026-08-02', '2026-08-03', '2026-08-04', '2026-08-05']) {
+      await seedDay(tenant, testIdentityId, day, { rerunCount: 1, rerunMs: 60_000, flaky: 1 })
+    }
+  }
+
+  it('credits a quarantine only from the day after it started', async () => {
+    const tenant = await seedProject()
+    const test = await seedTest(tenant, 'quarantined on Monday', true)
+    await seedFlakyDays(tenant, test.id)
+    await record(tenant, test.id, 'quarantined', '2026-08-03T09:00:00Z')
+
+    const cost = await getFlakinessCost(prisma, tenant.projectId, 7, RATES, NOW)
+
+    expect(cost.avoided.flakyOccurrences).toBe(2)
+    expect(cost.totals.flakyOccurrences).toBe(2)
+    expect(cost.totals.rerunCount).toBe(4)
+  })
+
+  it('never counts an interruption as both spent and avoided', async () => {
+    const tenant = await seedProject()
+    const test = await seedTest(tenant, 'quarantined on Monday', true)
+    await seedFlakyDays(tenant, test.id)
+    await record(tenant, test.id, 'quarantined', '2026-08-03T09:00:00Z')
+
+    const cost = await getFlakinessCost(prisma, tenant.projectId, 7, RATES, NOW)
+
+    expect(cost.trend.map((day) => day.flakyOccurrences)).toEqual([1, 1, 0, 0])
+    expect(cost.offenders.map((offender) => offender.flakyOccurrences)).toEqual([2])
+    expect(cost.totals.peopleSpend + cost.avoided.peopleSpend).toBeCloseTo(peopleSpendOf(4, RATES))
+  })
+
+  it('counts a test quarantined again from its latest quarantine', async () => {
+    const tenant = await seedProject()
+    const test = await seedTest(tenant, 'back again', true)
+    await seedFlakyDays(tenant, test.id)
+    await record(tenant, test.id, 'quarantined', '2026-07-01T09:00:00Z')
+    await record(tenant, test.id, 'unquarantined', '2026-07-20T09:00:00Z')
+    await record(tenant, test.id, 'quarantined', '2026-08-04T09:00:00Z')
+
+    const cost = await getFlakinessCost(prisma, tenant.projectId, 7, RATES, NOW)
+
+    expect(cost.avoided.flakyOccurrences).toBe(1)
+    expect(cost.totals.flakyOccurrences).toBe(3)
+  })
+
+  it('gives a released test no credit', async () => {
+    const tenant = await seedProject()
+    const test = await seedTest(tenant, 'released')
+    await seedFlakyDays(tenant, test.id)
+    await record(tenant, test.id, 'quarantined', '2026-08-01T09:00:00Z')
+    await record(tenant, test.id, 'unquarantined', '2026-08-04T09:00:00Z')
+
+    const cost = await getFlakinessCost(prisma, tenant.projectId, 7, RATES, NOW)
+
+    expect(cost.avoided).toEqual({ quarantinedTests: 0, flakyOccurrences: 0, peopleSpend: 0 })
+    expect(cost.totals.flakyOccurrences).toBe(4)
+  })
+
   it('does not bill one project for another project flakes', async () => {
     const mine = await seedProject()
     const theirs = await seedProject()
