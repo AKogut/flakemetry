@@ -202,6 +202,14 @@ variables, so the line for a `deploy/compose` host names the stack itself:
 
 For the quickstart stack, leave `FLAKEMETRY_COMPOSE` out.
 
+A dump holds everything the database does, sessions included, so the script makes its files and
+folders readable only by the account that runs it. Ship them as that account. Dumps and folders made by
+`v2026.12.29` or an earlier release keep the permissions they had. Close them once:
+
+```bash
+chmod -R go-rwx /var/backups/flakemetry
+```
+
 The number of dumps and the time between them decide how far back you can go. 168 hourly dumps are a
 week. The default 14 would be 14 hours, and a loss noticed the next day would have no dump from
 before it.
