@@ -11,10 +11,17 @@ const useSubmitted = (name: string | undefined, initial: string): string =>
 
 export const RefusableForm = ({
   refusal,
+  isPending,
   ...form
-}: ComponentProps<'form'> & { refusal: Refusal | null }) => (
+}: ComponentProps<'form'> & { refusal: Refusal | null; isPending: boolean }) => (
   <Submitted value={refusal?.values ?? null}>
-    <form {...form} />
+    <form
+      {...form}
+      aria-busy={isPending}
+      onSubmit={(event) => {
+        if (isPending) event.preventDefault()
+      }}
+    />
     {refusal ? (
       <p className="form-error" role="alert">
         {refusal.error}
@@ -27,8 +34,8 @@ export const ActionForm = ({
   action,
   ...form
 }: Omit<ComponentProps<'form'>, 'action'> & { action: FormAction<FormState> }) => {
-  const [refusal, submit] = useActionState(action, null)
-  return <RefusableForm {...form} action={submit} refusal={refusal} />
+  const [refusal, submit, isPending] = useActionState(action, null)
+  return <RefusableForm {...form} action={submit} refusal={refusal} isPending={isPending} />
 }
 
 export const FormInput = ({ defaultValue, ...input }: ComponentProps<'input'>) => (
