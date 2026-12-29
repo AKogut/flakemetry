@@ -26,7 +26,8 @@ the link has it whichever address they arrive with. The controls that actually m
 the ones on the link itself:
 
 - **High entropy**, and stored only as a SHA-256 hash, so a database dump does not hand it over
-- **Single use**: the second person to open it is refused, not admitted alongside the first
+- **Single use**: the second person to join with it is refused, not admitted alongside the first.
+  Somebody who is already in the workspace does not use it up, so you can open it to check it
 - **Seven days**, then it is dead
 - **Cancellable** at any time from the same page
 
