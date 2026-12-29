@@ -35,11 +35,19 @@ const executionCount = (days: readonly ExecutionDay[]): number =>
 
 const TRANSACTION_LIMITS = { timeout: 240_000, maxWait: 15_000 }
 
+const testsOf = (projectId: string): Prisma.Sql =>
+  Prisma.sql`hashtextextended(${`tests:${projectId}`}, 0)`
+
+export const holdTests = async (tx: Prisma.TransactionClient, projectId: string): Promise<void> => {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(${testsOf(projectId)})`
+}
+
 const lockTests = async (
   tx: Prisma.TransactionClient,
   projectId: string,
   testIdentityIds: readonly string[],
 ): Promise<void> => {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(${testsOf(projectId)})`
   await tx.$queryRaw`
     SELECT id FROM test_identity
     WHERE project_id = ${projectId}::uuid AND id = ANY(${[...testIdentityIds]}::uuid[])

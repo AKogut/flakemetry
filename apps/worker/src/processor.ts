@@ -17,7 +17,7 @@ import {
   scrubBatch,
 } from '@flakemetry/db'
 import { DEFAULT_PLUGIN_TIMEOUT_MS } from '@flakemetry/plugin-host'
-import { countRun, readRunDays, scoreInChunks } from '@flakemetry/queries'
+import { countRun, holdTests, readRunDays, scoreInChunks } from '@flakemetry/queries'
 
 import type { EventBus } from './events'
 import { loadKnownTests } from './known-tests'
@@ -138,6 +138,7 @@ export const processJob = async (
   }
 
   const runId = await prisma.$transaction(async (tx) => {
+    await holdTests(tx, ctx.projectId)
     await lockRun(tx, ctx.projectId, batch.idempotencyKey)
     const reported = await tx.run.findUnique({
       where: runKey,
