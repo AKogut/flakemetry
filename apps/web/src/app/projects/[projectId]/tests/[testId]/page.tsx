@@ -70,7 +70,7 @@ export default async function TestDetailPage({
   const owners = project?.codeowners
     ? matchCodeowners(parseCodeowners(project.codeowners), test.filePath)
     : []
-  const ownerTeams = await teamsByHandle(prisma, access.orgId, owners)
+  const ownerTeams = await teamsByHandle(prisma, access.orgId, isMember ? owners : [])
 
   const mergeCandidates = canSplit ? await findMergeCandidates(prisma, projectId, testId) : []
   const paramBuckets = await getParamBuckets(prisma, projectId, testId)
