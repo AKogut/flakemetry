@@ -1,4 +1,5 @@
 import { relative, resolve } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 
 import { runEndOf } from '@flakemetry/contracts'
 import {
@@ -14,8 +15,14 @@ import {
 import { reasonOf, resultsRootDir } from '@flakemetry/sdk'
 
 import { createArtifactFinder } from '../artifact-reader'
-import { groupPastRuns } from '../past-runs'
-import { countsRetriedFailures, groupTries, readSuiteFiles, type ResultFile } from '../read-results'
+import { groupPastRuns, type PastFile } from '../past-runs'
+import {
+  countsRetriedFailures,
+  groupTries,
+  leftOutNotices,
+  readSuiteFiles,
+  type ResultFile,
+} from '../read-results'
 import type { CommandModule } from '../registry'
 import { collect, parseSuite, suiteInputs } from '../suite-inputs'
 
@@ -76,15 +83,42 @@ const historyInputs = (
   return inputs
 }
 
+const isCopyOf = (own: ResultFile, file: ResultFile): boolean => {
+  if (own.path === file.path) return true
+  if (own.batch && file.batch) {
+    return (
+      own.batch.idempotencyKey === file.batch.idempotencyKey &&
+      own.batch.run.startedAt.getTime() === file.batch.run.startedAt.getTime()
+    )
+  }
+  if (!own.junit?.startedAt || own.junit.startedAt !== file.junit?.startedAt) return false
+  return isDeepStrictEqual(own.junit, file.junit)
+}
+
 const readPastRuns = (
   inputs: ReadonlyMap<string | undefined, readonly string[]>,
+  currentFiles: readonly ResultFile[],
   cwd: string,
   notices: string[],
 ): RunSource[][] => {
-  const files = [...inputs].flatMap(([suite, paths]) =>
-    [...readSuiteFiles(paths, cwd, notices).read.values()].map((file) => ({ suite, file })),
+  const knownPaths = new Set(
+    currentFiles.flatMap(({ attempts }) =>
+      attempts.map(({ filePath }) => filePath.replaceAll('\\', '/')),
+    ),
   )
-  const { runs, undated } = groupPastRuns(files)
+  const files = [...inputs].flatMap(([suite, paths]): PastFile[] => {
+    const { read, leftOut } = readSuiteFiles(paths, cwd, notices, knownPaths)
+    return [
+      ...[...read.values()].map((file) => ({ suite, file })),
+      ...leftOut
+        .filter(({ file }) => !read.has(file.path))
+        .map(({ input, file }) => ({ suite, file, besideReporterIn: input })),
+    ]
+  })
+  const { runs, undated, leftOut } = groupPastRuns(
+    files.filter(({ file }) => !currentFiles.some((own) => isCopyOf(own, file))),
+  )
+  notices.push(...leftOutNotices(leftOut, cwd))
   if (undated.length > 0) {
     const names = undated.map((file) => relative(cwd, file.path)).join(', ')
     notices.push(`left out of the history, because it does not say when it ran: ${names}`)
@@ -111,9 +145,12 @@ export const runReport = (params: ReportParams): ReportResult => {
   if (typeof inputs === 'string') return refused(inputs)
 
   const notices: string[] = []
+  const currentFiles: ResultFile[] = []
   let missingInputs = 0
   const sources = inputs.flatMap(({ name, paths }) => {
-    const { read, unreadable, emptyInputs } = readSuiteFiles(paths, cwd, notices)
+    const { read, leftOut, unreadable, emptyInputs } = readSuiteFiles(paths, cwd, notices)
+    notices.push(...leftOutNotices(leftOut, cwd))
+    currentFiles.push(...read.values(), ...leftOut.map(({ file }) => file))
     missingInputs += unreadable.size + emptyInputs
     return sourcesOf([...read.values()], suites.length > 0 ? name : undefined)
   })
@@ -122,6 +159,7 @@ export const runReport = (params: ReportParams): ReportResult => {
   const historyNotices: string[] = []
   const pastRuns = readPastRuns(
     historyInputs(history, new Set(sources.map(({ name }) => name))),
+    currentFiles,
     cwd,
     historyNotices,
   )

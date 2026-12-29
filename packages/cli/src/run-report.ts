@@ -11,6 +11,7 @@ import {
   type Attempt,
   countsRetriedFailures,
   groupTries,
+  leftOutNotices,
   readSuiteFiles,
   type ResultFile,
 } from './read-results'
@@ -108,7 +109,8 @@ export const readRunReport = (inputs: readonly SuiteInput[], cwd: string): RunRe
   const failures = new Map<string, ReportedTest[]>()
 
   const suites = inputs.map(({ name: suite, paths }): SuiteReport => {
-    const { read, unreadable, emptyInputs } = readSuiteFiles(paths, cwd, notices)
+    const { read, leftOut, unreadable, emptyInputs } = readSuiteFiles(paths, cwd, notices)
+    notices.push(...leftOutNotices(leftOut, cwd))
     const files = [...read.values()]
     const report: SuiteReport = {
       name: suite,

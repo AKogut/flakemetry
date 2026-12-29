@@ -106,10 +106,23 @@ earlier-results/
     …
 ```
 
-Without a reporter file beside them, or when one folder holds several runs, the JUnit files of a
-folder are one run until a test comes again, and files without a date are left out. When the same tests run in several suites, name the suite in
-`--history` too. Without the name nothing says which result belongs to which suite, and the report
-says so and does not count it.
+Without a reporter file beside them, the JUnit files of a folder and of the folders in it are one run.
+When a test comes again there, the folder holds several runs, and a new one starts at each repeat.
+Files without a date are left out. When one path holds both kinds, a JUnit file that repeats the tests
+of the reporter file, or that could belong to several runs, is left out too, and stderr names it.
+
+Shards that ran without a CI run id are one run until a shard comes again. The files of this run are
+not counted when they lie among the earlier ones. JUnit XML with whole paths matches too when the
+earlier run had its checkout in another folder.
+
+Sometimes nothing says which result belongs to which test. Then the report says so and does not count
+it:
+
+- The same tests run in several suites. Name the suite in `--history` too.
+- One suite has a test twice, for example from two devices. Give each device a suite of its own.
+- The names of two tests differ only in [private data](#what-gets-into-it), such as
+  `logs in as admin@shop.com` and `logs in as guest@shop.com`. Write the role in the name instead of the
+  address.
 
 These are counts of what happened. The [flaky score](/concepts/flaky-scoring), quarantine and the
 history of the whole team need the Flakemetry server.

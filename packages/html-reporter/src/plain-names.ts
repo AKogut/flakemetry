@@ -5,6 +5,12 @@ type Named = Pick<JunitExecution, 'filePath' | 'suite' | 'title' | 'params'>
 
 export type PlainNames = <T extends Named>(execution: T) => T
 
+export const hasSameNames = (a: Named, b: Named): boolean =>
+  a.filePath === b.filePath &&
+  a.suite === b.suite &&
+  a.title === b.title &&
+  JSON.stringify(a.params) === JSON.stringify(b.params)
+
 const parsed = (text: string): unknown => {
   try {
     return JSON.parse(text) as unknown
