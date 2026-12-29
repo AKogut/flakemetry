@@ -79,15 +79,14 @@ export const getClusterImpact = async (
 
   const siblings = await prisma.errorSignature.findMany({
     where: { projectId, clusterId },
-    select: { id: true, occurrenceCount: true },
+    select: { occurrenceCount: true },
   })
-  const signatureIds = siblings.map((sibling) => sibling.id)
   const occurrenceCount = siblings.reduce((sum, sibling) => sum + sibling.occurrenceCount, 0)
 
   const relatedTests = await prisma.testExecution.findMany({
     where: {
       projectId,
-      errorSignatureId: { in: signatureIds },
+      errorSignature: { projectId, clusterId },
       testIdentityId: { not: execution.testIdentityId },
     },
     distinct: ['testIdentityId'],
@@ -103,7 +102,7 @@ export const getClusterImpact = async (
   const sameRunTests = await prisma.testExecution.findMany({
     where: {
       projectId,
-      errorSignatureId: { in: signatureIds },
+      errorSignature: { projectId, clusterId },
       testIdentityId: { not: execution.testIdentityId },
       run: execution.run.ciRunId ? { ciRunId: execution.run.ciRunId } : { id: execution.run.id },
     },

@@ -92,7 +92,7 @@ export const createAcceptTraces =
         ...trace.input,
       })
       if (outcome.kind === 'enqueued') {
-        apiMetrics.runsAccepted.add(1)
+        apiMetrics.runsAccepted.add(trace.input.whole?.parts.length ?? 1)
         apiMetrics.executionsAccepted.add(trace.executions)
       } else if (outcome.kind === 'staged') {
         apiMetrics.spansStaged.add(outcome.staged)

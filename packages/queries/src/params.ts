@@ -68,12 +68,18 @@ export const getParamBuckets = async (
   })
   if (variants.length < 2) return null
 
-  const stats = await prisma.dailyTestStats.groupBy({
-    by: ['testIdentityId'],
-    where: { projectId, testIdentityId: { in: variants.map((variant) => variant.id) } },
-    _sum: { total: true, skipped: true, failed: true, flaky: true },
-  })
-  const byIdentity = new Map(stats.map((row) => [row.testIdentityId, row._sum]))
+  const stats = await prisma.$queryRaw<
+    { id: string; total: number; skipped: number; failed: number; flaky: number }[]
+  >`
+    SELECT test_identity_id::text AS id, sum(total)::float8 AS total,
+           sum(skipped)::float8 AS skipped, sum(failed)::float8 AS failed,
+           sum(flaky)::float8 AS flaky
+    FROM daily_test_stats
+    WHERE project_id = ${projectId}::uuid
+      AND test_identity_id = ANY(${variants.map((variant) => variant.id)}::uuid[])
+    GROUP BY test_identity_id
+  `
+  const byIdentity = new Map(stats.map(({ id, ...sums }) => [id, sums]))
 
   const buckets: ParamBucket[] = variants
     .map((variant) => {

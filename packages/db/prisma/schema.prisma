@@ -661,7 +661,7 @@ model DailyTestStats {
   firstAttemptRuns Int    @default(0) @map("first_attempt_runs")
   firstAttemptFailedRuns Int @default(0) @map("first_attempt_failed_runs")
   rerunCount     Int      @default(0) @map("rerun_count")
-  rerunMs        Int      @default(0) @map("rerun_ms")
+  rerunMs        Float    @default(0) @map("rerun_ms")
   updatedAt      DateTime @updatedAt @map("updated_at")
 
   project  Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
@@ -686,7 +686,7 @@ model SuiteDaily {
   durationSamples Int    @default(0) @map("duration_samples")
   durationMs    Float?   @map("duration_ms")
   rerunCount    Int      @default(0) @map("rerun_count")
-  rerunMs       Int      @default(0) @map("rerun_ms")
+  rerunMs       Float    @default(0) @map("rerun_ms")
   updatedAt     DateTime @updatedAt @map("updated_at")
 
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)

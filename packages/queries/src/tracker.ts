@@ -390,9 +390,9 @@ export const collectTrackerCandidates = async (
       testIdentityId: { in: identityIds },
       kind: { in: ['flaked', 'stabilized'] },
     },
-    orderBy: { createdAt: 'asc' },
     select: { testIdentityId: true, kind: true, createdAt: true },
   })
+  events.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
 
   const spells = new Map<string, { flakySince: Date | null; stableSince: Date | null }>()
   for (const event of events) {
