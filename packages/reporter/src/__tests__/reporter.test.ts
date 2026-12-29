@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -314,6 +314,56 @@ describe('the verdict Playwright gives', () => {
     expect(failuresOf(batch)).toEqual([['e2e/login.spec.ts', 'logs in', 'expected true']])
     expect(batch.executions[1]).toMatchObject({ title: 'pays', status: 'skip' })
     expect(batch.executions[1]?.error).toBeUndefined()
+  })
+})
+
+describe('a run in which no test ran', () => {
+  const suiteOf = (...tests: TestCase[]): Suite => ({ allTests: () => tests }) as unknown as Suite
+  const listed = suiteOf(makeTest('t1', 'logs in', 'auth'))
+
+  const runWith = async (suite: Suite, status: FullResult['status'], error?: TestError) => {
+    const outputFile = join(tmpdir(), `flakemetry-listed-${process.hrtime.bigint()}.json`)
+    writeFileSync(outputFile, 'the run before')
+    const reporter = new FlakemetryReporter({ outputFile })
+    reporter.onBegin({ rootDir } as FullConfig, suite)
+    if (error) reporter.onError(error)
+    await reporter.onEnd({ status } as FullResult)
+    return readFileSync(outputFile, 'utf8')
+  }
+
+  const fetchImpl = vi.fn()
+
+  beforeEach(() => {
+    vi.stubGlobal('fetch', fetchImpl)
+    vi.stubEnv('FLAKEMETRY_ENDPOINT', 'https://ingest.test')
+    vi.stubEnv('FLAKEMETRY_TOKEN', 'fmk_test')
+    fetchImpl.mockReset().mockResolvedValue(new Response('{}', { status: 200 }))
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
+  })
+
+  it('leaves everything as it was when Playwright only listed the tests', async () => {
+    expect(await runWith(listed, 'passed')).toBe('the run before')
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { name: 'a shard that got no tests', suite: suiteOf(), status: 'passed' as const },
+    { name: 'a run that was stopped first', suite: listed, status: 'interrupted' as const },
+    {
+      name: 'a list with a file that did not load',
+      suite: listed,
+      status: 'failed' as const,
+      error: { message: 'Cannot find module' },
+    },
+  ])('still records $name', async ({ suite, status, error }) => {
+    const batch = ingestRunBatchSchema.parse(JSON.parse(await runWith(suite, status, error)))
+    expect(batch.run.status).toBe(status === 'passed' ? 'passed' : 'failed')
+    expect(batch.executions).toHaveLength(error ? 1 : 0)
+    expect(fetchImpl).toHaveBeenCalled()
   })
 })
 

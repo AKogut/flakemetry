@@ -52,7 +52,8 @@ your tests never changes, also when the report cannot be written.
 | `history` | off | A folder with the results of [earlier runs](#the-history-of-a-test) |
 | `artifacts` | `true` | Copy screenshots, videos and traces into the report. Each file can have up to 50 MB, or 5 MB when it is text |
 
-Add the folder of the report to your `.gitignore`. It is written again by every run.
+Add the folder of the report to your `.gitignore`. It is written again by every run, and stays as it
+is when `playwright test --list` only lists the tests.
 
 ## Several files in one report
 
