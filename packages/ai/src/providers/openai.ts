@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-import type { LlmProvider, LlmRequest, LlmResult } from '../provider'
+import { type LlmProvider, type LlmRequest, LlmRequestError, type LlmResult } from '../provider'
 import { scrubText } from '../scrub'
 import { DEFAULT_TEMPERATURE, requestSignal } from './request'
 
@@ -76,8 +76,9 @@ export const createOpenAiCompatibleProvider = (
       })
 
       if (!response.ok) {
-        throw new Error(
+        throw new LlmRequestError(
           `openai-compatible request failed with status ${response.status}${await errorDetail(response)}`,
+          response.status,
         )
       }
 

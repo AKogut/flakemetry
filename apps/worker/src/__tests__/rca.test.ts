@@ -13,10 +13,10 @@ const NOW = new Date('2026-07-27T12:00:00Z')
 const RCA_JSON =
   '{"summary":"network flake","likelyCause":"slow upstream","suggestedAction":"add retry","confidence":0.6}'
 
-const fakeProvider = (text = RCA_JSON): LlmProvider => ({
+const fakeProvider = (text = RCA_JSON, inputTokens = 80): LlmProvider => ({
   name: 'fake',
   model: 'fake-model',
-  complete: vi.fn(async () => ({ text, inputTokens: 80, outputTokens: 20 })),
+  complete: vi.fn(async () => ({ text, inputTokens, outputTokens: 20 })),
 })
 
 const seed = async () => {
@@ -162,20 +162,21 @@ describe.skipIf(!hasDb)('processFailures', () => {
   it('announces that the budget is spent rather than only counting it', async () => {
     const ctx = await seed()
     const events = createEventBus()
+    const BUDGET = 5_000
     const announced: DomainEventMap['ai.budget.spent'][] = []
     events.on('ai.budget.spent', (payload) => announced.push(payload))
 
-    // A budget of one token is already spent by the first report, so the second failure
-    // hits the ceiling.
+    // The first report spends the whole budget, so the second failure hits the ceiling.
+    const provider = fakeProvider(RCA_JSON, BUDGET)
     await processFailures(
       prisma,
       {
         orgId: ctx.orgId,
         projectId: ctx.projectId,
         now: NOW,
-        provider: fakeProvider(),
+        provider,
         aiEnabled: true,
-        dailyTokenBudget: 1,
+        dailyTokenBudget: BUDGET,
         events,
       },
       [failure(ctx.executionId)],
@@ -186,9 +187,9 @@ describe.skipIf(!hasDb)('processFailures', () => {
         orgId: ctx.orgId,
         projectId: ctx.projectId,
         now: NOW,
-        provider: fakeProvider(),
+        provider,
         aiEnabled: true,
-        dailyTokenBudget: 1,
+        dailyTokenBudget: BUDGET,
         events,
       },
       [
@@ -202,7 +203,7 @@ describe.skipIf(!hasDb)('processFailures', () => {
     // Without this the only trace is a metric counter, and a self-hosted instance whose
     // explanations stopped at noon has nothing to tell anyone why.
     expect(announced).toHaveLength(1)
-    expect(announced[0]).toMatchObject({ projectId: ctx.projectId, budget: 1 })
+    expect(announced[0]).toMatchObject({ projectId: ctx.projectId, budget: BUDGET })
   })
 
   it('does not call the model when AI is disabled', async () => {

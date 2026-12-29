@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
-import type { LlmProvider, LlmRequest, LlmResult } from '@flakemetry/ai'
+import { type LlmProvider, type LlmRequest, LlmRequestError, type LlmResult } from '@flakemetry/ai'
 import type { IngestRunBatch } from '@flakemetry/contracts'
 import { createPrismaClient, IngestionQueue } from '@flakemetry/db'
 import { startOfUtcDay, tokensSpentSince } from '@flakemetry/queries'
@@ -10,6 +10,7 @@ import { createEventBus, type DomainEventMap } from '../events'
 import { createProviderPause, type ProviderPause } from '../provider-pause'
 import {
   type FailureRecord,
+  MOST_REFUSALS_IN_A_ROW,
   processFailures,
   waitAfterFailedRequests,
   waitAfterUnusedAnswers,
@@ -46,6 +47,15 @@ const down = () =>
     model: 'fake-model',
     complete: vi.fn(async (): Promise<LlmResult> => {
       throw new Error('status 503')
+    }),
+  }) satisfies LlmProvider
+
+const refusing = (status = 400, model = 'fake-model') =>
+  ({
+    name: 'fake',
+    model,
+    complete: vi.fn(async (): Promise<LlmResult> => {
+      throw new LlmRequestError(`status ${status}`, status)
     }),
   }) satisfies LlmProvider
 
@@ -88,12 +98,13 @@ describe.skipIf(!hasDb)('a failure that comes back without an analysis', () => {
     })
     const failures: FailureRecord[] = []
     for (const errorMessage of messages) {
-      const test = { filePath: 'e2e/a.spec.ts', suite: 'a', title: errorMessage }
+      const title = errorMessage.slice(0, 200)
+      const test = { filePath: 'e2e/a.spec.ts', suite: 'a', title }
       const identity = await prisma.testIdentity.upsert({
         where: {
-          projectId_fingerprint: { projectId: tenant.projectId, fingerprint: errorMessage },
+          projectId_fingerprint: { projectId: tenant.projectId, fingerprint: title },
         },
-        create: { ...tenant, ...test, fingerprint: errorMessage },
+        create: { ...tenant, ...test, fingerprint: title },
         update: {},
       })
       const { id: executionId } = await prisma.testExecution.create({
@@ -221,6 +232,132 @@ describe.skipIf(!hasDb)('a failure that comes back without an analysis', () => {
     expect(announced).toHaveBeenCalledWith(
       expect.objectContaining({ spent: TOKENS, budget: TOKENS }),
     )
+  })
+
+  describe('when the request is larger than the budget allows', () => {
+    const long = `${messageOf(0)} ${'and on it goes '.repeat(50_000)}`
+    const requestsOf = (provider: { complete: { mock: { calls: unknown[][] } } }) =>
+      provider.complete.mock.calls.map(([request]) => request as LlmRequest)
+    const stored = (tenant: Tenant, message: string) =>
+      prisma.errorSignature.findFirstOrThrow({
+        where: { ...tenant, sampleMessage: { startsWith: message } },
+      })
+
+    it('does not send it, and goes on with the failures that fit', async () => {
+      const tenant = await seed()
+      const provider = answering(READABLE)
+      const announced = vi.fn()
+      const messages = [long, messageOf(1)]
+
+      await run(tenant, { provider, messages, budget: 2 * TOKENS, onBudgetSpent: announced })
+
+      expect(requestsOf(provider).map(({ prompt }) => prompt.includes(messageOf(1)))).toEqual([
+        true,
+      ])
+      expect((await stored(tenant, messageOf(0))).oversizedRequest).toBeGreaterThan(2 * TOKENS)
+      expect(announced).not.toHaveBeenCalled()
+    })
+
+    it('sends it cut to a size once the budget is large enough', async () => {
+      const tenant = await seed()
+      const provider = answering(READABLE)
+      await run(tenant, { provider, messages: [long], budget: TOKENS })
+      expect(provider.complete).not.toHaveBeenCalled()
+
+      await run(tenant, { provider, messages: [long], budget: 100 * TOKENS })
+
+      const [request] = requestsOf(provider)
+      expect(request!.prompt.length).toBeLessThan(15_000)
+      expect(request!.prompt).toContain('characters left out here')
+      expect(await analysed(tenant)).toBe(1)
+      expect((await stored(tenant, messageOf(0))).oversizedRequest).toBeNull()
+    })
+
+    it('says the budget is spent when the next request needs more than what is left', async () => {
+      const tenant = await seed()
+      const provider = answering(READABLE)
+      const messages = [messageOf(0), messageOf(1)]
+      const budget = TOKENS + 10
+      const announced = vi.fn()
+
+      await run(tenant, { provider, messages, budget, onBudgetSpent: announced })
+
+      expect(provider.complete).toHaveBeenCalledTimes(1)
+      expect(announced).toHaveBeenCalledWith(expect.objectContaining({ spent: TOKENS, budget }))
+      expect((await stored(tenant, messageOf(1))).oversizedRequest).toBeNull()
+
+      await run(tenant, { provider, messages, budget, now: after(DAY_MS) })
+      expect(await analysed(tenant)).toBe(2)
+    })
+  })
+
+  describe('when the provider refuses the request', () => {
+    it('asks again after one day and after two more, and then no more', async () => {
+      const tenant = await seed()
+      const provider = refusing()
+      const at = (days: number) => run(tenant, { provider, now: after(days * DAY_MS) })
+
+      await at(0)
+      await at(0.9)
+      expect(provider.complete).toHaveBeenCalledTimes(1)
+      await at(1)
+      await at(2.9)
+      expect(provider.complete).toHaveBeenCalledTimes(2)
+      await at(3)
+      expect(provider.complete).toHaveBeenCalledTimes(3)
+
+      for (const days of [7, 30, 365]) await at(days)
+      expect(provider.complete).toHaveBeenCalledTimes(3)
+    })
+
+    it('asks another model', async () => {
+      const tenant = await seed()
+      for (const days of [0, 1, 3]) {
+        await run(tenant, { provider: refusing(), now: after(days * DAY_MS) })
+      }
+      const larger = { ...answering(READABLE), model: 'larger-model' }
+
+      await run(tenant, { provider: larger, now: after(30 * DAY_MS) })
+
+      expect(await analysed(tenant)).toBe(1)
+    })
+
+    it('stops for this run when it refuses one request after another', async () => {
+      const tenant = await seed()
+      const provider = refusing()
+
+      await run(tenant, { provider, messages: WORDS.map((_, index) => messageOf(index)) })
+
+      expect(provider.complete).toHaveBeenCalledTimes(MOST_REFUSALS_IN_A_ROW)
+    })
+
+    it.each([400, 413, 422])('goes on asking for other projects after a %s', async (status) => {
+      const pause = createProviderPause()
+      await run(await seed(), {
+        provider: refusing(status),
+        messages: [messageOf(0), messageOf(1), messageOf(2)],
+        pause,
+      })
+      const other = await seed()
+
+      await run(other, { provider: answering(READABLE), pause })
+
+      expect(await analysed(other)).toBe(1)
+    })
+
+    it.each([401, 403, 429, 500, 503])('takes a %s for an outage', async (status) => {
+      const pause = createProviderPause()
+      const provider = refusing(status)
+
+      await run(await seed(), {
+        provider,
+        messages: [messageOf(0), messageOf(1), messageOf(2)],
+        pause,
+      })
+
+      expect(provider.complete).toHaveBeenCalledTimes(2)
+      expect(pause.isOn()).toBe(true)
+    })
   })
 
   describe('when the answer cannot be read', () => {
