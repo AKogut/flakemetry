@@ -2,7 +2,7 @@ import type { Outcome, ReportArtifact, ReportData, ReportError, ReportTest } fro
 import { copyText, h } from './dom'
 import { formatDate, formatDuration, OUTCOME_NAMES, placeOf } from './format'
 import { glyph } from './glyphs'
-import { historyText } from './history'
+import { historyText, whyNoResult } from './history'
 import { stepsView } from './steps-view'
 import { isSameError, verdictOf } from './verdict'
 
@@ -87,7 +87,7 @@ const artifactView = ({ name, contentType, href, missing }: ReportArtifact): HTM
 const historyView = (data: ReportData, test: ReportTest): HTMLElement | null => {
   const texts = historyText(data, test)
   if (texts.length === 0) return null
-  if (!test.past && !test.unclearRuns) {
+  if (!test.past && !test.unclearRuns && !test.sameNameRuns) {
     return h('section', { class: 'block' }, h('h3', {}, 'History'), h('p', {}, ...texts))
   }
 
@@ -113,10 +113,7 @@ const historyView = (data: ReportData, test: ReportTest): HTMLElement | null => 
   const cells = data.pastRuns.map(({ startedAt, commit, branch }, run) => {
     const result = byRun.get(run)
     const where = [formatDate(startedAt), branch, commit?.slice(0, 7)].filter(Boolean).join(', ')
-    if (!result) {
-      const isUnclear = test.unclearRuns?.includes(run)
-      return cell(null, `${where}: ${isUnclear ? 'in more than one file' : 'not in this run'}.`)
-    }
+    if (!result) return cell(null, `${where}: ${whyNoResult(test, run)}.`)
     const { outcome, durationMs, error } = result
     return cell(
       outcome,

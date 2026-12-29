@@ -21,24 +21,27 @@ interface Sample {
   day?: number
   ciRunId?: string
   path?: string
+  key?: string
+  shard?: number
 }
 
 const save = (
   file: string,
-  { title = 'pays', status = 'pass', day = 1, ciRunId, path }: Sample = {},
+  { title = 'pays', status = 'pass', day = 1, ciRunId, path, key = file, shard }: Sample = {},
 ): void => {
   const startedAt = `2026-12-0${day}T10:00:00.000Z`
   mkdirSync(dirname(join(cwd, file)), { recursive: true })
   const batch = {
     rootDir: relativeRoot(file),
     contractVersion: '0.1.0',
-    idempotencyKey: 'name-of-a-run',
+    idempotencyKey: `local-${key}`,
     resource: {
       ciProvider: ciRunId ? 'github_actions' : 'local',
       ciRunId: ciRunId ?? null,
       commitSha: 'abc1234',
       branch: 'main',
       trigger: 'push',
+      ...(shard ? { shardIndex: shard, shardTotal: 2 } : {}),
     },
     run: { status: status === 'fail' ? 'failed' : 'passed', startedAt, finishedAt: startedAt },
     executions: [
@@ -100,8 +103,8 @@ describe('flakemetry report', () => {
   })
 
   it('joins a spec file that WebdriverIO ran twice', () => {
-    save('out/flakemetry-results-0-0.json', { status: 'fail' })
-    save('out/flakemetry-results-0-0-retry1.json')
+    save('out/flakemetry-results-0-0.json', { status: 'fail', key: 'a-w0-0' })
+    save('out/flakemetry-results-0-0-retry1.json', { key: 'b-w0-0' })
     run({ files: ['out'] })
     expect(readReport().counts).toEqual({ passed: 0, failed: 0, flaky: 1, skipped: 0 })
   })
@@ -119,6 +122,85 @@ describe('flakemetry report', () => {
       'passed',
       'failed',
       'passed',
+    ])
+  })
+
+  describe('earlier results of a reporter that do not name their run', () => {
+    const outcomes = () => {
+      const { pastRuns, tests } = readReport()
+      return [
+        pastRuns.length,
+        ...tests.map(({ past }) => past?.map(({ outcome }) => outcome).join(' ')),
+      ]
+    }
+
+    it.each(['results-2026-12-0N', 'results-104N-1'])('are runs of their own as %s', (name) => {
+      const statuses = { 1: 'pass', 2: 'fail', 3: 'pass' } as const
+      for (const [day, status] of Object.entries(statuses)) {
+        save(`old/${name.replace('N', day)}.json`, { day: Number(day), status })
+      }
+      save('run.json', { day: 5 })
+      run({ files: ['run.json'], history: ['old'] })
+      expect(outcomes()).toEqual([3, 'passed failed passed'])
+    })
+
+    it('are one run as the files of the workers of WebdriverIO', () => {
+      save('old/results-0-0.json', { key: 'a-w0-0' })
+      save('old/results-0-1.json', { key: 'b-w0-1', title: 'adds', status: 'fail' })
+      save('old/results-0-1-retry1.json', { key: 'c-w0-1', title: 'adds' })
+      save('now/results-0-0.json', { key: 'd-w0-0', day: 5 })
+      save('now/results-0-1.json', { key: 'e-w0-1', day: 5, title: 'adds' })
+      run({ files: ['now'], history: ['old'] })
+      expect(outcomes()).toEqual([1, 'passed', 'flaky'])
+    })
+
+    it('are one run as its shards, until a shard comes again', () => {
+      for (const day of [1, 2]) {
+        save(`old/${day}-shard-1.json`, { day, shard: 1 })
+        save(`old/${day}-shard-2.json`, { day, shard: 2, title: 'adds', status: 'fail' })
+      }
+      save('now/shard-1.json', { day: 5, shard: 1 })
+      save('now/shard-2.json', { day: 5, shard: 2, title: 'adds' })
+      run({ files: ['now'], history: ['old'] })
+      expect(outcomes()).toEqual([2, 'passed passed', 'failed failed'])
+    })
+  })
+
+  it('does not count the run itself when its files are in the history too', () => {
+    const xml = (day: number): string =>
+      `<testsuite timestamp="2026-12-0${day}T10:00:00Z"><testcase name="opens" time="1"/></testsuite>`
+    for (const day of [1, 2, 3]) {
+      save(`results/${day}/run.json`, { day, status: day === 3 ? 'fail' : 'pass' })
+      writeFileSync(join(cwd, `results/${day}/native.xml`), xml(day))
+    }
+    const suites = ['Web=results/3/run.json', 'Native=results/3/native.xml']
+    run({ suites, history: ['Web=results', 'Native=results/*/native.xml'] })
+    const passedTwice = [{ outcome: 'passed' }, { outcome: 'passed' }]
+    expect(readReport().tests).toMatchObject([{ past: passedTwice }, { past: passedTwice }])
+
+    save('copy/run.json', { day: 3, status: 'fail', key: 'results/3/run.json' })
+    writeFileSync(join(cwd, 'copy/native.xml'), xml(3))
+    run({ suites, history: ['Web=copy/run.json', 'Native=copy/native.xml'] })
+    expect(readReport().pastRuns).toEqual([])
+  })
+
+  it('knows a test of another checkout by its path inside that checkout', () => {
+    const xml = (root: string, day: number): string => {
+      const suite = `<testsuite timestamp="2026-12-0${day}T10:00:00Z">`
+      const names = ['tests/cart.test.js', 'tests/unit/cart.test.js']
+      const cases = names.map((name) => `<testcase name="adds" file="${root}/${name}" />`)
+      return `${suite}${cases.join('')}</testsuite>`
+    }
+    writeFileSync(join(cwd, 'now.xml'), xml(cwd, 5))
+    writeFileSync(join(cwd, 'old-1.xml'), xml('/home/runner/work/shop/shop', 1))
+    writeFileSync(join(cwd, 'old-2.xml'), xml('C:/agent/3/s', 2))
+    writeFileSync(join(cwd, 'old-3.xml'), xml(cwd, 3))
+    run({ files: ['now.xml'], history: ['old-*.xml'] })
+    const { tests } = readReport()
+    expect(tests.map(({ file }) => file)).toEqual(['tests/cart.test.js', 'tests/unit/cart.test.js'])
+    expect(tests.map(({ past }) => past!.map(({ run: each }) => each))).toEqual([
+      [0, 1, 2],
+      [0, 1, 2],
     ])
   })
 
@@ -203,6 +285,73 @@ describe('flakemetry report', () => {
       native('old/native/3.xml', 3)
       run({ suites, history: ['Web=old/web', 'Native=old/native'] })
       expect(pastOf()).toEqual([2, [0], [1]])
+    })
+
+    it('belong to that run too when one path names the whole folder', () => {
+      for (const day of [1, 2]) {
+        save(`old/${day}/web/run.json`, { ciRunId: `${day}`, day })
+        native(`old/${day}/native/results.xml`, day)
+      }
+      const { stderr } = run({ suites, history: ['old'] })
+      expect(stderr).toBe('')
+      expect(pastOf()).toEqual([2, [0, 1], [0, 1]])
+    })
+
+    it('are left out when the reporter wrote the same tests into that folder', () => {
+      save('old/1/run.json', { ciRunId: '1' })
+      const copy = '<testcase file="shop.spec.ts" name="pays" />'
+      const text = `<testsuite timestamp="2026-12-01T10:00:00Z">${copy}</testsuite>`
+      writeFileSync(join(cwd, 'old/1/junit.xml'), text)
+      const { stderr } = run({ files: ['run.json'], history: ['old'] })
+      expect(stderr).toBe(
+        'flakemetry: left out old/1/junit.xml: old also holds files a Flakemetry reporter wrote\n',
+      )
+      expect(pastOf()).toEqual([1, [0]])
+    })
+
+    it('are left out when nothing says which of the runs beside them is theirs', () => {
+      for (const day of [1, 2]) {
+        save(`old/run-${day}.json`, { ciRunId: `${day}`, day })
+        native(`old/junit-${day}.xml`, day)
+      }
+      const { stderr } = run({ suites, history: ['old'] })
+      expect(stderr).toContain('left out old/junit-1.xml, old/junit-2.xml: old also holds')
+      expect(pastOf()).toEqual([2, [0, 1], undefined])
+    })
+
+    it('are one run for all the suites of a folder', () => {
+      native('api.xml', 5, 'answers')
+      for (const day of [1, 2]) {
+        native(`old/${day}/native.xml`, day)
+        native(`old/${day}/api.xml`, day, 'answers')
+      }
+      run({
+        suites: ['Native=native.xml', 'API=api.xml'],
+        history: ['Native=old/*/native.xml', 'API=old/*/api.xml'],
+      })
+      expect(pastOf()).toEqual([2, [0, 1], [0, 1]])
+    })
+
+    it('are one run in the folders of its modules', () => {
+      native('api.xml', 5, 'answers')
+      for (const day of [1, 2]) {
+        native(`old/${day}/app/native.xml`, day)
+        native(`old/${day}/api/build/api.xml`, day, 'answers')
+      }
+      run({ files: ['native.xml', 'api.xml'], history: ['old'] })
+      expect(pastOf()).toEqual([2, [0, 1], [0, 1]])
+    })
+
+    it('are not counted for a test that its suite has twice', () => {
+      native('now/phone.xml', 5)
+      native('now/tablet.xml', 5)
+      native('old/1/phone.xml', 1)
+      run({ suites: ['Native=now/*.xml'], history: ['Native=old/1/phone.xml'] })
+      const { tests } = readReport()
+      expect(tests.map(({ past, unclearRuns }) => [past, unclearRuns])).toEqual([
+        [undefined, [0]],
+        [undefined, [0]],
+      ])
     })
 
     it('are not joined to a run when a test comes twice', () => {

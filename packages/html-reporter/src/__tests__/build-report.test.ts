@@ -243,6 +243,14 @@ describe('the history of a test', () => {
     expect(report.pastErrors).toEqual(['Error: boom'])
   })
 
+  it('knows a test whose path has the other slashes', () => {
+    const onWindows = execution('pays', 'fail', { filePath: 'tests\\basket.spec.ts' })
+    const { tests } = buildReport(runOf([execution('pays', 'pass')]), {
+      history: [past(1, onWindows)],
+    })
+    expect(tests[0]!.past).toMatchObject([{ outcome: 'failed' }])
+  })
+
   it('keeps the newest runs when there are too many', () => {
     const history = Array.from({ length: MAX_PAST_RUNS + 5 }, (_, index) =>
       past(index + 1, execution('pays', 'pass')),
@@ -250,6 +258,46 @@ describe('the history of a test', () => {
     const { pastRuns } = buildReport(runOf([execution('pays', 'pass')]), { history })
     expect(pastRuns).toHaveLength(MAX_PAST_RUNS)
     expect(pastRuns.at(-1)!.startedAt).toBe(daysAgo(1).toISOString())
+  })
+})
+
+describe('tests whose names differ in private data only', () => {
+  const admin = 'logs in as admin@shop.com'
+  const guest = 'logs in as guest@shop.com'
+  const past = (days: number, ...executions: ReturnType<typeof execution>[]) =>
+    runOf(executions, { startedAt: daysAgo(days) })
+
+  it('do not get the results of one another', () => {
+    const report = buildReport(
+      runOf([execution(admin, 'pass'), execution(guest, 'fail'), execution('pays', 'pass')]),
+      {
+        history: [
+          past(3, execution(guest, 'fail'), execution(admin, 'pass'), execution('pays', 'pass')),
+          past(2, execution(guest, 'fail')),
+          past(1, execution('pays', 'pass')),
+        ],
+      },
+    )
+    const [first, second, pays] = report.tests
+    for (const test of [first!, second!]) {
+      expect(test.past).toBeUndefined()
+      expect(test.sameNameRuns).toEqual([0, 1])
+      expect(test.sameErrorBefore).toBeUndefined()
+    }
+    expect(pays!.past).toHaveLength(2)
+    expect(pays!.sameNameRuns).toBeUndefined()
+    expect(JSON.stringify(report)).not.toContain('shop.com')
+  })
+
+  it('are told apart by the earlier run too', () => {
+    const { tests } = buildReport(runOf([execution(admin, 'pass')]), {
+      history: [
+        past(2, execution(guest, 'fail'), execution(admin, 'pass')),
+        past(1, execution(admin, 'pass')),
+      ],
+    })
+    expect(tests[0]!.sameNameRuns).toEqual([0])
+    expect(tests[0]!.past).toMatchObject([{ run: 1, outcome: 'passed' }])
   })
 })
 
@@ -291,6 +339,15 @@ describe('what the results do not say', () => {
     expect(named.tests.map(({ past }) => past!.map(({ outcome }) => outcome))).toEqual([
       ['passed'],
       ['failed'],
+    ])
+  })
+
+  it('does not trust the name of a suite that has the test twice', () => {
+    const twice = [file('Android', 'login', 'pass'), file('Android', 'login', 'fail')]
+    const { tests } = buildReport(twice, { history: [[earlier('Android', 'fail')]] })
+    expect(tests.map(({ past, unclearRuns }) => [past, unclearRuns])).toEqual([
+      [undefined, [0]],
+      [undefined, [0]],
     ])
   })
 
