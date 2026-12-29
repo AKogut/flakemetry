@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 
 import {
   collectPresentTitleKeys,
@@ -272,16 +272,18 @@ describe('resolveIdentities in a file with many old titles', () => {
     })
   })
 
-  it('resolves a full batch of new titles against a full list in a few seconds', () => {
-    const batch = Array.from({ length: 5_000 }, (_, index) => ({
+  it('splits every title into words once, however many pairs it compares', () => {
+    const batch = Array.from({ length: 100 }, (_, index) => ({
       ...renamed,
       fingerprint: `sha256:new-${index}`,
       title: `order ${index + 1_000_000} at stamp ${index + 1_000_000} is stored`,
     }))
-    const startedAt = performance.now()
-    expect(resolveIdentities(batch, old).size).toBe(5_000)
-    expect(performance.now() - startedAt).toBeLessThan(20_000)
-  }, 60_000)
+    const normalize = vi.spyOn(String.prototype, 'normalize')
+    onTestFinished(() => normalize.mockRestore())
+
+    expect(resolveIdentities(batch, old).size).toBe(batch.length)
+    expect(normalize.mock.calls.length).toBe(batch.length + old.length)
+  })
 })
 
 describe('resolveIdentity neighbor context', () => {
