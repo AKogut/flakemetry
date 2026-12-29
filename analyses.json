@@ -1417,6 +1417,20 @@
       "promptVersion": "v4",
       "tokens": 2329,
       "analysedAt": "2026-12-19T18:48:05.301Z"
+    },
+    "efe55fba4970b0cc07ccd5a1055cf7ff31129439": {
+      "test": "sha256:d7b3ec121553947bcb3cc7b193d784827962d10296b7f9f6625c7a6f55f53b32",
+      "title": "TC-TASK-001 — Create a task with all fields",
+      "failedAt": "2026-12-28T15:23:04.170Z",
+      "summary": "TC-TASK-001 failed at task-creation.spec.ts:40 because the saved description read \"Milk, eggs, and breadY\" instead of \"Milk, eggs, and bread\". The text was right except for one extra trailing 'Y'. The previous 60 runs all passed, including the most recent one, so this is a new intermittent failure, not a consistent break.",
+      "likelyCause": "Input landed in the wrong field, a timing problem in the Appium typing sequence. The most plausible explanation is that focus had not yet moved off the description field when the test began typing into the next element, so its first character ('Y') was appended to the description. Possibilities include the first letter of a following value, a keyboard 'Y/N' or confirm key, or a leftover keystroke from the soft keyboard. A less likely alternative is the device keyboard's predictive text or autocorrect adding a character. Either way it depends on device and keyboard timing, which fits a single failure after 60 clean passes.",
+      "suggestedAction": "Make the field transitions deterministic. After typing the description, hide the keyboard (driver.hideKeyboard()) or wait until the next field is focused before typing into it. Read back each field's value right after entering it, so a failure points to the exact step where text leaked. Use element.setValue on a field cleared first, not a sequence of keystrokes, wherever possible. Turn off autocorrect and predictive text on the test device or emulator, or use a plain test keyboard such as unicodeKeyboard/resetKeyboard on Android. Check this run's Appium logs and screen recording to see which action typed the 'Y'.",
+      "confidence": 0.55,
+      "similarPast": [],
+      "model": "claude-opus-5-5",
+      "promptVersion": "v4",
+      "tokens": 1249,
+      "analysedAt": "2026-12-29T00:05:15.424Z"
     }
   },
   "restful-booker": {
