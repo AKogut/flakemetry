@@ -69,6 +69,7 @@ export interface ReportTest {
   tries: ReportTry[]
   past?: PastResult[]
   unclearRuns?: number[]
+  sameNameRuns?: number[]
   sameErrorBefore?: number
 }
 

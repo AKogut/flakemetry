@@ -23,7 +23,7 @@ import type {
   ReportTest,
   ReportTry,
 } from './data'
-import { type PlainNames, plainNames } from './plain-names'
+import { hasSameNames, type PlainNames, plainNames } from './plain-names'
 import type { RunSource, SourceExecution, SourceTry } from './run-source'
 
 export const MAX_PAST_RUNS = 50
@@ -113,6 +113,7 @@ const countOutcomes = (tests: readonly { outcome: Outcome }[]): ReportData['coun
 
 interface OwnedExecution extends SourceExecution {
   from: SourceTry
+  hidesText: boolean
 }
 
 interface SettledSource {
@@ -123,12 +124,20 @@ interface SettledSource {
 const settle = (source: RunSource, plain: PlainNames): SettledSource => ({
   source,
   tests: settleTests(
-    source.tries.map((from) => from.executions.map((execution) => ({ ...plain(execution), from }))),
+    source.tries.map((from) =>
+      from.executions.map((execution) => {
+        const shown = plain(execution)
+        const filePath = shown.filePath.replaceAll('\\', '/')
+        return { ...shown, filePath, from, hidesText: !hasSameNames(shown, execution) }
+      }),
+    ),
   ),
 })
 
 const idOf = ({ key }: SettledTest<OwnedExecution>): string =>
   createHash('sha256').update(key).digest('hex').slice(0, ID_LENGTH)
+
+const nameOf = ({ key }: SettledTest<OwnedExecution>): string => key.replace(/ \d+$/, '')
 
 const failedOutsideTests = ({ source, tests }: SettledSource): boolean =>
   Boolean(source.tries.at(-1)?.didNotPass) && !tests.some(({ outcome }) => outcome === 'failed')
@@ -235,15 +244,42 @@ interface PastTest {
   errors: ReadonlySet<number>
 }
 
+const mayBeOf = (source: string | undefined, other: string | undefined): boolean =>
+  source === undefined || other === undefined || source === other
+
+class SourceCounts {
+  private readonly byKey = new Map<string, Map<string | undefined, number>>()
+
+  add(key: string, source: string | undefined): void {
+    const counts = this.byKey.get(key) ?? new Map<string | undefined, number>()
+    counts.set(source, (counts.get(source) ?? 0) + 1)
+    this.byKey.set(key, counts)
+  }
+
+  has(key: string): boolean {
+    return this.byKey.has(key)
+  }
+
+  of(key: string, source?: string): number {
+    let sum = 0
+    for (const [other, count] of this.byKey.get(key) ?? []) {
+      if (mayBeOf(source, other)) sum += count
+    }
+    return sum
+  }
+}
+
 interface PastRunResults {
   facts: PastRun
   results: Map<string, PastTest[]>
+  sameNames: SourceCounts
 }
 
 const readPastRun = (
   sources: readonly RunSource[],
   causes: Causes,
   plain: PlainNames,
+  hiddenNames: SourceCounts,
 ): PastRunResults | null => {
   const tries = triesOf(sources)
   const clock = clockOf(tries)
@@ -251,8 +287,11 @@ const readPastRun = (
   const { commit, branch } = factsOfResource(tries)
   const settled = sources.map((source) => settle(source, plain))
   const results: PastRunResults['results'] = new Map()
+  const sameNames = new SourceCounts()
   for (const { source, tests } of settled) {
     for (const test of tests) {
+      const name = nameOf(test)
+      if (hiddenNames.has(name)) sameNames.add(name, source.name)
       const errors = causesOf(test.attempts).map((cause) => causes.of(cause))
       const last = errors.at(-1)
       const past: PastTest = {
@@ -281,21 +320,19 @@ const readPastRun = (
       ),
     },
     results,
+    sameNames,
   }
 }
 
 const pastTestOf = (
   results: readonly PastTest[],
   source: string | undefined,
-  isAlone: boolean,
+  timesNow: (source?: string) => number,
 ): PastTest | 'unclear' | undefined => {
-  const own = results.filter(
-    (past) => past.source === undefined || source === undefined || past.source === source,
-  )
+  const own = results.filter((past) => mayBeOf(source, past.source))
   if (own.length === 0) return undefined
   const [only] = own
-  const isNamed = only!.source !== undefined && source !== undefined
-  return own.length === 1 && (isAlone || isNamed) ? only : 'unclear'
+  return own.length === 1 && timesNow(only!.source && source) === 1 ? only : 'unclear'
 }
 
 class SpanBudget {
@@ -360,18 +397,22 @@ export const buildReport = (
   const pastErrors = new Causes()
   const budget = new SpanBudget()
 
-  const past = history
-    .flatMap((run) => readPastRun(run, pastErrors, plain) ?? [])
-    .sort((a, b) => a.facts.startedAt.localeCompare(b.facts.startedAt))
-    .slice(-MAX_PAST_RUNS)
-
   const isProblem = ({ outcome }: { outcome: Outcome }): boolean =>
     outcome === 'failed' || outcome === 'flaky'
   const everyTest = settled.flatMap(({ source, tests }) =>
     tests.map((test) => ({ source, test, id: idOf(test) })),
   )
-  const sourcesWith = new Map<string, number>()
-  for (const { id } of everyTest) sourcesWith.set(id, (sourcesWith.get(id) ?? 0) + 1)
+  const sameTests = new SourceCounts()
+  const hiddenNames = new SourceCounts()
+  for (const { source, test, id } of everyTest) {
+    sameTests.add(id, source.name)
+    if (test.first.hidesText) hiddenNames.add(nameOf(test), source.name)
+  }
+
+  const past = history
+    .flatMap((run) => readPastRun(run, pastErrors, plain, hiddenNames) ?? [])
+    .sort((a, b) => a.facts.startedAt.localeCompare(b.facts.startedAt))
+    .slice(-MAX_PAST_RUNS)
 
   const details = new Map<SettledTest<OwnedExecution>, ReportTry[]>()
   for (const wanted of [true, false]) {
@@ -393,11 +434,17 @@ export const buildReport = (
     const knownError = cause && pastErrors.find(cause)
     const results: PastResult[] = []
     const unclearRuns: number[] = []
+    const sameNameRuns: number[] = []
+    const name = nameOf(test)
+    const sameNamesNow = test.first.hidesText ? hiddenNames.of(name, source.name) : 0
     let sameErrorBefore = 0
-    past.forEach(({ results: runResults }, run) => {
-      const isAlone = sourcesWith.get(id) === 1
-      const found = pastTestOf(runResults.get(id) ?? [], source.name, isAlone)
+    past.forEach(({ results: runResults, sameNames }, run) => {
+      const found = pastTestOf(runResults.get(id) ?? [], source.name, (name) =>
+        sameTests.of(id, name),
+      )
+      const sameNamesThen = sameNamesNow > 0 ? sameNames.of(name, source.name) : 0
       if (found === 'unclear') unclearRuns.push(run)
+      else if (sameNamesThen * sameNamesNow > 1) sameNameRuns.push(run)
       else if (found) {
         results.push({ run, ...found.result })
         if (knownError !== undefined && found.errors.has(knownError)) sameErrorBefore += 1
@@ -406,7 +453,7 @@ export const buildReport = (
     const recordsTries = attempts.length > 1 || (first.from.recordsTries && first.attempt === 1)
     return {
       id,
-      file: nameText(first.filePath.replaceAll('\\', '/')),
+      file: nameText(first.filePath),
       suite: nameText(first.suite),
       title: nameText(first.title),
       ...(label ? { label: nameText(label) } : {}),
@@ -418,6 +465,7 @@ export const buildReport = (
       tries: details.get(test) ?? [],
       ...(results.length > 0 ? { past: results } : {}),
       ...(unclearRuns.length > 0 ? { unclearRuns } : {}),
+      ...(sameNameRuns.length > 0 ? { sameNameRuns } : {}),
       ...(sameErrorBefore > 0 ? { sameErrorBefore } : {}),
     }
   })
