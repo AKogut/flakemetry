@@ -88,6 +88,12 @@ loses its whole value, whatever it looks like. Parameters that lose something ke
 what they were, `test.params_hash`, so the test keeps its history and stays apart from its other
 variants. The label of the test ends with the start of that hash.
 
+A password that a test types into a page looks like any other text, so the Playwright reporter leaves
+out everything a test fills in or types, in the names of steps and in the call log of an error:
+`Fill "[hidden]" getByLabel('Password')`. Two things can still show it. An assertion that compares the
+value of a field prints it, and the files Playwright attaches, such as a screenshot, a trace or
+`error-context.md`, are sent as they are.
+
 Email addresses, IP addresses and user names in home paths are kept, because they often say why a
 test failed. Test titles, suites and file paths are stored as they are, because they are what a test
 is known by. What a model is sent has all of these removed, as [AI root-cause
