@@ -6,12 +6,14 @@ on:
     paths:
       - 'deploy/helm/**'
       - 'Dockerfile'
+      - 'deploy/migrate/**'
       - 'packages/db/prisma/**'
       - '.github/workflows/helm.yml'
   pull_request:
     paths:
       - 'deploy/helm/**'
       - 'Dockerfile'
+      - 'deploy/migrate/**'
       - 'packages/db/prisma/**'
       - '.github/workflows/helm.yml'
 

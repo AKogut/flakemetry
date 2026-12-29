@@ -219,6 +219,13 @@ docker buildx imagetools inspect ghcr.io/akogut/flakemetry-api:v2026.12.15 --for
 docker buildx imagetools inspect ghcr.io/akogut/flakemetry-api:v2026.12.15 --format '{{ json .Provenance }}'
 ```
 
+### The user in the containers
+
+The processes of the four images run as user 1000, not as root, and the images hold no package
+manager. They cannot change their own code. A file you mount into them, such as a
+[plugin](/guide/plugins#loading-plugins) or the certificate that `NODE_EXTRA_CA_CERTS` names, has to
+be readable for that user.
+
 ### Many hosts
 
 For a horizontally scaled hosted environment there is a **Helm chart** in

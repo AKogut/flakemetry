@@ -6,6 +6,7 @@ on:
   pull_request:
     paths:
       - 'Dockerfile'
+      - 'deploy/migrate/**'
       - '.github/workflows/images.yml'
   workflow_dispatch:
 

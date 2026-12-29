@@ -38,7 +38,7 @@ spec:
           imagePullPolicy: {{ include "flakemetry.imagePullPolicy" (dict "root" $ "tag" .Values.migrateImage.tag) }}
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
-          command: ['sh', '-c', 'corepack pnpm exec prisma migrate deploy']
+          command: ['sh', '-c', 'node_modules/.bin/prisma migrate deploy']
           env:
             - name: DATABASE_URL
               valueFrom:
