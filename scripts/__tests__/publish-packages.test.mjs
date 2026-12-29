@@ -20,7 +20,7 @@ const SCRIPT = new URL('../publish-packages.mjs', import.meta.url).pathname
 const REPOSITORY = new URL('../..', import.meta.url).pathname
 
 const STUB = `#!/usr/bin/env node
-const { appendFileSync, existsSync, readFileSync } = require('node:fs')
+const { appendFileSync, existsSync, readFileSync, writeFileSync } = require('node:fs')
 const { basename, join } = require('node:path')
 const tool = basename(process.argv[1])
 const args = process.argv.slice(2)
@@ -37,6 +37,8 @@ if (tool === 'npm' && args[0] === 'view') {
   if (!known('npm').includes(args[1])) fail('npm error code E404')
 }
 if (tool === 'npm' && args[0] === 'publish' && known('npm-refuses').some((part) => part && args[1].includes(part))) {
+  const logs = args[args.indexOf('--logs-dir') + 1]
+  writeFileSync(join(logs, 'debug-0.log'), known('npm-log').join('\\n'))
   fail('npm error code E403')
 }
 if (tool === 'gh' && args[1] === 'view' && !known('gh').includes(args[2])) fail('release not found')
@@ -237,6 +239,19 @@ describe('publish-packages', () => {
     assert.equal(result.status, 1)
     assert.deepEqual(publishedIn(result), [join(archives, 'x-sdk-1.1.0.tgz')])
     assert.deepEqual(releasedIn(result), [])
+  })
+
+  it('says what npm answered to the trusted publisher', () => {
+    writeFileSync(join(state, 'npm-refuses'), 'x-sdk')
+    writeFileSync(
+      join(state, 'npm-log'),
+      '40 http fetch POST 404 https://registry.npmjs.org/-/npm/v1/oidc\n41 verbose oidc Failed token exchange request with body message: no publisher matches\n42 verbose stack Error: 404',
+    )
+    const { stderr } = publish()
+    assert.match(
+      stderr,
+      /npm did not take @x\/sdk@1\.1\.0\. Trusted publishing: Failed token exchange request with body message: no publisher matches\n/,
+    )
   })
 
   it('does not take an npm that is down for a missing version', () => {

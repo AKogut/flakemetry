@@ -1,11 +1,13 @@
 import { execFileSync } from 'node:child_process'
-import { appendFileSync, existsSync, readFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 import { archiveName, publishedPackages } from './published-packages.mjs'
 
 const INSTALL_SCRIPTS = ['preinstall', 'install', 'postinstall']
+const TRUSTED_PUBLISHING_LINE = /^\d+ verbose oidc (.+)$/
 const DEPENDENCY_FIELDS = ['dependencies', 'optionalDependencies', 'peerDependencies']
 
 const sameKeys = (left = {}, right = {}) =>
@@ -55,6 +57,24 @@ const answers = (command, args, missing) => {
 const packedManifest = (archive) =>
   JSON.parse(run('tar', ['-xzOf', archive, 'package/package.json']))
 
+const trustedPublishingNotes = (logs) =>
+  readdirSync(logs)
+    .flatMap((file) => readFileSync(join(logs, file), 'utf8').split('\n'))
+    .flatMap((line) => TRUSTED_PUBLISHING_LINE.exec(line)?.[1] ?? [])
+
+const publish = (archive, release) => {
+  const logs = mkdtempSync(join(tmpdir(), 'npm-logs-'))
+  const options = ['--access', 'public', '--ignore-scripts', '--logs-dir', logs]
+  try {
+    run('npm', ['publish', archive, ...options], { stdio: ['ignore', 'inherit', 'inherit'] })
+  } catch (error) {
+    const notes = trustedPublishingNotes(logs).join('. ') || 'npm says nothing about it'
+    throw new Error(`npm did not take ${release}. Trusted publishing: ${notes}`, { cause: error })
+  } finally {
+    rmSync(logs, { recursive: true, force: true })
+  }
+}
+
 const main = () => {
   const archives = resolve(process.argv[2])
   const commit = process.env.GITHUB_SHA
@@ -78,9 +98,7 @@ const main = () => {
   const published = []
   for (const { archive, release } of packages) {
     if (answers('npm', ['view', release, 'version'], /E404/)) continue
-    run('npm', ['publish', archive, '--access', 'public', '--ignore-scripts'], {
-      stdio: ['ignore', 'inherit', 'inherit'],
-    })
+    publish(archive, release)
     published.push(release)
   }
 
