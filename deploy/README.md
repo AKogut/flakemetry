@@ -152,6 +152,17 @@ connects to `<host>:443`. ingress-nginx passes `X-Forwarded-For` to a gRPC backe
 an HTTP one, so `api.trustProxy` covers both. Another controller needs its own annotation in
 `ingress.otlpGrpc.annotations` in place of that one.
 
+The pods run as user 1000 without extra rights, with the seccomp profile `RuntimeDefault` and a
+read-only root file system, so they fit a namespace that enforces the `restricted` Pod Security
+Standard. They write only to `emptyDir` volumes: `/tmp`, and for the dashboard the two caches of
+Next.js. `podSecurityContext` and `securityContext` change that for every component, the migration
+job included. Where the platform chooses the user, as OpenShift does, set
+`podSecurityContext.runAsUser` and `podSecurityContext.fsGroup` to `null`.
+
+`api`, `worker` and `web` get no token of their service account, because Flakemetry does not call the
+Kubernetes API. An IAM role on the service account works without it. A sidecar that logs in with
+that token, such as the one Vault injects, needs `serviceAccount.automount: true`.
+
 A drain of a node takes one pod of each component at a time. The chart has a PodDisruptionBudget for
 `api`, `worker` and `web`, each rendered only when at least two replicas are guaranteed, so a
 component with one replica never blocks a drain. Change it in `<component>.podDisruptionBudget`.

@@ -83,8 +83,8 @@ Set `image.tag` in your values, a copy of
 you are moving to, and install the chart from the same release:
 
 ```bash
-git fetch origin tag v2026.12.16.2
-git checkout v2026.12.16.2
+git fetch origin tag v2026.12.29
+git checkout v2026.12.29
 helm upgrade --install flakemetry deploy/helm/flakemetry \
   -n flakemetry --create-namespace \
   -f my-values.yaml

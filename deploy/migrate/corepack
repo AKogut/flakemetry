@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+
+if [ "${1:-}" = pnpm ] && [ "${2:-}" = exec ] && [ "$#" -gt 2 ]; then
+  shift 2
+  export PATH="$PWD/node_modules/.bin:$PATH"
+  exec "$@"
+fi
+
+echo "This image has no package manager. Here corepack only runs 'corepack pnpm exec <command>'," >&2
+echo "which older compose files and charts use, with the commands of node_modules/.bin." >&2
+exit 1

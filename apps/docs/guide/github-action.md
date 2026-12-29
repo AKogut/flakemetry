@@ -86,11 +86,11 @@ megabyte it sends, so a server that never answers does not hold the job.
 
 `v1` is a tag that moves to each [product release](https://github.com/AKogut/flakemetry/releases), so
 fixes reach your workflow without a change in it. To choose when the actions change, name a
-release, such as `@v2026.12.16.2`, in place of `@v1`. A full commit sha is the strictest pin, since
+release, such as `@v2026.12.29`, in place of `@v1`. A full commit sha is the strictest pin, since
 a tag can be moved and a commit cannot:
 
 ```yaml
-uses: AKogut/flakemetry/.github/actions/flakemetry@305f27e94a59a4db8ee383a60295fb72bc5805f9 # v2026.12.16.2
+uses: AKogut/flakemetry/.github/actions/flakemetry@a3bedc3122ee921d8a42ea683235e1b19ba35f70 # v2026.12.29
 ```
 
 Give all three actions the same version.

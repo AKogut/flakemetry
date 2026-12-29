@@ -127,21 +127,14 @@ worker, so each try arrives as a batch of its own.
 
 ## pytest
 
-::: warning Not on PyPI yet
-`pytest-flakemetry` is not published, so `pip install pytest-flakemetry` will not resolve.
-Install it from the repository until it is:
+`pytest-flakemetry` is not on PyPI yet, so install it from the repository and not by its name:
 
 ```bash
 pip install "git+https://github.com/AKogut/flakemetry@main#subdirectory=packages/pytest-flakemetry"
 ```
 
-Everything below works the same either way. If you would rather not install from git, a
-pytest suite can also report through [JUnit XML](/guide/junit).
-:::
-
-```bash
-pip install pytest-flakemetry
-```
+If you would rather not install from git, a pytest suite can also report through
+[JUnit XML](/guide/junit).
 
 The plugin registers itself — there is nothing to add to `conftest.py`.
 

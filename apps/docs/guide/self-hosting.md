@@ -203,10 +203,10 @@ workflow and carries a signed build provenance attestation, so you can check tha
 you pull was built from this repository by that workflow:
 
 ```bash
-gh attestation verify oci://ghcr.io/akogut/flakemetry-api:v2026.12.15 --owner AKogut
+gh attestation verify oci://ghcr.io/akogut/flakemetry-api:v2026.12.29 --owner AKogut
 ```
 
-Use the tag you deploy in place of `v2026.12.15`, and repeat for `worker`, `web` and `migrate`.
+Use the tag you deploy in place of `v2026.12.29`, and repeat for `worker`, `web` and `migrate`.
 The command exits non-zero when the image has no attestation from a workflow in an `AKogut`
 repository. To accept only this repository's image workflow, add
 `--signer-workflow AKogut/flakemetry/.github/workflows/images.yml`.
@@ -215,9 +215,16 @@ Each image also carries an SPDX SBOM and BuildKit's own SLSA provenance for each
 architecture:
 
 ```bash
-docker buildx imagetools inspect ghcr.io/akogut/flakemetry-api:v2026.12.15 --format '{{ json .SBOM }}'
-docker buildx imagetools inspect ghcr.io/akogut/flakemetry-api:v2026.12.15 --format '{{ json .Provenance }}'
+docker buildx imagetools inspect ghcr.io/akogut/flakemetry-api:v2026.12.29 --format '{{ json .SBOM }}'
+docker buildx imagetools inspect ghcr.io/akogut/flakemetry-api:v2026.12.29 --format '{{ json .Provenance }}'
 ```
+
+### The user in the containers
+
+The processes of the four images run as user 1000, not as root, and the images hold no package
+manager. They cannot change their own code. A file you mount into them, such as a
+[plugin](/guide/plugins#loading-plugins) or the certificate that `NODE_EXTRA_CA_CERTS` names, has to
+be readable for that user.
 
 ### Many hosts
 
