@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { AddressInfo } from 'node:net'
 
-import { assembleOtlpRun, SPAN_ATTR, SPAN_NAMES } from '@flakemetry/contracts'
+import { assembleOtlpRun, SPAN_NAMES } from '@flakemetry/contracts'
 import {
   createPrismaClient,
   generateToken,
@@ -257,7 +257,7 @@ describe.skipIf(!hasDb)('OTLP over gRPC with a token', () => {
     const { raw, projectId } = await seedProject()
     const spans = runSpans()
     const run = spans.find((span) => span.name === SPAN_NAMES.run)!
-    run.attributes[SPAN_ATTR.traceSpanCount] = 2_147_483_648
+    run.attributes['flakemetry.trace.span_count'] = 2_147_483_648
     const problem = `test.run span ${run.spanContext().spanId}: flakemetry.trace.span_count: a number can be at most 2147483647`
 
     const overGrpc = await exportOverGrpc(stack.grpcPort, asProtobuf(spans), bearer(raw))
