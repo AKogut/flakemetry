@@ -70,6 +70,7 @@ export const startNotifications = (
   loadProjectChannels?: ProjectChannelLoader,
   loadProjectName?: ProjectNameLoader,
   onAttempt?: DispatcherOptions['onAttempt'],
+  fetchImpl?: typeof fetch,
 ): (() => Promise<void>) | null => {
   const channels = buildChannels(env)
   const sendEmail = emailSenderFrom(env)
@@ -91,6 +92,7 @@ export const startNotifications = (
     sendEmail,
     onError: logNotifyError,
     onAttempt,
+    fetchImpl,
   })
   const sending = new Set<Promise<unknown>>()
   const send = (event: NotificationEvent): void => {

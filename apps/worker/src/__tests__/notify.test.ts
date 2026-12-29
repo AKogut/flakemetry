@@ -3,6 +3,18 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createEventBus } from '../events'
 import { startNotifications } from '../notify'
 
+type Start = typeof startNotifications
+
+const start = (
+  events: Parameters<Start>[0],
+  env: Parameters<Start>[1],
+  loadProjectChannels?: Parameters<Start>[2],
+  loadProjectName?: Parameters<Start>[3],
+): ReturnType<Start> =>
+  startNotifications(events, env, loadProjectChannels, loadProjectName, undefined, (url, init) =>
+    global.fetch(url, init),
+  )
+
 const PUBLIC_HOST = 'https://8.8.8.8'
 const SLACK = `${PUBLIC_HOST}/slack`
 const DISCORD = `${PUBLIC_HOST}/discord`
@@ -23,7 +35,7 @@ describe('startNotifications', () => {
     }) as unknown as typeof fetch
 
     const events = createEventBus()
-    const enabled = startNotifications(events, {
+    const enabled = start(events, {
       FLAKEMETRY_SLACK_WEBHOOK: SLACK,
       FLAKEMETRY_DASHBOARD_URL: 'https://flakemetry.example.com',
     })
@@ -54,7 +66,7 @@ describe('startNotifications', () => {
     }) as unknown as typeof fetch
 
     const events = createEventBus()
-    startNotifications(
+    start(
       events,
       { FLAKEMETRY_SLACK_WEBHOOK: SLACK },
       undefined,
@@ -82,7 +94,7 @@ describe('startNotifications', () => {
     }) as unknown as typeof fetch
 
     const events = createEventBus()
-    startNotifications(events, {
+    start(events, {
       FLAKEMETRY_SLACK_WEBHOOK: SLACK,
       FLAKEMETRY_DISCORD_WEBHOOK: DISCORD,
       FLAKEMETRY_NOTIFY_EVENTS: 'quarantine_changed',
@@ -121,7 +133,7 @@ describe('startNotifications', () => {
     }) as unknown as typeof fetch
 
     const events = createEventBus()
-    startNotifications(events, {
+    start(events, {
       FLAKEMETRY_DISCORD_WEBHOOK: DISCORD,
     })
     events.emit('flaky.detected', {
@@ -160,7 +172,7 @@ describe('startNotifications', () => {
       return { ok: true, status: 200 } as Response
     }) as unknown as typeof fetch
     const events = createEventBus()
-    startNotifications(events, {}, async () => [
+    start(events, {}, async () => [
       {
         id: 'shared',
         kind: 'webhook',
@@ -195,7 +207,7 @@ describe('startNotifications', () => {
       return { ok: true, status: 200 } as Response
     }) as unknown as typeof fetch
     const events = createEventBus()
-    startNotifications(events, { FLAKEMETRY_SLACK_WEBHOOK: SLACK })
+    start(events, { FLAKEMETRY_SLACK_WEBHOOK: SLACK })
     const test = { testIdentityId: 't1', projectId: 'p1', suite: '<!channel>', params: null }
     const alert = { projectId: 'p1', suite: 'a`<!channel>', day: '2026-12-18', total: 40 }
 
@@ -220,7 +232,7 @@ describe('startNotifications', () => {
 
   it('is disabled when no channels are configured', () => {
     const events = createEventBus()
-    expect(startNotifications(events, {})).toBeNull()
+    expect(start(events, {})).toBeNull()
   })
 
   it('can wait for the messages that are still on their way', async () => {
@@ -234,7 +246,7 @@ describe('startNotifications', () => {
       return { ok: true, status: 200 } as Response
     }) as unknown as typeof fetch
     const events = createEventBus()
-    const settled = startNotifications(events, { FLAKEMETRY_SLACK_WEBHOOK: SLACK })
+    const settled = start(events, { FLAKEMETRY_SLACK_WEBHOOK: SLACK })
 
     events.emit('ai.budget.spent', { projectId: 'p1', spent: 1, budget: 1 })
     await vi.waitFor(() => expect(global.fetch).toHaveBeenCalled())

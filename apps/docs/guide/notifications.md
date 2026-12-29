@@ -44,7 +44,7 @@ Three things to know about workflows:
 
 ## Does it arrive?
 
-The page **Notifications** shows for each channel when the last message was delivered, or that the last one failed. Everybody who can open the page sees that a channel fails. Only owners and admins see the reason, such as `the server answered 404` or `no SMTP settings on the worker`. The reason never holds the address, a secret or the text of the answer. The worker's log has more.
+The page **Notifications** shows for each channel when the last message was delivered, or that the last one failed. Everybody who can open the page sees that a channel fails. Only owners and admins see the reason, such as `the server answered 404` or `no SMTP settings on the worker`. The reason never holds the address, a secret or the text of the answer. When no connection could be made, it only says `the connection failed`; the worker's log says why.
 
 Owners and admins can press **Send test** next to a channel. The worker sends the test, as it sends every other message, so it goes out from the same network and with the same mail settings. The page updates by itself.
 

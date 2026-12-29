@@ -122,6 +122,9 @@ server-side request forgery. So, for this kind and for Slack, Discord and Teams 
   not enough: a perfectly ordinary hostname can resolve to `169.254.169.254` and reach the
   cloud metadata service. Every resolved address is checked, not just the first — a name
   answering with one public and one private address would otherwise be a coin toss.
+- **The request goes to the address that was checked.** The name is looked up once, so an answer that
+  changes a moment later (DNS rebinding) has no effect. The certificate must still be valid for the
+  hostname. The worker connects by itself, so a proxy from `HTTPS_PROXY` is not used here.
 - **Public means reachable from the whole internet.** Loopback, private and link-local addresses
   are refused, and so are the ranges kept for documentation, benchmarks, multicast, broadcast and
   future use. IPv6 addresses that stand for an IPv4 one are refused too, 6to4, Teredo and
@@ -129,14 +132,13 @@ server-side request forgery. So, for this kind and for Slack, Discord and Teams 
   the IPv4 address inside is public. The same holds for an address written in the URL.
 - **Redirects are never followed.** A `302` to an internal address would defeat every check
   above, and no legitimate receiver needs one.
-- **Eight second timeout.** A receiver that never answers must not hold the worker.
+- **Eight second timeout.** It covers the name lookup, the connection and the answer. A receiver that
+  never answers must not hold the worker.
 - Response bodies are truncated and never parsed.
 
 ::: warning What this does not cover
-DNS rebinding — where the answer changes between our check and the connection — is not fully
-closed. Doing so means pinning the connection to the address that was verified, which is
-worth doing and is not done yet. If your instance runs somewhere with a metadata service or a
-reachable private network, egress-filter the worker rather than relying on this alone.
+A public address is accepted, whoever it belongs to. If a service of yours has one and trusts requests
+that come from the worker's network, egress-filter the worker rather than relying on this alone.
 :::
 
 ## The secret

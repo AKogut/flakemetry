@@ -12,6 +12,8 @@ export const PRIVATE_URL_REASON =
 export const PRIVATE_HOST_REASON =
   'the host does not resolve, or resolves to a private or reserved address'
 
+export const CONNECTION_REASON = 'the connection failed'
+
 export const timeoutReason = (ms: number): string => `no answer within ${ms / 1000} seconds`
 
 export const statusReason = (status: number): string =>
@@ -26,8 +28,6 @@ const withCode = (text: string, error: unknown): string => {
   )
   return known === undefined ? text : `${text} (${String(known)})`
 }
-
-export const connectionReason = (error: unknown): string => withCode('the connection failed', error)
 
 const NO_MAIL_SERVER = ['ECONNECTION', 'EDNS', 'ESOCKET', 'ETLS']
 
