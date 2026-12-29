@@ -27,8 +27,9 @@ The clustering in place before #221 had two defects:
 Signatures are matched by the words they share, found through an index, in plain Postgres.
 
 - Each `error_signature` row stores its tokens in `tokens TEXT[]` with a GIN index. Tokens are
-  the lower-cased words of three or more letters in the message and stack template, after hex
-  values, long hex ids and digits are removed
+  the lower-cased words of three or more letters, in any alphabet, in the message and stack
+  template, after hex values, long hex ids and digits are removed. Shorter words count in Chinese,
+  Japanese and Korean, where two characters are often a whole word
   ([`packages/core/src/clustering.ts`](../../packages/core/src/clustering.ts)).
 - Candidates are the signatures of the same project whose tokens overlap the failure's, ordered
   by the size of the overlap and then by recency, at most 200
