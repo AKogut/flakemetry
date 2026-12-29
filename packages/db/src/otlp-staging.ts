@@ -4,7 +4,7 @@ import { MAX_SPANS_PER_TRACE } from '@flakemetry/contracts'
 import type { Prisma, PrismaClient } from '@prisma/client'
 
 import { type EnqueueResult, IngestionQueue } from './queue'
-import { scrubStagedSpan, storable } from './scrub'
+import { scrubResources, scrubStagedSpan, storable } from './scrub'
 
 export const OTLP_TRANSACTION_LIMITS = { timeout: 120_000, maxWait: 15_000 }
 
@@ -176,7 +176,7 @@ export class OtlpStaging {
             run_span_at = CASE WHEN ${carriesRun} THEN COALESCE(run_span_at, now()) ELSE run_span_at END,
             declared_spans = COALESCE(declared_spans, ${input.declaredSpans}),
             idempotency_key = COALESCE(${input.idempotencyKey}, idempotency_key),
-            resources = resources || ${JSON.stringify(input.resources)}::jsonb
+            resources = resources || ${JSON.stringify(scrubResources(input.resources))}::jsonb
         WHERE id = ${row.id}::uuid
       `
       return { kind: 'staged', staged, duplicates: accepted.length - staged, excess }

@@ -36,6 +36,7 @@ That is the whole setup. The reporter derives commit, branch, PR number and CI r
 - The status Playwright gave the run, so a run that went green on a retry is passed. A test that `maxFailures` or Ctrl+C cut short is skipped
 - Errors outside the tests, such as a file that does not load or a global setup or teardown that throws, each as a failed execution called `(error outside the tests)`
 - Failure messages and stack traces as span exception events
+- The steps of a test, without what it typed: `Fill "[hidden]" getByLabel('Password')`. The same goes for the call log in an error
 - Artifact references (screenshot / video / trace) as workspace-relative paths
 - A stable identity per test that survives file moves and renames
 - Each project as its own variant when the config has more than one, so a test that fails only in WebKit is not scored against its Chromium runs

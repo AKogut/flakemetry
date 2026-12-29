@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { scrubError, scrubSecrets, scrubText } from '../scrub'
+import { isSecretName, scrubError, scrubSecrets, scrubText } from '../scrub'
 
 describe('scrubText', () => {
   it('redacts flakemetry and provider tokens', () => {
@@ -95,5 +95,29 @@ describe('scrubError', () => {
     expect(scrubbed.stack).toContain('/Users/[REDACTED]/')
     expect(scrubbed.stack).toContain('[REDACTED_TOKEN]')
     expect(scrubError({ message: 'x', stack: null }).stack).toBeNull()
+  })
+
+  it('scrubs a type that is what was thrown', () => {
+    const type = "{ user: 'a@example.com', token: 'hunter2' }"
+    expect(scrubError({ type, message: 'x' }).type).toBe(
+      "{ user: '[REDACTED_EMAIL]', token: '[REDACTED]' }",
+    )
+  })
+})
+
+describe('isSecretName', () => {
+  it.each([
+    ...['password', 'db.password', 'clientSecret', 'API_KEY', 'x-api-key', 'accessToken'],
+    ...['Authorization', 'http.request.header.authorization', 'http.request.header.cookie'],
+    ...['Set-Cookie'],
+  ])('takes what %s holds for a credential', (name) => {
+    expect(isSecretName(name)).toBe(true)
+  })
+
+  it.each([
+    ...['key', 'primaryKey', 'feature_flag.key', 'messaging.kafka.message.key', 'routing_key'],
+    ...['gen_ai.usage.input_tokens', 'token_count', 'password.length', 'cookies', 'variant', ''],
+  ])('takes what %j holds for ordinary', (name) => {
+    expect(isSecretName(name)).toBe(false)
   })
 })
