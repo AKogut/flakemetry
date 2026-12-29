@@ -48,12 +48,8 @@ spec:
             {{- if .Values.database.caBundle }}
             {{- include "flakemetry.databaseCaEnv" . | nindent 12 }}
             {{- end }}
-          {{- if .Values.database.caBundle }}
-          {{- include "flakemetry.databaseCaMount" . | nindent 10 }}
-          {{- end }}
+          {{- include "flakemetry.volumeMounts" (dict "root" $ "component" "migrate") | nindent 10 }}
           resources:
             {{- toYaml .Values.migrate.resources | nindent 12 }}
-      {{- if .Values.database.caBundle }}
-      {{- include "flakemetry.databaseCaVolume" (dict "configMap" (printf "%s-migrate-database-ca" (include "flakemetry.fullname" .))) | nindent 6 }}
-      {{- end }}
+      {{- include "flakemetry.volumes" (dict "root" $ "component" "migrate") | nindent 6 }}
 {{- end }}

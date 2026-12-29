@@ -16,15 +16,26 @@ serviceAccount:
   create: true
   name: ''
   annotations: {}
+  # Whether api, worker and web get the token of the service account. Flakemetry never calls
+  # the Kubernetes API. Some sidecar injectors do and need it, such as Vault's. An IAM role
+  # on the service account works without it. The migration job never gets the token.
+  automount: false
 
 podAnnotations: {}
+# Both apply to api, worker, web and the migration job. The images run as user 1000 by
+# themselves too. Set runAsUser and fsGroup to null where the platform chooses them, as
+# OpenShift does.
 podSecurityContext:
   runAsNonRoot: true
   runAsUser: 1000
   fsGroup: 1000
+  seccompProfile:
+    type: RuntimeDefault
+# With a read-only root file system the pods write only to an emptyDir at /tmp, and web also to
+# one for each cache of Next.js. Set it to false for a plugin that writes somewhere else.
 securityContext:
   allowPrivilegeEscalation: false
-  readOnlyRootFilesystem: false
+  readOnlyRootFilesystem: true
   capabilities:
     drop: ['ALL']
 
