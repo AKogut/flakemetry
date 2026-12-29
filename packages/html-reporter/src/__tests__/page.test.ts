@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { buildReport } from '../build-report'
 import { formatDuration, formatTick, tickStep } from '../page/format'
-import { historyText, isNewProblem } from '../page/history'
+import { historyText, isNewProblem, whyNoResult } from '../page/history'
 import { labelSides } from '../page/label-sides'
 import { barAt, layOut, MAX_LANES } from '../page/run-map'
 import { stepTree, visibleSteps } from '../page/steps'
@@ -202,6 +202,24 @@ describe('the words about the history', () => {
     const { text } = report(execution('a', 'fail'), execution('a', 'pass'))
     expect(text).toContain('It both passed and failed on commit abc1234.')
     expect(report(execution('a', 'pass'), execution('a', 'pass')).text).not.toContain('commit')
+  })
+})
+
+describe('the words about results that are not counted', () => {
+  it('say why, for each reason', () => {
+    const names = ['admin', 'guest'].map((user) => `logs in as ${user}@shop.com`)
+    const run = names.map((name) => execution(name, 'pass'))
+    const history = [runOf(run, { startedAt: at(-1000) })]
+    const built = buildReport(runOf(run), { history })
+    expect(historyText(built, built.tests[0]!)).toEqual([
+      '1 earlier run not counted: another test has the same name when private data is hidden, and nothing says which result is its own.',
+    ])
+    expect(whyNoResult(built.tests[0]!, 0)).toBe('two tests with this name')
+
+    const twoFiles = [...runOf(run.slice(0, 1)), ...runOf(run.slice(0, 1))]
+    const files = buildReport(twoFiles, { history })
+    expect(historyText(files, files.tests[0]!)[0]).toContain('this test is in more than one file')
+    expect(whyNoResult(files.tests[0]!, 0)).toBe('in more than one file')
   })
 })
 

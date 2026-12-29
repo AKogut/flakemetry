@@ -20,15 +20,19 @@ export const changedOnCommit = ({ pastRuns, run }: ReportData, test: ReportTest)
 
 export const historyText = (data: ReportData, test: ReportTest): string[] => {
   const past = (test.past ?? []).filter(({ outcome }) => outcome !== 'skipped')
-  const unclear = test.unclearRuns?.length ?? 0
-  const notCounted =
-    unclear > 0
-      ? [
-          `${plural(unclear, 'earlier run')} not counted: this test is in more than one file, and nothing says which result is its own.`,
-        ]
-      : []
+  const notCounted = [
+    { runs: test.unclearRuns, reason: 'this test is in more than one file' },
+    {
+      runs: test.sameNameRuns,
+      reason: 'another test has the same name when private data is hidden',
+    },
+  ].flatMap(({ runs = [], reason }) =>
+    runs.length > 0
+      ? `${plural(runs.length, 'earlier run')} not counted: ${reason}, and nothing says which result is its own.`
+      : [],
+  )
   if (past.length === 0) {
-    if (unclear > 0) return notCounted
+    if (notCounted.length > 0) return notCounted
     return data.pastRuns.length > 0
       ? [`Not in the ${plural(data.pastRuns.length, 'earlier run')} given to this report.`]
       : []
@@ -57,6 +61,11 @@ export const historyText = (data: ReportData, test: ReportTest): string[] => {
   const commit = changedOnCommit(data, test)
   if (commit) lines.push(`It both passed and failed on commit ${commit.slice(0, 7)}.`)
   return [...lines, ...notCounted]
+}
+
+export const whyNoResult = ({ unclearRuns, sameNameRuns }: ReportTest, run: number): string => {
+  if (unclearRuns?.includes(run)) return 'in more than one file'
+  return sameNameRuns?.includes(run) ? 'two tests with this name' : 'not in this run'
 }
 
 export const isNewProblem = (test: ReportTest): boolean =>
