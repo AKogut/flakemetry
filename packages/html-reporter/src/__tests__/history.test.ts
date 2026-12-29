@@ -69,6 +69,19 @@ describe('the folder with earlier runs', () => {
     expect(tests[0]!.past).toHaveLength(1)
   })
 
+  it('does not mix up two tests whose names it had to clean', () => {
+    const [admin, guest] = ['admin', 'guest'].map((user) => `logs in as ${user}@corp.com`)
+    const executions = [execution(guest!, 'fail'), execution(admin!, 'pass')]
+    keepRun(folder, batchOf(executions, { startedAt: new Date(STARTED.getTime() - 1000) }))
+    const { tests } = buildReport(runOf([...executions].reverse()), {
+      history: readHistory(folder),
+    })
+    expect(tests.map(({ past, sameNameRuns }) => [past, sameNameRuns])).toEqual([
+      [undefined, [0]],
+      [undefined, [0]],
+    ])
+  })
+
   it('knows an error whose details stand behind a long text', () => {
     const message = `Error: render mismatch\n${'markup '.repeat(400)}\nExpected: 5\nReceived: 6`
     const failure = execution('draws', 'fail', { error: { message } })
