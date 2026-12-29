@@ -10,7 +10,6 @@ import {
   type FlakemetryDeliveryOptions,
   lastingFailures,
   OUTSIDE_THE_TESTS,
-  type RecordedError,
   type RecordedTest,
   recordSafely,
   resolveRunContext,
@@ -31,6 +30,7 @@ import {
   deriveSuite,
   mapSteps,
   type PlaywrightStatus,
+  recordedError,
   statusFromResult,
   type SuiteNode,
 } from './mapping'
@@ -48,16 +48,11 @@ const collectAncestors = (test: TestCase): SuiteNode[] => {
 }
 
 const UNEXPECTED_PASS = 'Expected to fail, but passed.'
-
-const recordedError = ({ value, message, stack }: TestError): RecordedError => ({
-  type: value ?? undefined,
-  message: message ?? 'unknown error',
-  stack: stack ?? undefined,
-})
+const UNKNOWN_ERROR = 'unknown error'
 
 const errorOf = (result: TestResult, status: TestStatus): RecordedTest['error'] => {
   if (status !== 'fail') return null
-  if (result.error) return recordedError(result.error)
+  if (result.error) return recordedError(result.error, UNKNOWN_ERROR)
   return result.status === 'passed' ? { message: UNEXPECTED_PASS } : null
 }
 
@@ -160,7 +155,7 @@ export default class FlakemetryReporter implements Reporter {
           filePath: file ? relative(this.rootDir, file) : 'unknown',
           title: OUTSIDE_THE_TESTS,
           startedAt: at,
-          error: recordedError(error),
+          error: recordedError(error, UNKNOWN_ERROR),
         }
       }),
     )

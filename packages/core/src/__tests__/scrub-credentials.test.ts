@@ -11,6 +11,7 @@ const PLAIN = '\u001b[39m'
 
 const madeUp = (...pieces: string[]): string => pieces.join('')
 const opaque = (length: number): string => ALPHABET.repeat(2).slice(0, length)
+const hex = (length: number): string => '0123456789abcdef'.repeat(4).slice(0, length)
 const jwt = (): string => madeUp('ey', 'J', opaque(20), '.ey', 'J', opaque(30), '.', opaque(43))
 const basic = (login: string): string => `Basic ${Buffer.from(login).toString('base64')}`
 
@@ -148,6 +149,127 @@ const CREDENTIALS: [kind: string, text: string, scrubbed: string][] = [
     cutOff(JSON.stringify({ pem: pem('PRIVATE KEY') })),
     '{"pem":"[REDACTED_PRIVATE_KEY]',
   ],
+  ['an npm token', madeUp('np', 'm_', opaque(36)), '[REDACTED_TOKEN]'],
+  ['a Stripe secret key', madeUp('sk', '_live_', opaque(24)), '[REDACTED_TOKEN]'],
+  ['a Stripe restricted key', madeUp('rk', '_test_', opaque(24)), '[REDACTED_TOKEN]'],
+  ['a Stripe webhook secret', madeUp('wh', 'sec_', opaque(32)), '[REDACTED_TOKEN]'],
+  ['a Google API key', madeUp('AI', 'za', opaque(35)), '[REDACTED_TOKEN]'],
+  ['a Google access token', madeUp('ya', '29.', opaque(60)), '[REDACTED_TOKEN]'],
+  ['a Google client secret', madeUp('GOC', 'SPX-', opaque(28)), '[REDACTED_TOKEN]'],
+  ['a SendGrid key', madeUp('S', 'G.', opaque(22), '.', opaque(43)), '[REDACTED_TOKEN]'],
+  ['a Hugging Face token', madeUp('h', 'f_', opaque(34)), '[REDACTED_TOKEN]'],
+  ['a DigitalOcean token', madeUp('do', 'p_v1_', hex(64)), '[REDACTED_TOKEN]'],
+  ['a Shopify token', madeUp('shp', 'at_', hex(32)), '[REDACTED_TOKEN]'],
+  ['a PyPI token', madeUp('py', 'pi-AgE', opaque(70)), '[REDACTED_TOKEN]'],
+  ['a Docker token', madeUp('dckr', '_pat_', opaque(27)), '[REDACTED_TOKEN]'],
+  ['an Atlassian token', madeUp('ATA', 'TT3', opaque(60), '=', hex(8)), '[REDACTED_TOKEN]'],
+  ['a Linear key', madeUp('lin', '_api_', opaque(40)), '[REDACTED_TOKEN]'],
+  [
+    'a Slack webhook',
+    madeUp('POST https://hooks.slack', '.com/services/T0000AAAA/B0000BBBB/', opaque(24), ' 404'),
+    'POST https://hooks.slack.com/services/[REDACTED] 404',
+  ],
+  [
+    'a Discord webhook',
+    madeUp('https://discord', '.com/api/webhooks/123456789012345678/', opaque(68)),
+    'https://discord.com/api/webhooks/123456789012345678/[REDACTED]',
+  ],
+  [
+    'a Teams webhook',
+    madeUp('https://acme.webhook.office', '.com/webhookb2/', hex(32), '@', hex(32), '/Incoming/x'),
+    'https://acme.webhook.office.com/webhookb2/[REDACTED]',
+  ],
+  [
+    'a signed Azure address',
+    `https://acme.blob.core.windows.net/c/b?sv=2022-11-02&sig=${opaque(43)}%3D&se=2027`,
+    'https://acme.blob.core.windows.net/c/b?sv=2022-11-02&sig=[REDACTED]&se=2027',
+  ],
+  [
+    'a signed S3 address in JSON',
+    String.raw`{"url":"https://b.s3.amazonaws.com/k?X-Amz-Date=20261229\u0026X-Amz-Signature=${hex(64)}"}`,
+    String.raw`{"url":"https://b.s3.amazonaws.com/k?X-Amz-Date=20261229\u0026X-Amz-Signature=[REDACTED]"}`,
+  ],
+  [
+    'a Telegram bot address',
+    madeUp('https://api.telegram.org/bo', 't123456789:', opaque(35), '/sendMessage'),
+    'https://api.telegram.org/bot123456789:[REDACTED]/sendMessage',
+  ],
+  [
+    'a token as the user of a URL',
+    `git clone https://${opaque(30)}@git.example.com/a/b`,
+    'git clone https://[REDACTED]@git.example.com/a/b',
+  ],
+  [
+    'cookies that are sent',
+    `Cookie: sid=${opaque(30)}; theme=dark\nAccept: */*`,
+    'Cookie: sid=[REDACTED]; theme=[REDACTED]\nAccept: */*',
+  ],
+  [
+    'a cookie that is set',
+    `Set-Cookie: sid=${opaque(30)}; Path=/; Max-Age=60; HttpOnly`,
+    'Set-Cookie: sid=[REDACTED]; Path=/; Max-Age=60; HttpOnly',
+  ],
+  [
+    'cookies in JSON',
+    `{"set-cookie":["sid=${opaque(30)}; Path=/"],"cookie":"a=1; b=2"}`,
+    '{"set-cookie":["sid=[REDACTED]; Path=/"],"cookie":"a=[REDACTED]; b=[REDACTED]"}',
+  ],
+  [
+    'a list of cookies',
+    `'set-cookie': [\n  'sid=${opaque(30)}; Path=/',\n  'csrf=${opaque(20)}'\n ], date: 'a=b'`,
+    "'set-cookie': [\n  'sid=[REDACTED]; Path=/',\n  'csrf=[REDACTED]'\n ], date: 'a=b'",
+  ],
+  [
+    'a login for curl',
+    `Command failed: curl -s -u admin:${PASSWORD} https://api.test/v1`,
+    'Command failed: curl -s -u admin:[REDACTED] https://api.test/v1',
+  ],
+  [
+    'a login for curl on the next line',
+    `curl https://api.test \\\n  --user "admin:my ${PASSWORD}"`,
+    'curl https://api.test \\\n  --user "admin:[REDACTED]"',
+  ],
+  [
+    'options of a command',
+    `mysqldump --user=root --password ${PASSWORD} --api-key '${PASSWORD}' shop`,
+    "mysqldump --user=root --password [REDACTED] --api-key '[REDACTED]' shop",
+  ],
+  [
+    'an option of only letters at the end',
+    `"deploy --token ${LETTERS}"`,
+    '"deploy --token [REDACTED]"',
+  ],
+  ['an XML element', `<password>${PASSWORD}</password>`, '<password>[REDACTED]</password>'],
+  [
+    'an XML element with a namespace, an attribute and CDATA',
+    `<wsse:Password Type="Text"><![CDATA[${PASSWORD}]]></wsse:Password>`,
+    '<wsse:Password Type="Text"><![CDATA[[REDACTED]]]></wsse:Password>',
+  ],
+  [
+    'a key in an XML answer',
+    `<SecretAccessKey>${opaque(40)}</SecretAccessKey>`,
+    '<SecretAccessKey>[REDACTED]</SecretAccessKey>',
+  ],
+  [
+    'an authorization with a scheme of its own',
+    `authorization: token ${opaque(40)}1`,
+    'authorization: token [REDACTED_TOKEN]',
+  ],
+  [
+    'a token whose rest is in another colour',
+    madeUp(RED, 'gh', 'p_', opaque(18), PLAIN, opaque(18), ' is refused'),
+    `${RED}[REDACTED_TOKEN] is refused`,
+  ],
+  [
+    'a token whose prefix is in two colours',
+    madeUp('got ', RED, 'g', PLAIN, 'hp_', opaque(36)),
+    `got ${RED}[REDACTED_TOKEN]`,
+  ],
+  [
+    'a value with one letter in another colour',
+    `password=hun${RED}t${PLAIN}er2 for ${RED}bob${PLAIN}`,
+    `password=[REDACTED] for ${RED}bob${PLAIN}`,
+  ],
 ]
 
 const NAMES = [
@@ -234,6 +356,26 @@ const ORDINARY: [kind: string, text: string][] = [
     ),
   ],
   ['a marker alone', madeUp('expected -----BEG', 'IN PRIVATE KEY-----, got an empty file')],
+  ['npm variables', 'npm_config_user_agent npm_lifecycle_event npm_package_devDependencies_vitest'],
+  ['a package name', 'pypi-publish-action hf_transfer_is_not_installed_in_this_environment'],
+  ['a user of a database', 'postgres://postgres@localhost:5432/shop, ssh://git@github.com/a/b'],
+  ['a clone over https', 'fatal: could not read from https://git@github.com/acme/shop.git'],
+  ['a versioned script', 'https://unpkg.com/vue@3 and https://esm.sh/react@19.1.0/client'],
+  ['a missing cookie', 'cookie: missing, Set-Cookie header is absent, expected cookie to be set'],
+  ['attributes of a cookie', 'cookie: SameSite=None must be Secure'],
+  ['a user and a group', 'docker run -u 1000:1000 node, curl -u admin https://api.test'],
+  ['a warning of Docker', 'Using --password via the CLI is insecure. Use --password-stdin.'],
+  [
+    'the usage of a command',
+    'usage: app [--token TOKEN] [--password <value>]\n  --token string  API',
+  ],
+  ['a missing option', "error: option '--token <token>' argument missing, or --password flag."],
+  ['a component', '<AuthToken> is not rendered inside <TokenProvider>'],
+  ['an empty element', '<password></password><token>undefined</token><Token><Value/></Token>'],
+  ['a label in markup', '<label for="password">Password</label>'],
+  ['a short signature', 'GET /download?sig=invalid 403'],
+  ['a routing key', 'no queue for routing_key=orders.created'],
+  ['colours in a word', `expect${RED}ed${PLAIN} 3 tok${RED}ens${PLAIN} in ${RED}key${PLAIN}board`],
   ['class names', 'sk-fading-circle sk-loading-spinner-container glass-morphism-container-wide'],
 ]
 
@@ -266,6 +408,8 @@ describe('the credentials an error can hold', () => {
       ...['token', 'password', 'apiKey', 'API_KEY', 'key', 'authorization', 'Bearer', 'basic'],
       ...['=', ':', ': ', ' = ', '==', '=>', '"', "'", '\\', '\\"', ' ', '\n', ',', '{', '}', '['],
       ...['//', '@', '-', '.', 'is', 'null', PASSWORD, RED, opaque(20), jwt(), basic('a:b')],
+      ...['cookie', '; ', 'curl', ' -u ', '--token ', '<password>', '</', 'https://', '&sig='],
+      ...[madeUp('gh', 'p_'), madeUp('np', 'm_'), '[REDACTED]', ']]>'],
     ]
     fc.assert(
       fc.property(fc.array(fc.constantFrom(...pieces), { maxLength: 14 }), (parts) => {
@@ -362,6 +506,30 @@ describe('hostile text', () => {
     ['a private key without an end', fill('a', madeUp('-----BEG', 'IN PRIVATE KEY-----'))],
     ['hyphens in a private key', fill('-a', madeUp('-----BEG', 'IN PRIVATE KEY-----'))],
     ['line breaks in a private key', fill('\n', madeUp('-----BEG', 'IN PRIVATE KEY-----'))],
+    ['colours between letters', fill('a\u001b[1m')],
+    ['long colours', fill('\u001b[38;2;255;100;100;1m', 'a')],
+    ['colours after a secret', fill('\u001b[1ma', 'token=a')],
+    ['cookies', fill('cookie: a=')],
+    ['names of cookies', fill('cookie:')],
+    ['spaces after a cookie', fill(' ', 'cookie:')],
+    ['pairs in a cookie', fill('a=b;', 'cookie: ')],
+    ['lists of cookies', fill('cookie:["')],
+    ['curl commands', fill('curl -u ')],
+    ['a login for curl without an end', fill('=', 'curl -u')],
+    ['spaces after a login for curl', fill(' ', 'curl -u')],
+    ['options', fill('--token ')],
+    ['one long option', fill('-token')],
+    ['spaces after an option', fill(' ', '--token')],
+    ['an option before many spaces', fill(' ', '--token a')],
+    ['elements', fill('<token>')],
+    ['spaces in an element', fill(' ', '<token>')],
+    ['one long element', fill('token', '<')],
+    ['an element without an end', fill('a ', '<token>')],
+    ['users of URLs', fill('https://a')],
+    ['webhooks', fill('hooks.slack.com/services/')],
+    ['signatures', fill('&sig=')],
+    ['bots', fill('/bot1')],
+    ['keys in two parts', fill(madeUp('S', 'G.', opaque(16), '-'))],
     ['backslashes in a private key', fill('\\', madeUp('-----BEG', 'IN PRIVATE KEY-----'))],
   ])('takes time in proportion to its length: %s', (_kind, textOf) => {
     expect(growthOf(scrubText, textOf)).toBeLessThan(MOST_GROWTH)

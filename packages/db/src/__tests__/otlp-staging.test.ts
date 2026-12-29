@@ -140,6 +140,44 @@ describe.skipIf(!hasDb)('OtlpStaging', () => {
     })
   })
 
+  it('stages no credential from the name of a span, an attribute or a resource', async () => {
+    const tenant = await seedProject()
+    const part = span(1)
+    const attribute = (key: string, stringValue: string) => ({ key, value: { stringValue } })
+    const received = (url: string, password: string, command: string): ReceiveInput =>
+      input(
+        tenant,
+        [
+          {
+            ...part,
+            span: {
+              spanId: part.spanId,
+              name: `GET ${url}`,
+              attributes: [
+                attribute('test.title', 'logs in with password=wrong'),
+                attribute('url.full', url),
+                attribute('db.password', password),
+              ],
+            },
+          },
+        ],
+        { resources: { r1: [attribute('process.command_line', command)] } },
+      )
+    const scrubbed = received(
+      'https://[REDACTED]@api.test/',
+      '[REDACTED]',
+      'node a.js --token [REDACTED]',
+    )
+
+    await new OtlpStaging(prisma).receive(
+      received('https://bob:hunter2@api.test/', 'correct horse', 'node a.js --token hunter2'),
+    )
+
+    const staged = await prisma.otlpStagedSpan.findFirstOrThrow()
+    expect(staged.span).toEqual(scrubbed.spans[0]!.span)
+    expect((await traceRow(tenant.projectId)).resources).toEqual(scrubbed.resources)
+  })
+
   it('assembles every staged span once the grace period after the run span has passed', async () => {
     const tenant = await seedProject()
     const staging = new OtlpStaging(prisma)
