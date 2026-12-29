@@ -15,17 +15,18 @@ git clone https://github.com/AKogut/flakemetry.git
 cd flakemetry
 pnpm install
 pnpm build
+cp .env.example .env
+echo "AUTH_SECRET=$(openssl rand -base64 32)" >> .env
 docker compose up -d postgres
 ```
 
+Compose reads the whole file also for one service, so it asks for `AUTH_SECRET` here already.
+
 That is enough for every package's tests. To run the whole product (API, worker, dashboard,
-object store) the way a user does:
+object store) the way a user does, seeded with the demo dataset:
 
 ```bash
-cp .env.example .env
-echo "AUTH_SECRET=$(openssl rand -base64 32)" >> .env
 pnpm stack:up
-pnpm demo
 ```
 
 The dashboard signs in through GitHub, and through an OpenID Connect provider when one is set
