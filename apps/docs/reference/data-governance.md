@@ -76,8 +76,11 @@ end, is recorded as `failed` with the reason.
 Credentials that a test prints in an error, such as tokens, keys, passwords and logins in URLs, are
 taken out before the message and the stack are stored. They are found by their shape, or by the name
 in front of them: one that ends in `SECRET`, `KEY`, `TOKEN` or `PASSWORD` and is followed by `=` or
-`:`. Names such as `primaryKey` and `cacheKey` do not count, unless they are in capitals. A secret
-that looks like an ordinary word and has no such name stays. Email addresses, IP addresses and user
+`:`. Names such as `primaryKey` and `cacheKey` do not count, unless they are in capitals. Such a name
+also counts as an option of a command, `--password value`, and as an XML element. The values of
+cookies, the password that `curl` is given with `-u`, the signature of a signed URL and the secret
+part of a Slack, Discord, Teams or Telegram URL are taken out as well. A secret that looks like an
+ordinary word and has no such name stays. Email addresses, IP addresses and user
 names in home paths are kept, because they often say why a test failed. Test titles and file paths
 are stored as they are. What a model is sent has all of these removed, as
 [AI root-cause analysis](/concepts/ai-rca#what-the-model-is-sent) describes.
