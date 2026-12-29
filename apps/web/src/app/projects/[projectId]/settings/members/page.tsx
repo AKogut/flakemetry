@@ -21,13 +21,11 @@ import {
   removeMemberFromWorkspace,
   updateMemberRole,
 } from '@/lib/actions/members'
+import { formatDay } from '@/lib/format'
 import { requireUser } from '@/lib/session'
 import { requireProjectAccess } from '@/lib/tenant'
 
 const prisma = getPrismaClient()
-
-const formatDate = (date: Date): string =>
-  new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', year: 'numeric' }).format(date)
 
 export default async function MembersPage({ params }: { params: Promise<{ projectId: string }> }) {
   const { projectId } = await params
@@ -134,7 +132,7 @@ export default async function MembersPage({ params }: { params: Promise<{ projec
                     member.role
                   )}
                 </td>
-                <td className="muted nowrap">{formatDate(member.joinedAt)}</td>
+                <td className="muted nowrap">{formatDay(member.joinedAt)}</td>
                 {canManage ? (
                   <td style={{ textAlign: 'right' }}>
                     {canRemove(member.role) ? (
@@ -326,7 +324,7 @@ export default async function MembersPage({ params }: { params: Promise<{ projec
                   <tr key={invitation.id}>
                     <td className="name">{invitation.email}</td>
                     <td>{invitation.role}</td>
-                    <td className="muted nowrap">{formatDate(invitation.expiresAt)}</td>
+                    <td className="muted nowrap">{formatDay(invitation.expiresAt)}</td>
                     <td style={{ textAlign: 'right' }}>
                       <form action={cancelInvitation}>
                         <input type="hidden" name="projectId" value={projectId} />

@@ -81,6 +81,18 @@ for (const query of ['cursor=foo', 'cursor=a&cursor=b', 'branch=a&branch=b', 'br
   })
 }
 
+test('a branch without runs is named and does not read as an empty project', async ({
+  page,
+  seeded,
+}) => {
+  await page.goto(`${seeded.project}/runs?branch=never-ran`)
+
+  await expect(page.getByText('No runs of never-ran.')).toBeVisible()
+  await expect(page.getByText('No runs yet.')).toHaveCount(0)
+  await page.getByRole('link', { name: 'clear' }).click()
+  await expect(page.getByRole('row').nth(1)).toBeVisible()
+})
+
 test('older runs are a page away', async ({ page, seeded }) => {
   await page.goto(`${seeded.project}/runs`)
   const newest = await page.getByRole('row').nth(1).textContent()
