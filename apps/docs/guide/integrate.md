@@ -116,6 +116,9 @@ export const config: WebdriverIO.Config = {
 npm i -D @flakemetry/playwright-reporter   # or vitest-reporter / jest-reporter / wdio-reporter
 ```
 
+With version 1.2.6 of the Playwright reporter or an older one, name a reporter for the terminal as
+well, or Playwright prints nothing: `reporter: [['list'], ['@flakemetry/playwright-reporter']]`.
+
 Then run the suite with the endpoint and token in the environment:
 
 ```bash

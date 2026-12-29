@@ -18,6 +18,8 @@ export default defineConfig({
 })
 ```
 
+Playwright still prints the results in the terminal. With version 1.2.6 of the reporter or an older one it does not, so name a reporter for the terminal as well: `reporter: [['list'], ['@flakemetry/playwright-reporter']]`.
+
 Set the endpoint and token in CI:
 
 ```bash

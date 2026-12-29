@@ -10,6 +10,7 @@
     "exit-codes": "node exit-codes.mjs",
     "html-report": "node html-report.mjs",
     "verdicts": "node verdicts.mjs",
+    "terminal": "node terminal.mjs",
     "smoke:playwright": "playwright test",
     "smoke:playwright-projects": "playwright test --config playwright.projects.config.ts",
     "smoke:vitest": "vitest run",
