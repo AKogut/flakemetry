@@ -44,7 +44,7 @@ These are accepted and validated, and nothing reads them. Each setting lives on 
 | `quarantine.enabled` | Allow automatic quarantining of flaky tests | **Auto-quarantine**, or `FLAKEMETRY_QUARANTINE_ENABLED` |
 | `quarantine.cooldownRuns` | Clean runs required before automatic un-quarantine | **Quarantine cooldown (runs)**, or `FLAKEMETRY_QUARANTINE_COOLDOWN_RUNS` |
 | `ai.rca` | Enable AI root-cause analysis | **AI root-cause analysis**, or `FLAKEMETRY_AI_RCA` |
-| `ai.dailyTokenBudget` | Per-project daily LLM token cap, counted per UTC day, unreadable answers included; RCA pauses when it is spent, and `0` turns RCA off | **Daily LLM token budget**, or `FLAKEMETRY_AI_DAILY_TOKEN_BUDGET` |
+| `ai.dailyTokenBudget` | Per-project daily LLM token cap, counted per UTC day, unreadable answers included; RCA pauses when it is spent or when the next request needs more than what is left, and `0` turns RCA off | **Daily LLM token budget**, or `FLAKEMETRY_AI_DAILY_TOKEN_BUDGET` |
 | `ignore` | Glob patterns of test files excluded from analysis | No equivalent. Every test that reports is analysed |
 | `retention.rawDays` | Days raw executions are kept; rollups live longer | **Execution retention (days)**, or `FLAKEMETRY_EXECUTION_RETENTION_DAYS` |
 
@@ -224,6 +224,10 @@ none counts as spending nothing against the daily budget.
 
 Spend is bounded by `ai.dailyTokenBudget` per project, and only genuinely new error
 signatures reach the model at all; a failure whose signature already has an analysis shows that one.
+A long error is cut before it is sent, and a request that needs more tokens than are left of the
+budget is not sent. The longest request in English is about 14,000 tokens, and one in another
+script can be larger. A failure whose request is larger than the budget of a whole day stays
+without an analysis, and its test page says so.
 
 When the budget runs out, the worker emits `ai_budget_spent` — subscribe to it on any
 notification channel, including email, and the day analysis stops is a day someone hears

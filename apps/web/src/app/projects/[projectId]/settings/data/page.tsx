@@ -156,9 +156,9 @@ export default async function DataPage({
           </tbody>
         </table>
         <p className="muted" style={{ fontSize: '0.85rem', marginBottom: 0 }}>
-          The token budget stops root-cause analysis for the day when it runs out. Without this line
-          a project that quietly stopped analysing looks exactly like one that had nothing to
-          analyse.
+          The token budget stops root-cause analysis for the day when it runs out, or when the next
+          request needs more than what is left. Without this line a project that quietly stopped
+          analysing looks exactly like one that had nothing to analyse.
         </p>
       </div>
 

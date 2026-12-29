@@ -8,6 +8,7 @@ import {
   getExecutionCluster,
   getExecutionRca,
   getFlakeBisect,
+  getMissingAnalysis,
   getParamBuckets,
   getRcaFeedback,
   getTest,
@@ -21,6 +22,7 @@ import { notFound } from 'next/navigation'
 import { ActionForm, FormSelect } from '@/components/action-form'
 import { FailurePanel } from '@/components/failure-panel'
 import { ParamsChip } from '@/components/params-chip'
+import { RcaMissing } from '@/components/rca-missing'
 import { RcaPanel } from '@/components/rca-panel'
 import { ReasonCodes, ScoreBadge } from '@/components/score'
 import { Sparkline } from '@/components/sparkline'
@@ -89,6 +91,10 @@ export default async function TestDetailPage({
     ? await getExecutionRca(prisma, projectId, selected.executionId, TEST_HISTORY_LIMIT)
     : null
   const rcaReport = rca?.report ?? null
+  const missingAnalysis =
+    selected && !rcaReport
+      ? await getMissingAnalysis(prisma, projectId, selected.executionId)
+      : null
   const rcaFeedback =
     rcaReport && user && isMember && canContribute(access.role)
       ? await getRcaFeedback(prisma, rcaReport.id, user.id).then((existing) => ({
@@ -589,6 +595,12 @@ export default async function TestDetailPage({
             occurrence={rcaOccurrence}
             knownIssue={rca?.knownIssue ?? null}
           />
+        </div>
+      ) : null}
+
+      {missingAnalysis ? (
+        <div style={{ marginBottom: '1.25rem' }}>
+          <RcaMissing missing={missingAnalysis} />
         </div>
       ) : null}
 

@@ -558,6 +558,9 @@ model ErrorSignature {
   analysisAfter   DateTime? @map("analysis_after")
   unusedAnswers   Int      @default(0) @map("unused_answers")
   failedRequests  Int      @default(0) @map("failed_requests")
+  refusedRequests Int      @default(0) @map("refused_requests")
+  refusedBy       String?  @map("refused_by")
+  oversizedRequest Int?    @map("oversized_request")
 
   project          Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
   cluster          ErrorCluster?     @relation(fields: [clusterId], references: [id], onDelete: SetNull)
