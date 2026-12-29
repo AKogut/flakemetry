@@ -42,10 +42,12 @@ every push to `main` that touches `apps/docs/**` or `docs/**`.
 The site at the root follows `main`. Each release also keeps a copy of the documentation as
 it was when the release went out, under `/v/<YYYY-MM-DD>/`.
 
-- When a version pull request is merged, [`release.yml`](../../.github/workflows/release.yml)
-  calls [`docs-snapshot.yml`](../../.github/workflows/docs-snapshot.yml). It builds the site
-  with `DOCS_VERSION` set, stores the result under `v/<date>/` on the `docs-snapshots` branch,
-  and redeploys.
+- Every release goes through [`product-release.yml`](../../.github/workflows/product-release.yml):
+  [`release.yml`](../../.github/workflows/release.yml) calls it when a version pull request is
+  merged, and a release of the server is started there by hand. It calls
+  [`docs-snapshot.yml`](../../.github/workflows/docs-snapshot.yml), which builds the site with
+  `DOCS_VERSION` set, stores the result under `v/<date>/` on the `docs-snapshots` branch, and
+  redeploys.
 - [`docs.yml`](../../.github/workflows/docs.yml) builds `main` with `DOCS_SNAPSHOTS` listing
   what that branch holds, which fills the version menu and the `/versions` page, then copies
   the stored snapshots next to it.

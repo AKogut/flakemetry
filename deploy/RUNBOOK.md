@@ -250,6 +250,20 @@ database is as it was then too, but the services stay stopped: bring the stack u
 compare: a dump that loaded without error and a dump that carried the data are different
 claims, and only counts tell them apart.
 
+The script does not touch the artifacts. When the bucket was lost too, put the copy that
+`FLAKEMETRY_BACKUP_MIRROR` made back into it:
+
+```bash
+${FLAKEMETRY_COMPOSE:-docker compose} run --rm -T \
+  -v /var/backups/flakemetry/artifacts:/mirror:ro --entrypoint /bin/sh createbuckets -c '
+    mc alias set local http://minio:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null &&
+    mc mb --ignore-existing "local/$S3_BUCKET" &&
+    mc mirror /mirror "local/$S3_BUCKET"'
+```
+
+It adds what is missing and overwrites nothing. The store takes the files for new ones, so
+retention counts their days from now, and it no longer knows their content type.
+
 ### The drill
 
 `.github/workflows/backup.yml` runs the whole path on every change: boot, write a marker

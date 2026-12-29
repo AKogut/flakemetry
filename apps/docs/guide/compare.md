@@ -310,8 +310,9 @@ Test Engine also splits tests across parallel jobs
 
 The runner features judge one run at a time. GitLab and CircleCI look back 14 days. Flakemetry's
 reporters record a test that passed on a retry as flaky, so these retries become the pass-on-rerun
-evidence in its score ([Flaky scoring](/concepts/flaky-scoring#reason-codes)). The Playwright and
-WebdriverIO reporters also keep every attempt as an execution of its own.
+evidence in its score ([Flaky scoring](/concepts/flaky-scoring#reason-codes)). They also keep every
+attempt as an execution of its own, with its error. Jest gives the errors of the earlier attempts
+only with `logErrorsBeforeRetry` ([Reporters](/guide/reporters#jest)).
 
 ## When Flakemetry is the wrong choice
 

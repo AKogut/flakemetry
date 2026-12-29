@@ -15,7 +15,7 @@ npm i -D @flakemetry/jest-reporter
 ## Usage
 
 ```js
-// jest.config.js
+// jest.config.mjs
 export default {
   reporters: ['default', '@flakemetry/jest-reporter'],
 }

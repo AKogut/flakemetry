@@ -35,6 +35,7 @@ export default defineConfig({
 ```
 
 ```js [Jest]
+// jest.config.mjs
 export default {
   reporters: ['default', '@flakemetry/html-reporter/jest'],
 }
