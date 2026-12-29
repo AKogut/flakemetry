@@ -22,6 +22,8 @@ git clone https://github.com/AKogut/flakemetry.git
 cd flakemetry
 pnpm install
 pnpm build
+cp .env.example .env
+echo "AUTH_SECRET=$(openssl rand -base64 32)" >> .env
 docker compose up -d postgres
 ```
 

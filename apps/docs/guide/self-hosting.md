@@ -22,7 +22,17 @@ The dashboard is on [localhost:3000](http://localhost:3000) and the ingestion AP
 [localhost:4000](http://localhost:4000), seeded with demo runs.
 
 The demo dataset is only written when the database is empty, so restarting the stack keeps
-everything you have ingested. Use `pnpm demo` when you do want a clean slate.
+everything you have ingested. Use [`pnpm demo`](#see-it-in-60-seconds) when you do want a clean
+slate.
+
+When a port is taken, change it in `.env` together with the address that names it:
+
+| Port | Address |
+| --- | --- |
+| `WEB_PORT` | `AUTH_URL`, and the callback of the OAuth app below |
+| `API_PORT` | `FLAKEMETRY_PUBLIC_API_URL`, for the badges |
+| `MINIO_PORT` | `FLAKEMETRY_S3_PUBLIC_ENDPOINT`, for uploads and for the files a page shows |
+| `POSTGRES_PORT` | `DATABASE_URL`, for the commands you run outside the containers |
 
 ## GitHub sign-in
 
@@ -32,14 +42,8 @@ Sign-in uses GitHub OAuth. Create an OAuth app with callback
 
 ## See it in 60 seconds
 
-Load the demo dataset — one project's worth of history with a stable test, two flaky
-tests, and a regression that AI RCA explains:
-
-```bash
-pnpm demo   # resets the database and seeds the demo dataset in one command
-```
-
-Then walk the story in the dashboard:
+The stack starts with the demo dataset — one project's worth of history with a stable test, two
+flaky tests, and a regression that AI RCA explains. Walk the story in the dashboard:
 
 1. **Flaky board** — the tests that have flaked or failed, ranked by a transparent score, worst
    first.
@@ -47,6 +51,18 @@ Then walk the story in the dashboard:
    pass-on-rerun · …).
 3. **RCA panel** — the `orders` regression, explained with a likely cause and a suggested
    fix.
+
+To go back to that dataset later, run this in the folder of the repository. It needs Node 22.18 or
+later and pnpm:
+
+```bash
+pnpm install
+export DATABASE_URL="postgresql://flakemetry:flakemetry@localhost:5432/flakemetry?schema=public"
+pnpm demo
+```
+
+`pnpm demo` deletes everything you have ingested, and the projects with their tokens. The members of
+the workspace keep their access and their roles. Teams and open invitations go.
 
 ## Point an OpenTelemetry exporter at it
 
