@@ -8,6 +8,7 @@ import {
   candidatesOf,
   COLLECTORS,
   conclusionOf,
+  isOwnRun,
   JOBS,
   takeFirstPerSource,
 } from './lib/collectors.mjs'
@@ -104,7 +105,7 @@ const collectRunsWithoutTests = (project, known) => {
   const { workflow_runs: runs } = api(
     `repos/${project.repo}/actions/workflows/${rule.workflow}/runs?branch=main&status=completed&per_page=${LOOKBACK_RUNS}`,
   )
-  for (const run of runs) {
+  for (const run of runs.filter(isOwnRun)) {
     const { jobs } = api(`repos/${project.repo}/actions/runs/${run.id}/jobs?per_page=50`)
     for (const job of jobs) {
       const variant = rule.variantOf(job)
