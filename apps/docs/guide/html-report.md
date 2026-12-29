@@ -94,6 +94,10 @@ npx @flakemetry/cli report --suite "Chrome=now/chrome" --suite "Firefox=now/fire
   --history "Chrome=old/chrome" --history "Firefox=old/firefox"
 ```
 
+When a GitHub Actions job downloads the earlier results, name the event of their runs too, for example
+`gh run list --branch main --event schedule`. The branch alone also matches a pull request from a fork
+whose branch has that name.
+
 Files with one CI run id count as one run. JUnit XML and the output of `xcresulttool` have no such
 id. They belong to the run whose reporter files are in the same folder, or the nearest folder above,
 so keep each earlier run in a folder of its own:
