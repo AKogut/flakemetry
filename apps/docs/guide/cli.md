@@ -9,6 +9,9 @@ and `--token` override them on every command but `doctor` and `config`, which re
 environment and `flakemetry.yml` give. `flakemetry report` and `flakemetry discord` use
 neither: they talk to no Flakemetry server.
 
+When Flakemetry is served under a path of a shared address, put the path in the endpoint, as in
+`https://tools.example.com/flakemetry`. Every command and every reporter keeps it.
+
 ## `flakemetry run -- <command>`
 
 Runs a test command, sends its results with their screenshots, videos and traces, and exits with

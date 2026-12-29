@@ -22,10 +22,22 @@ export const NOT_FROM_FLAKEMETRY = {
   hint: 'check FLAKEMETRY_ENDPOINT, a proxy or a login page may answer in its place',
 }
 
-const addressOf = ({ endpoint, path, query = {} }: ServerRequest): string | null => {
-  if (!URL.canParse(path, endpoint)) return null
-  const url = new URL(path, endpoint)
+export const WRONG_ENDPOINT = {
+  reason: 'the endpoint is not an http or https address',
+  hint: 'write it in full, as in https://flakemetry.example.com',
+}
+
+export const addressOf = (
+  endpoint: string,
+  path: string,
+  query: ServerRequest['query'] = {},
+): string | null => {
+  if (!URL.canParse(endpoint)) return null
+  const url = new URL(endpoint)
   if (!/^https?:$/.test(url.protocol)) return null
+  url.pathname = `${url.pathname.replace(/(?<!\/)\/+$/, '')}${path}`
+  url.search = ''
+  url.hash = ''
   for (const [name, value] of Object.entries(query)) {
     if (value !== undefined) url.searchParams.set(name, value)
   }
@@ -36,15 +48,8 @@ export const askServer = async <T>(
   request: ServerRequest,
   read: (response: Response) => Promise<T>,
 ): Promise<T | NoAnswer> => {
-  const url = addressOf(request)
-  if (!url) {
-    return {
-      ok: false,
-      why: 'wrong endpoint',
-      reason: 'the endpoint is not an http or https address',
-      hint: 'write it in full, as in https://flakemetry.example.com',
-    }
-  }
+  const url = addressOf(request.endpoint, request.path, request.query)
+  if (!url) return { ok: false, why: 'wrong endpoint', ...WRONG_ENDPOINT }
 
   const { token, json, timeoutMs, fetchImpl } = request
   const authorization = `Bearer ${token}`
