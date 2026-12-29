@@ -95,8 +95,8 @@ const didFailWithoutTest = (
 
 const durationOf = (files: readonly ResultFile[]): number => {
   const clocks = files.flatMap((file) => file.clock ?? [])
-  const finishedAt = Math.max(0, ...clocks.map((clock) => clock.finishedAt))
-  const startedAt = Math.min(finishedAt, ...clocks.map((clock) => clock.startedAt))
+  const finishedAt = clocks.reduce((end, clock) => Math.max(end, clock.finishedAt), 0)
+  const startedAt = clocks.reduce((start, clock) => Math.min(start, clock.startedAt), finishedAt)
   return files
     .filter((file) => file.clock === null)
     .flatMap((file) => file.attempts)

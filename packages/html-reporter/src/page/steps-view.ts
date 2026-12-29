@@ -23,7 +23,10 @@ export const stepsView = ({
   if (spans.length === 0) return null
 
   const roots = stepTree(spans)
-  const total = Math.max(1, durationMs, ...spans.map((span) => span.startMs + span.durationMs))
+  const total = spans.reduce(
+    (end, span) => Math.max(end, span.startMs + span.durationMs),
+    Math.max(1, durationMs),
+  )
   const toggled = new Map<number, boolean>()
   const isOpen = (node: StepNode): boolean =>
     toggled.get(node.index) ?? (node.holdsFailure || spans.length <= OPEN_WHEN_FEW)

@@ -77,6 +77,9 @@ const whyMissing = (error: unknown): string => {
   return code === 'ENOENT' ? 'the file is not there' : 'the file could not be copied'
 }
 
+const whyRefused = (error: unknown): string =>
+  error instanceof Error && !('code' in error) ? plainErrorText(error.message) : whyMissing(error)
+
 const artifactCopier = (
   outputDir: string,
   checkArtifact: WriteReportOptions['checkArtifact'],
@@ -96,6 +99,10 @@ const artifactCopier = (
     if (known) return { ...about, href: known }
     try {
       checkArtifact?.(file)
+    } catch (error) {
+      return { ...about, missing: whyRefused(error) }
+    }
+    try {
       const stats = statSync(file)
       if (!stats.isFile()) return { ...about, missing: 'it is not a file' }
       const limit = isText(type) ? MAX_TEXT_BYTES : MAX_ARTIFACT_BYTES

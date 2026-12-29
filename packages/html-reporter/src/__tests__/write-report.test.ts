@@ -69,12 +69,14 @@ describe('the files next to a report', () => {
   })
 
   it('stay where they are when the check refuses them or nobody wants them', () => {
-    const refuse = (): never => {
-      throw new Error('outside')
+    const refuse = (reason: object) => (): never => {
+      throw Object.assign(new Error('it is not yours'), reason)
     }
-    expect(write([png], { checkArtifact: refuse })![0]!.missing).toBe(
-      'the file could not be copied',
-    )
+    const whyMissing = (reason: object) =>
+      write([png], { checkArtifact: refuse(reason) })![0]!.missing
+    expect(whyMissing({})).toBe('it is not yours')
+    expect(whyMissing({ code: 'EACCES' })).toBe('the file could not be copied')
+    expect(whyMissing({ code: 'ENOENT' })).toBe('the file is not there')
     expect(write([png], { artifacts: false })![0]!.missing).toBe('it was not copied')
     expect(existsSync(join(root, 'report/artifacts'))).toBe(false)
   })

@@ -133,7 +133,7 @@ const start = (data: ReportData): void => {
   const showDetail = (): void => {
     const index = chosen()
     document.body.classList.toggle('reading', view.test !== null && index !== null)
-    detail.replaceChildren(
+    const shownTest =
       index === null
         ? overviewView(data, hrefOf)
         : detailView(data, index, view.tryNumber, {
@@ -145,8 +145,8 @@ const start = (data: ReportData): void => {
             linkOf: (of, tryNumber) =>
               location.href.replace(/#.*$/, '') +
               formatView({ ...view, test: data.tests[of]!.id, tryNumber }),
-          }),
-    )
+          })
+    detail.replaceChildren(shownTest ?? '')
     map?.draw(new Set(shown), index)
   }
 

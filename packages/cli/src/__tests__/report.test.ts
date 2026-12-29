@@ -380,12 +380,23 @@ describe('flakemetry report', () => {
     writeFileSync(join(cwd, 'shot.png'), 'png')
     save('own.json', { path: 'shot.png' })
     save('foreign.json', { path: outside, title: 'adds' })
-    run({ files: ['own.json', 'foreign.json'] })
+    const { exitCode, stderr } = run({ files: ['own.json', 'foreign.json'] })
+    expect(exitCode).toBe(0)
+    expect(stderr).toBe(
+      'flakemetry: 1 attached file not copied, because it is outside the workspace\n',
+    )
     const files = readReport().tests.map(({ tries }) => tries[0]!.artifacts![0])
     expect(files).toEqual([
       { name: 'shot', contentType: 'image/png', href: 'artifacts/artifact-1.png' },
-      { name: 'shot', contentType: 'image/png', missing: 'the file could not be copied' },
+      { name: 'shot', contentType: 'image/png', missing: 'it is outside the workspace' },
     ])
+  })
+
+  it('says that a hidden file is not copied', () => {
+    writeFileSync(join(cwd, '.secret.png'), 'png')
+    save('own.json', { path: '.secret.png' })
+    expect(run({ files: ['own.json'] }).stderr).toBe('')
+    expect(readReport().tests[0]!.tries[0]!.artifacts![0]!.missing).toBe('it is a hidden file')
   })
 
   it('links the CI run it was made in', () => {

@@ -66,11 +66,13 @@ export interface ReportTest {
   durationMs: number
   otherTriesUnknown?: true
   cause?: number
+  error?: string
   tries: ReportTry[]
   past?: PastResult[]
   unclearRuns?: number[]
   sameNameRuns?: number[]
   sameErrorBefore?: number
+  similarErrorBefore?: number
 }
 
 export interface PastRun {

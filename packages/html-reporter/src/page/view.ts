@@ -24,6 +24,7 @@ export interface Row {
   kind: 'test'
   index: number
   inGroup: boolean
+  error?: string
 }
 
 export type Entry = Head | Row
@@ -64,13 +65,15 @@ export const formatView = (view: View): string => {
 export const isNarrowed = ({ query, outcomes }: View): boolean =>
   query.trim() !== '' || outcomes.length > 0
 
-export const searchTexts = ({ tests }: ReportData): string[] =>
-  tests.map(({ title, suite, file, label, source, tries }) =>
-    [title, suite, file, label, source, ...tries.map(({ error }) => error?.headline)]
-      .filter(Boolean)
-      .join('\n')
-      .toLowerCase(),
-  )
+const errorOf = ({ causes }: ReportData, { cause, error }: ReportTest): string | undefined =>
+  error ?? (cause === undefined ? undefined : causes[cause])
+
+export const searchTexts = (data: ReportData): string[] =>
+  data.tests.map((test) => {
+    const { title, suite, file, label, source, tries } = test
+    const errors = [errorOf(data, test), ...tries.map(({ error }) => error?.headline)]
+    return [title, suite, file, label, source, ...errors].filter(Boolean).join('\n').toLowerCase()
+  })
 
 const troubles = ({ outcome, past = [] }: ReportTest): number =>
   [outcome, ...past.map((result) => result.outcome)].filter(
@@ -103,8 +106,16 @@ export const selectTests = (
   return found.sort((a, b) => rank(a) - rank(b) || a - b)
 }
 
-const rows = (indexes: readonly number[], inGroup = false): Row[] =>
-  indexes.map((index) => ({ kind: 'test', index, inGroup }))
+const rows = (data: ReportData, indexes: readonly number[], groupError?: string): Row[] =>
+  indexes.map((index) => {
+    const error = errorOf(data, data.tests[index]!)
+    return {
+      kind: 'test',
+      index,
+      inGroup: groupError !== undefined,
+      ...(error === undefined || error === groupError ? {} : { error }),
+    }
+  })
 
 const groupedBy = <K>(
   indexes: readonly number[],
@@ -120,8 +131,25 @@ const groupedBy = <K>(
   return groups
 }
 
-const byProblem = ({ tests, causes }: ReportData, selected: readonly number[]): Entry[] =>
+const groupOf = (data: ReportData, cause: number, group: readonly number[]): Entry[] => {
+  const [first = '', ...others] = group.map((index) => errorOf(data, data.tests[index]!) ?? '')
+  const isOneError = others.every((error) => error === first)
+  return [
+    {
+      kind: 'head',
+      key: `cause-${cause}`,
+      title: first,
+      detail: `${group.length} tests failed with ${isOneError ? 'this error' : 'errors like this one'}`,
+      outcome: 'failed',
+      count: group.length,
+    },
+    ...rows(data, group, first),
+  ]
+}
+
+const byProblem = (data: ReportData, selected: readonly number[]): Entry[] =>
   OUTCOMES.flatMap((outcome): Entry[] => {
+    const { tests } = data
     const own = selected.filter((index) => tests[index]!.outcome === outcome)
     if (own.length === 0) return []
     const head: Head = {
@@ -131,7 +159,7 @@ const byProblem = ({ tests, causes }: ReportData, selected: readonly number[]): 
       outcome,
       count: own.length,
     }
-    if (outcome !== 'failed') return [head, ...rows(own)]
+    if (outcome !== 'failed') return [head, ...rows(data, own)]
 
     const shared = [...groupedBy(own, (index) => tests[index]!.cause)]
       .filter(([cause, group]) => cause !== undefined && group.length > 1)
@@ -139,21 +167,14 @@ const byProblem = ({ tests, causes }: ReportData, selected: readonly number[]): 
     const inShared = new Set(shared.flatMap(([, group]) => group))
     return [
       ...(shared.length > 0 ? [] : [head]),
-      ...shared.flatMap(([cause, group]): Entry[] => [
-        {
-          kind: 'head',
-          key: `cause-${cause}`,
-          title: causes[cause!]!,
-          detail: `${group.length} tests failed with this error`,
-          outcome,
-          count: group.length,
-        },
-        ...rows(group, true),
-      ]),
+      ...shared.flatMap(([cause, group]) => groupOf(data, cause!, group)),
       ...(shared.length > 0 && own.length > inShared.size
         ? [{ ...head, title: 'Failed on their own', count: own.length - inShared.size }]
         : []),
-      ...rows(own.filter((index) => !inShared.has(index))),
+      ...rows(
+        data,
+        own.filter((index) => !inShared.has(index)),
+      ),
     ]
   })
 
@@ -163,14 +184,27 @@ export const listEntries = (
   order: Order,
 ): Entry[] => {
   if (order === 'problems') return byProblem(data, selected)
-  if (order !== 'file') return rows(selected)
+  if (order !== 'file') return rows(data, selected)
   return [...groupedBy(selected, (index) => data.tests[index]!.file)].flatMap(
     ([file, indexes]): Entry[] => [
       { kind: 'head', key: `file-${file}`, title: file, count: indexes.length },
-      ...rows(indexes),
+      ...rows(data, indexes),
     ],
   )
 }
+
+export const whyEmpty = ({ tests }: ReportData): string =>
+  tests.length === 0
+    ? 'There are no tests in this report.'
+    : 'No test matches. Clear the search or a filter.'
+
+export const longestTest = ({ tests }: ReportData): number =>
+  tests.reduce((longest, { durationMs }) => Math.max(longest, durationMs), 1)
+
+export const inChunks = <T>(items: readonly T[], size: number): T[][] =>
+  Array.from({ length: Math.ceil(items.length / size) }, (_, index) =>
+    items.slice(index * size, (index + 1) * size),
+  )
 
 export const withoutFolded = (entries: readonly Entry[], folded: ReadonlySet<string>): Entry[] => {
   let isFolded = false

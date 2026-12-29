@@ -11,22 +11,21 @@ const workspaceOf = (directory: string): string => {
   return candidate
 }
 
-const isArtifactPath = (path: string): boolean => {
+export const OUTSIDE_WORKSPACE = 'it is outside the workspace'
+
+const whyNotAnArtifact = (path: string): string | null => {
   const segments = path.toLowerCase().split(sep)
-  return (
-    !isAbsolute(path) &&
-    segments[0] !== '..' &&
-    !segments.includes('.git') &&
-    !basename(path).startsWith('.')
-  )
+  if (isAbsolute(path) || segments[0] === '..') return OUTSIDE_WORKSPACE
+  if (segments.includes('.git') || basename(path).startsWith('.')) return 'it is a hidden file'
+  return null
 }
 
 export const createArtifactFinder = (cwd: string): ((path: string) => string) => {
   const workspace = realpathSync(workspaceOf(cwd))
   return (path) => {
     const file = realpathSync(path)
-    if (!isArtifactPath(relative(workspace, file)))
-      throw new Error(`${path} is not an artifact of this workspace`)
+    const refusal = whyNotAnArtifact(relative(workspace, file))
+    if (refusal) throw new Error(refusal)
     return file
   }
 }

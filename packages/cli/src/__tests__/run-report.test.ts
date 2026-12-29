@@ -103,6 +103,21 @@ describe('a run with more executions than one batch takes', () => {
     expect(report.suites[0]).toMatchObject({ passed: 5400, unreadableFiles: 0 })
     expect(report.notices).toEqual([])
   })
+
+  it('has its time when there are 150,000 of them', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'flakemetry-discord-'))
+    const executions = Array.from({ length: 150_000 }, () => passing)
+    executions[0] = execution('sets up', 'pass', { startedAt: '2026-12-16T02:59:00Z' })
+    executions.push(execution('cleans up', 'pass', { startedAt: '2026-12-16T03:09:59Z' }))
+    const run = { ...(JSON.parse(BATCH) as object), executions }
+    writeFileSync(join(folder, 'run.json'), JSON.stringify(run))
+
+    const [file] = readSuiteFiles(['run.json'], folder, []).read.values()
+    expect(file!.clock).toEqual({
+      startedAt: Date.parse('2026-12-16T02:59:00Z'),
+      finishedAt: Date.parse('2026-12-16T03:10:00Z'),
+    })
+  })
 })
 
 describe('the last attempt', () => {
