@@ -42,7 +42,7 @@ Trends, suite health and the cost-of-flakiness panel read the rollups, so trimmi
 
 | Policy field | Environment variable | Effect |
 | --- | --- | --- |
-| Daily LLM token budget | `FLAKEMETRY_AI_DAILY_TOKEN_BUDGET` | Root-cause analysis pauses for the rest of the UTC day once it is spent. Every answer counts, also one that cannot be read. `0` turns analysis off. The `ai_budget_spent` notification says so when it happens |
+| Daily LLM token budget | `FLAKEMETRY_AI_DAILY_TOKEN_BUDGET` | Root-cause analysis pauses for the rest of the UTC day once it is spent, or once the next request needs more than what is left. Every answer counts, also one that cannot be read. A request larger than the whole budget is [never sent](/concepts/ai-rca#budget-gated-and-provider-agnostic). `0` turns analysis off. The `ai_budget_spent` notification says so when it happens |
 | Most executions to keep | `FLAKEMETRY_STORAGE_MAX_EXECUTIONS` | The worker deletes the oldest raw executions beyond the cap. `0` means no cap |
 | Most artifact storage (MB) | `FLAKEMETRY_STORAGE_MAX_ARTIFACT_MB` | The worker deletes the oldest artifacts beyond the cap. `0` means no cap |
 
