@@ -28,6 +28,33 @@ const scriptOf = (file, name) => {
   return step.slice(run + 1).join('\n')
 }
 
+describe('every checkout', () => {
+  const checkouts = workflows.flatMap(({ file, lines }) =>
+    lines.flatMap((line, index) =>
+      /^\s+- uses: actions\/checkout@/.test(line)
+        ? [{ at: `${file}:${index + 1}`, step: stepAt(lines, index).join('\n') }]
+        : [],
+    ),
+  )
+
+  it('is found', () => {
+    const mentions = workflows.flatMap(({ lines }) =>
+      lines.filter((line) => line.includes('uses: actions/checkout')),
+    )
+    assert.ok(checkouts.length > 20)
+    assert.equal(checkouts.length, mentions.length)
+  })
+
+  it('leaves no token in the working copy', () => {
+    const keeping = checkouts.filter(({ step }) => !/^\s+persist-credentials: false$/m.test(step))
+    assert.deepEqual(
+      keeping.map(({ at }) => at),
+      [],
+      'add persist-credentials: false, and give the token to the one step that pushes',
+    )
+  })
+})
+
 describe('a list of workflow runs', () => {
   it('names the event, because a branch name alone also matches the runs of forks', () => {
     const unnamed = workflows.flatMap(({ file, lines }) =>
