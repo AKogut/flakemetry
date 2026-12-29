@@ -60,6 +60,9 @@ seeing it: it disappears from their project list, and its pages send them away. 
 never make someone more than a member, and owners and admins need no grant. They can already
 open everything.
 
+Someone who can open no project of a workspace still sees the workspace on the Projects page, with a
+note to ask an owner or an admin for access.
+
 Removing someone from the workspace removes their grants with them.
 
 ## Public projects

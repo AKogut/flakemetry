@@ -184,6 +184,9 @@ What happens, in order:
 A verified erasure means something was checked, not that a delete statement returned
 without an error.
 
+Deleting the last project keeps the workspace and its members. The Projects page still shows it, and
+its owners and admins can add a project there.
+
 ### The audit record survives
 
 The `data_request` row has no foreign key to the tenant it describes, on purpose: a cascade
