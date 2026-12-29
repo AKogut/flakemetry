@@ -92,8 +92,8 @@ through a team as **through QA (member)**.
 
 A team can carry the handle it goes by in CODEOWNERS, such as `@acme/qa` or GitLab's
 `@group/subgroup`. Handles are case-insensitive, as they are on GitHub. Owners on a test page
-then read `@acme/qa (QA)`, naming the Flakemetry team behind the CODEOWNERS entry. A handle maps
-to one team per workspace.
+then read `@acme/qa (QA)`, naming the Flakemetry team behind the CODEOWNERS entry. A visitor
+of a public project sees only the handle. A handle maps to one team per workspace.
 
 The database holds these rules too, not only the forms: a team member must be a member of the
 team's workspace, and a grant names exactly one person or one team. Leaving the workspace
