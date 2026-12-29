@@ -5,7 +5,7 @@ image:
   registry: ghcr.io
   repository: akogut
   # Applied to every component image unless overridden per component. latest follows
-  # main and suits a first try. Set a product release, such as v2026.12.15, for anything
+  # main and suits a first try. Set a product release, such as v2026.12.29, for anything
   # you upgrade or roll back.
   tag: latest
   # Empty means Always for latest and IfNotPresent for any other tag.
