@@ -1,5 +1,13 @@
 # @flakemetry/wdio-reporter
 
+## 1.2.8
+
+### Patch Changes
+
+- Updated dependencies [d108850]
+  - @flakemetry/contracts@1.6.2
+  - @flakemetry/sdk@1.4.5
+
 ## 1.2.7
 
 ### Patch Changes

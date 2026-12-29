@@ -1,5 +1,24 @@
 # @flakemetry/cli
 
+## 1.6.3
+
+### Patch Changes
+
+- 805dbb7: A file in a hidden folder is neither uploaded nor copied into the HTML report, as a hidden file was not
+  before. The folders a test runner writes to stay allowed: `.playwright`, `.vitest` and
+  `.vitest-attachments`.
+- 805dbb7: Every command prints the name of a test, a file, a suite or an error as plain text on one line. Line
+  breaks and tabs in it become spaces, control characters a `�`, and what a CI would read as a command of
+  its own (`::name::`, `##[name]`, `##vso[name]`) is written apart. `--json` still gives the exact values.
+- Updated dependencies [d108850]
+- Updated dependencies [d108850]
+- Updated dependencies [d7b23f0]
+- Updated dependencies [d108850]
+  - @flakemetry/core@1.6.0
+  - @flakemetry/contracts@1.6.2
+  - @flakemetry/html-reporter@0.1.2
+  - @flakemetry/sdk@1.4.5
+
 ## 1.6.2
 
 ### Patch Changes
