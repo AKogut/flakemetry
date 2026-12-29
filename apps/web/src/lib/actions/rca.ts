@@ -25,15 +25,16 @@ export const updateClusterKnownIssue = async (formData: FormData): Promise<void>
   if (!canManage(project.role))
     throw new Error('only owners and admins can mark a cluster as a known issue')
 
-  await setClusterKnownIssue(prisma, projectId, clusterId, knownIssueRef)
-  await recordAudit(prisma, {
-    orgId: project.orgId,
-    projectId,
-    actorId: user.id,
-    action: 'cluster.known_issue_set',
-    target: clusterId,
-    details: { knownIssueRef },
-  })
+  if (await setClusterKnownIssue(prisma, projectId, clusterId, knownIssueRef)) {
+    await recordAudit(prisma, {
+      orgId: project.orgId,
+      projectId,
+      actorId: user.id,
+      action: 'cluster.known_issue_set',
+      target: clusterId,
+      details: { knownIssueRef },
+    })
+  }
 
   revalidatePath(`/projects/${projectId}/tests/${testId}`)
 }
