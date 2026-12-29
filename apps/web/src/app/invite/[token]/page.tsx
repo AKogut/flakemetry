@@ -1,9 +1,9 @@
 import { getPrismaClient, hashToken } from '@flakemetry/db'
 import { findInvitationByHash, type InvitationState } from '@flakemetry/queries'
-import { redirect } from 'next/navigation'
 
 import { acceptInvite } from '@/lib/actions/members'
 import { auth } from '@/lib/auth'
+import { goToSignIn } from '@/lib/session'
 
 const prisma = getPrismaClient()
 
@@ -24,14 +24,16 @@ export default async function InvitePage({
   const { token } = await params
   const { error } = await searchParams
 
-  // Not `requireUser`: that would send them to sign in and then drop them on the dashboard,
-  // losing the invitation they came here to accept.
   const session = await auth()
-  if (!session?.user?.id) {
-    redirect(`/sign-in?next=${encodeURIComponent(`/invite/${token}`)}`)
-  }
+  if (!session?.user?.id) return goToSignIn()
 
   const invitation = await findInvitationByHash(prisma, hashToken(token))
+  const membership = invitation
+    ? await prisma.membership.findFirst({
+        where: { orgId: invitation.orgId, userId: session.user.id },
+        select: { role: true },
+      })
+    : null
   const refusal =
     error && Object.hasOwn(REFUSED, error)
       ? REFUSED[error as keyof typeof REFUSED]
@@ -48,7 +50,20 @@ export default async function InvitePage({
           flake<span>metry</span>
         </div>
 
-        {refusal ? (
+        {membership ? (
+          <>
+            <p className="page-subtitle">
+              You are already in <strong>{invitation?.orgName}</strong> as{' '}
+              <strong>{membership.role}</strong>.
+              {invitation?.state === 'pending'
+                ? ' The invitation is not used up and still works for somebody else.'
+                : ''}
+            </p>
+            <a className="btn" href="/">
+              Go to your projects
+            </a>
+          </>
+        ) : refusal ? (
           <>
             <p className="page-subtitle">{refusal}</p>
             <a className="btn" href="/">

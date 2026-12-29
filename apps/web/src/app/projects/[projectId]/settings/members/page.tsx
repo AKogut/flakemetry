@@ -2,8 +2,8 @@ import { getPrismaClient } from '@flakemetry/db'
 import {
   checkRemoval,
   checkRoleChange,
-  listInvitations,
   listMembers,
+  listPendingInvitations,
   listTeams,
   MEMBER_ROLES,
 } from '@flakemetry/queries'
@@ -21,22 +21,20 @@ import {
   removeMemberFromWorkspace,
   updateMemberRole,
 } from '@/lib/actions/members'
+import { formatDay } from '@/lib/format'
 import { requireUser } from '@/lib/session'
 import { requireProjectAccess } from '@/lib/tenant'
 
 const prisma = getPrismaClient()
-
-const formatDate = (date: Date): string =>
-  new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', year: 'numeric' }).format(date)
 
 export default async function MembersPage({ params }: { params: Promise<{ projectId: string }> }) {
   const { projectId } = await params
   const user = await requireUser()
   const project = await requireProjectAccess(user.id, projectId)
 
-  const [members, invitations, grants, teams] = await Promise.all([
+  const [members, pending, grants, teams] = await Promise.all([
     listMembers(prisma, project.orgId),
-    listInvitations(prisma, project.orgId),
+    listPendingInvitations(prisma, project.orgId),
     prisma.projectGrant.findMany({
       where: { projectId: project.id },
       select: { userId: true, teamId: true, role: true },
@@ -71,7 +69,6 @@ export default async function MembersPage({ params }: { params: Promise<{ projec
     )
   const canRemove = (targetRole: string): boolean =>
     checkRemoval({ actorRole: project.orgRole, targetRole, ownerCount }) === null
-  const pending = invitations.filter((invitation) => invitation.state === 'pending')
 
   return (
     <>
@@ -134,7 +131,7 @@ export default async function MembersPage({ params }: { params: Promise<{ projec
                     member.role
                   )}
                 </td>
-                <td className="muted nowrap">{formatDate(member.joinedAt)}</td>
+                <td className="muted nowrap">{formatDay(member.joinedAt)}</td>
                 {canManage ? (
                   <td style={{ textAlign: 'right' }}>
                     {canRemove(member.role) ? (
@@ -326,15 +323,15 @@ export default async function MembersPage({ params }: { params: Promise<{ projec
                   <tr key={invitation.id}>
                     <td className="name">{invitation.email}</td>
                     <td>{invitation.role}</td>
-                    <td className="muted nowrap">{formatDate(invitation.expiresAt)}</td>
+                    <td className="muted nowrap">{formatDay(invitation.expiresAt)}</td>
                     <td style={{ textAlign: 'right' }}>
-                      <form action={cancelInvitation}>
+                      <ActionForm action={cancelInvitation}>
                         <input type="hidden" name="projectId" value={projectId} />
                         <input type="hidden" name="invitationId" value={invitation.id} />
                         <button className="btn btn-danger" type="submit">
                           Cancel
                         </button>
-                      </form>
+                      </ActionForm>
                     </td>
                   </tr>
                 ))}

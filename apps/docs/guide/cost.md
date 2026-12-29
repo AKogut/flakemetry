@@ -47,6 +47,11 @@ makes a suite cheaper to execute. What it removes is the interruption: the test 
 fails anybody's build. Counting the CI time as saved would inflate the figure and it would
 not survive the first person who asked how it was worked out.
 
+The credit starts on the day after the test was quarantined. From then on its interruptions count
+as avoided and no longer as spent, so no interruption is in both numbers. Those from before, and
+from the day itself, stay in the total: they are why the test was quarantined. A test that has
+been released again gives no credit.
+
 ## If the page is empty
 
 It fills in once a test is retried. A runner with retries disabled produces no rerun

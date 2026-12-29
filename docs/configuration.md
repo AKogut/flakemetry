@@ -55,7 +55,7 @@ Unknown keys are rejected with an error naming the offending path — typos fail
 | Variable | Overrides |
 |---|---|
 | `FLAKEMETRY_TOKEN` | Ingest token (never put tokens in the file) |
-| `FLAKEMETRY_PROJECT` | `project` |
+| `FLAKEMETRY_PROJECT` | `project`, so it has no effect either: a run belongs to the project its ingest token was created for |
 | `FLAKEMETRY_ENDPOINT` | `endpoint` |
 | `FLAKEMETRY_FLAKY_THRESHOLD` | `flaky.threshold` |
 | `FLAKEMETRY_FLAKY_MIN_SAMPLES` | `flaky.minSamples` |
@@ -63,14 +63,14 @@ Unknown keys are rejected with an error naming the offending path — typos fail
 | `FLAKEMETRY_QUARANTINE_COOLDOWN_RUNS` | `quarantine.cooldownRuns` |
 | `FLAKEMETRY_AI_RCA` | `ai.rca` |
 | `FLAKEMETRY_AI_DAILY_TOKEN_BUDGET` | `ai.dailyTokenBudget` |
-| `FLAKEMETRY_CI_MINUTE_COST` | `cost.ciMinute` |
-| `FLAKEMETRY_DEVELOPER_HOUR_COST` | `cost.developerHour` |
-| `FLAKEMETRY_INVESTIGATION_MINUTES` | `cost.investigationMinutes` |
+| `FLAKEMETRY_CI_MINUTE_COST` | **CI cost per minute** on the Policy page |
+| `FLAKEMETRY_DEVELOPER_HOUR_COST` | **Developer cost per hour** on the Policy page |
+| `FLAKEMETRY_INVESTIGATION_MINUTES` | **Minutes lost per interruption** on the Policy page |
 | `FLAKEMETRY_TRACKER_TOKEN` | Tracker credentials (no default — the feature is off without it) |
 | `FLAKEMETRY_TRACKER_GITLAB_URL` | Base URL of a self-managed GitLab (default `https://gitlab.com`) |
-| `FLAKEMETRY_TRACKER_ENABLED` | `tracker.enabled` |
-| `FLAKEMETRY_TRACKER_AFTER_DAYS` | `tracker.afterDays` |
-| `FLAKEMETRY_TRACKER_RECOVERY_DAYS` | `tracker.recoveryDays` |
+| `FLAKEMETRY_TRACKER_ENABLED` | **Open tracker issues for flakes** on the Policy page |
+| `FLAKEMETRY_TRACKER_AFTER_DAYS` | **Days flaky before opening an issue** on the Policy page |
+| `FLAKEMETRY_TRACKER_RECOVERY_DAYS` | **Days stable before closing it** on the Policy page |
 | `FLAKEMETRY_STORAGE_MAX_EXECUTIONS` | Most raw executions a project keeps; the worker removes the oldest beyond it (rollups keep the history). `0` means no cap |
 | `FLAKEMETRY_STORAGE_MAX_ARTIFACT_MB` | Most artifact storage a project keeps; the worker deletes the oldest artifacts beyond it. `0` means no cap |
 | `FLAKEMETRY_PUBLIC_API_URL` | Base URL of the API as readers of a badge reach it (default `http://localhost:4000`). It is printed in badge snippets, and the dashboard loads its badge previews from it. `deploy/compose` takes it from `API_DOMAIN` and the Helm chart from `ingress.api.host` |
@@ -98,7 +98,7 @@ applies. It does not become a number the policy never allows.
 | `FLAKEMETRY_VARIANT` | The browser, platform or target this run covers, such as `ios` or `live`. Each variant keeps its own identity and history. Combined with the project (Playwright, Vitest, Jest) or the capability (WebdriverIO) when the reporter records one |
 | `FLAKEMETRY_IDEMPOTENCY_KEY` | Explicit idempotency key for the run; makes re-delivery safe. It is used as given when it has 8 to 128 characters, and otherwise gets a digest that brings it within them, while a different batch under the same key is still stored as its own run. A run [too large to be stored as one](https://akogut.github.io/flakemetry/guide/reporters#large-runs) is sent in parts, with `-part<number>` after the key. Give each job of one CI run its own, because attachments are stored under the key. By default it is built from the CI provider, the run id and the attempt, then the shard and the variant if there are any, and the JavaScript reporters end it with a digest of the results, so jobs with different results never write over each other and the same results sent twice are stored once. Outside CI each run gets a random one |
 
-The reporter also syncs the repo's CODEOWNERS to the project on each run, so the flaky board and per-owner filters attribute each test to its owning team or user.
+The reporter also syncs the repo's CODEOWNERS to the project on each run, so the flaky board and per-owner filters attribute each test to its owning team or user. The [syntax](https://akogut.github.io/flakemetry/guide/team#code-owners) is that of GitHub, and GitLab sections work too.
 
 ### Database, for every service
 
@@ -277,8 +277,8 @@ Daily aggregates are materialized on ingest — the worker updates `daily_test_s
 
 | Variable | Effect |
 |---|---|
-| `FLAKEMETRY_EXECUTION_RETENTION_DAYS` | Global default: worker prunes raw executions older than this on a periodic sweep; rollups are untouched. Unset keeps every execution |
-| `FLAKEMETRY_ARTIFACT_RETENTION_DAYS` | Global default for artifact pruning (also under Artifact storage above) |
+| `FLAKEMETRY_EXECUTION_RETENTION_DAYS` | Global default: worker prunes raw executions older than this on a periodic sweep; rollups are untouched. `0` keeps every execution, and so does an unset variable, except in `deploy/compose`, where unset means 90 |
+| `FLAKEMETRY_ARTIFACT_RETENTION_DAYS` | Global default for artifact pruning (also under Artifact storage above). While every execution is kept, every artifact is too |
 
 Retention is resolved **per project**: a project can set its own execution/artifact retention in **Settings → Policy**, which overrides the global env default (blank inherits it). The worker sweeps each project at its own window, and artifact retention is always clamped to at least the execution window so signed refs never outlive their objects. An error in one project is logged with the project's id and does not stop the others.
 

@@ -1,12 +1,16 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 
 import {
   collectPresentTitleKeys,
   type ExistingIdentity,
   findAliasesOfOtherTests,
   findMoveCandidates,
+  type IdentityCandidate,
+  RENAME_CANDIDATE_LIMIT,
   resolveIdentities,
   resolveIdentity,
+  titleSimilarity,
+  titleWords,
 } from '../identity'
 
 const existing: ExistingIdentity = {
@@ -171,6 +175,114 @@ describe('resolveIdentity L3 rename', () => {
       [inFile],
     )
     expect(result.kind).toBe('new')
+  })
+})
+
+describe('titleSimilarity', () => {
+  it.each([
+    ['Ukrainian', 'Оплата карткою 1', 'Видалення кошика 1'],
+    ['Greek', 'Πληρωμή με κάρτα API', 'Διαγραφή χρήστη API'],
+    ['Arabic', 'الدفع بالبطاقة 1', 'حذف المستخدم 1'],
+    ['Hindi', 'भुगतान सफल 1', 'लॉगिन विफल 1'],
+    ['Chinese', '支付成功 1', '删除用户 1'],
+    ['Korean', '결제 성공 1', '사용자 삭제 1'],
+    ['emoji', '🔥 1', '💧 1'],
+    ['English', 'pays by card 1', 'deletes the user 1'],
+  ])('does not match %s titles that share only a number or a short word', (_script, a, b) => {
+    expect(titleSimilarity(a, b)).toBeLessThan(0.5)
+  })
+
+  it.each([
+    ['Ukrainian', 'користувач входить у систему', 'користувач входить у нову систему'],
+    ['German', 'Prüft die Überweisung', 'Prüft die Überweisung erneut'],
+    ['Arabic', 'الدفع بالبطاقة ينجح', 'الدفع بالبطاقة ينجح دائما'],
+    ['Hindi', 'भुगतान सफल होता है', 'भुगतान सफल होता'],
+    ['Korean', '결제 성공 확인', '결제 성공 다시 확인'],
+  ])('matches %s titles that share most of their words', (_script, a, b) => {
+    expect(titleSimilarity(a, b)).toBeGreaterThanOrEqual(0.5)
+  })
+
+  it('reads a letter with an accent alike however it is written', () => {
+    const composed = 'café ouvre'.normalize('NFC')
+    const decomposed = composed.normalize('NFD')
+    expect(composed).not.toBe(decomposed)
+    expect(titleSimilarity(composed, decomposed)).toBe(1)
+  })
+
+  it('does not take the variation mark of an emoji for a word', () => {
+    expect([...titleWords('❤\uFE0F likes')]).toEqual(['❤', 'likes'])
+    expect(titleSimilarity('❤\uFE0F', '✈\uFE0F')).toBe(0)
+  })
+
+  it('splits an ASCII title as before', () => {
+    const titles = ['logs in', 'GET /api/v2/users?id=1 -> 200', "it's #1: a_b-c", '', '---']
+    for (const title of titles) {
+      const before = title
+        .toLowerCase()
+        .split(/[^a-z0-9]+/)
+        .filter((word) => word.length > 0)
+      expect([...titleWords(title)]).toEqual([...new Set(before)])
+    }
+  })
+})
+
+describe('resolveIdentities in a file with many old titles', () => {
+  const dynamic = (index: number, day: number): ExistingIdentity => ({
+    id: `old-${index}`,
+    fingerprint: `sha256:old-${index}`,
+    suite: 'orders',
+    title: `order ${index} at stamp ${index} is stored`,
+    paramsHash: null,
+    aliases: [],
+    filePath: 'e2e/orders.spec.ts',
+    lastSeenAt: new Date(Date.UTC(2026, 0, 1) + day * 1000),
+  })
+  const renamed: IdentityCandidate = {
+    fingerprint: 'sha256:new',
+    suite: 'orders',
+    title: 'shows the empty cart page',
+    paramsHash: null,
+    filePath: 'e2e/orders.spec.ts',
+  }
+  const known = (day: number): ExistingIdentity => ({
+    ...dynamic(0, day),
+    id: 'cart',
+    fingerprint: 'sha256:cart',
+    title: 'shows the empty cart',
+  })
+  const old = Array.from({ length: RENAME_CANDIDATE_LIMIT }, (_, index) =>
+    dynamic(index + 1, index),
+  )
+
+  it('still finds a rename of a test seen lately, wherever it stands in the list', () => {
+    for (const existing of [
+      [known(RENAME_CANDIDATE_LIMIT), ...old],
+      [...old, known(RENAME_CANDIDATE_LIMIT)],
+    ]) {
+      expect(resolveIdentities([renamed], existing).get('sha256:new')).toMatchObject({
+        kind: 'renamed',
+        identityId: 'cart',
+      })
+    }
+  })
+
+  it('does not look past the limit of the tests seen last', () => {
+    expect(resolveIdentities([renamed], [known(-1), ...old]).get('sha256:new')).toMatchObject({
+      kind: 'new',
+    })
+  })
+
+  it('splits every title into words once, however many pairs it compares', () => {
+    const batch = Array.from({ length: 100 }, (_, index) => ({
+      ...renamed,
+      fingerprint: `sha256:new-${index}`,
+      title: `order ${index + 1_000_000} at stamp ${index + 1_000_000} is stored`,
+    }))
+    const normalize = vi.spyOn(String.prototype, 'normalize')
+    onTestFinished(() => normalize.mockRestore())
+
+    expect(resolveIdentities(batch, old).size).toBe(batch.length)
+    expect(normalize.mock.calls.length).toBe(batch.length + old.length)
   })
 })
 

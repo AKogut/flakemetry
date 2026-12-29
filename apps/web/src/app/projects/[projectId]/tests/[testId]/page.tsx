@@ -12,6 +12,7 @@ import {
   getRcaFeedback,
   getTest,
   listPluginSignals,
+  MERGE_CANDIDATE_LIMIT,
   teamsByHandle,
   TEST_HISTORY_LIMIT,
 } from '@flakemetry/queries'
@@ -69,7 +70,7 @@ export default async function TestDetailPage({
   const owners = project?.codeowners
     ? matchCodeowners(parseCodeowners(project.codeowners), test.filePath)
     : []
-  const ownerTeams = await teamsByHandle(prisma, access.orgId, owners)
+  const ownerTeams = await teamsByHandle(prisma, access.orgId, isMember ? owners : [])
 
   const mergeCandidates = canSplit ? await findMergeCandidates(prisma, projectId, testId) : []
   const paramBuckets = await getParamBuckets(prisma, projectId, testId)
@@ -540,6 +541,9 @@ export default async function TestDetailPage({
                 If the engine missed a rename and split one test in two, fold the other test&apos;s
                 history into this one. The other identity is consumed; this page keeps both
                 histories.
+                {mergeCandidates.length === MERGE_CANDIDATE_LIMIT
+                  ? ` The list has the ${MERGE_CANDIDATE_LIMIT} tests of this suite that fit best.`
+                  : ''}
               </p>
               <ActionForm
                 action={mergeTestIdentity}

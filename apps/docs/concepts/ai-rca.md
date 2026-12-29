@@ -16,7 +16,7 @@ A signature can be left without an analysis: the provider was down, the budget o
 the job ran out of time, or AI analysis was still off. It is analysed the next time the failure
 comes back, after the signatures that are new in that run.
 
-A cluster is wider than a signature: it groups signatures with similar wording. A new signature in
+A cluster is wider than a signature: it groups signatures with similar wording, in any language. A new signature in
 a known cluster is still analysed, with the cluster's earlier analyses shown to the model, unless
 the cluster is marked as a [known issue](#known-issues-cost-nothing).
 

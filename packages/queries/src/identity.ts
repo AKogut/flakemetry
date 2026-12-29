@@ -1,3 +1,4 @@
+import { titleSimilarity } from '@flakemetry/core'
 import { Prisma, type PrismaClient } from '@flakemetry/db'
 
 import {
@@ -237,29 +238,65 @@ export interface MergeCandidate {
   lastSeenAt: Date
 }
 
+export const MERGE_CANDIDATE_LIMIT = 25
+const MOST_COMPARED_TESTS = 1_000
+const NEVER_RAN_TOGETHER = 0.5
+
+const timeBetween = (
+  a: { firstSeenAt: Date; lastSeenAt: Date },
+  b: { firstSeenAt: Date; lastSeenAt: Date },
+): number =>
+  Math.max(
+    a.firstSeenAt.getTime() - b.lastSeenAt.getTime(),
+    b.firstSeenAt.getTime() - a.lastSeenAt.getTime(),
+  )
+
 export const findMergeCandidates = async (
   prisma: PrismaClient,
   projectId: string,
   identityId: string,
-  limit = 25,
+  limit = MERGE_CANDIDATE_LIMIT,
 ): Promise<MergeCandidate[]> => {
   const identity = await prisma.testIdentity.findFirst({
     where: { id: identityId, projectId },
-    select: { suite: true, paramsHash: true },
+    select: { suite: true, paramsHash: true, title: true, firstSeenAt: true, lastSeenAt: true },
   })
   if (!identity) return []
 
-  return prisma.testIdentity.findMany({
-    where: {
-      projectId,
-      suite: identity.suite,
-      paramsHash: identity.paramsHash,
-      id: { not: identityId },
-    },
-    orderBy: { lastSeenAt: 'desc' },
-    take: limit,
-    select: { id: true, title: true, filePath: true, lastSeenAt: true },
-  })
+  const siblings = (where: Prisma.TestIdentityWhereInput) =>
+    prisma.testIdentity.findMany({
+      where: {
+        ...where,
+        projectId,
+        suite: identity.suite,
+        paramsHash: identity.paramsHash,
+        id: { not: identityId },
+      },
+      orderBy: { lastSeenAt: 'desc' },
+      take: MOST_COMPARED_TESTS,
+      select: { id: true, title: true, filePath: true, firstSeenAt: true, lastSeenAt: true },
+    })
+  const neverTogether: Prisma.TestIdentityWhereInput[] = [
+    { lastSeenAt: { lte: identity.firstSeenAt } },
+    { firstSeenAt: { gte: identity.lastSeenAt } },
+  ]
+  const [apart, together] = await Promise.all([
+    siblings({ OR: neverTogether }),
+    siblings({ NOT: { OR: neverTogether } }),
+  ])
+
+  return [
+    ...apart.map((test) => ({ test, bonus: NEVER_RAN_TOGETHER })),
+    ...together.map((test) => ({ test, bonus: 0 })),
+  ]
+    .map(({ test, bonus }) => ({
+      test,
+      fit: bonus + titleSimilarity(identity.title, test.title),
+      gap: Math.abs(timeBetween(identity, test)),
+    }))
+    .sort((a, b) => b.fit - a.fit || a.gap - b.gap || (a.test.id < b.test.id ? -1 : 1))
+    .slice(0, limit)
+    .map(({ test: { id, title, filePath, lastSeenAt } }) => ({ id, title, filePath, lastSeenAt }))
 }
 
 export const mergeIdentities = async (

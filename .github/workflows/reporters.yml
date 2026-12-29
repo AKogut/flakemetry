@@ -257,6 +257,10 @@ jobs:
         working-directory: examples/reporter-smoke
         run: pnpm verdicts
 
+      - name: Playwright with the config of the guides must print its failures
+        working-directory: examples/reporter-smoke
+        run: pnpm terminal
+
       - name: Install Chromium
         working-directory: examples/reporter-smoke
         run: pnpm exec playwright install --with-deps chromium

@@ -47,6 +47,10 @@ export default defineConfig({
 })
 ```
 
+Playwright still prints the results in the terminal. With version 1.2.6 of the reporter or an older
+one it does not, so name a reporter for the terminal as well:
+`reporter: [['list'], ['@flakemetry/playwright-reporter']]`.
+
 A test marked `test.fail()` is recorded as Playwright counts it: a failure it expected is a pass,
 and a pass it did not expect is a failure, with Playwright's message `Expected to fail, but passed.`
 So a known defect covered by such a test does not read as flaky. A test that `maxFailures` or Ctrl+C
@@ -70,6 +74,7 @@ failed the first time.
 ## Jest
 
 ```js
+// jest.config.mjs
 export default {
   reporters: ['default', '@flakemetry/jest-reporter'],
 }
@@ -266,6 +271,10 @@ Some failures no reporter can see. A Jest `globalSetup` that throws ends the run
 starts, so no run is stored. A Jest or Vitest global teardown and the coverage thresholds of both
 fail after the reporter has finished, so the run is stored without them.
 
+Listing the tests is not a run. `playwright test --list`, `pytest --collect-only` and the dry run of
+Mocha in WebdriverIO, `mochaOpts.dryRun`, send nothing and leave the last results file as it was. In
+Playwright and WebdriverIO a file that does not load is still recorded.
+
 ## Variants
 
 The same test on two browsers is two sets of evidence. A test that always fails on WebKit is not
@@ -397,7 +406,7 @@ which framework produced it. See [OTel test conventions](/concepts/otel-conventi
 the span and attribute model.
 
 Beyond the run itself, the JavaScript reporters also sync project context best-effort: test
-artifacts (screenshots, video, traces), CODEOWNERS for [code ownership](/concepts/architecture),
+artifacts (screenshots, video, traces), CODEOWNERS for [code ownership](/guide/team#code-owners),
 and notification routing from `flakemetry.yml`. Uploading a results file later, with the GitHub
 Action or `flakemetry upload`, sends the results and the artifacts. CODEOWNERS and the routing are
 sent only by the reporter itself, so for those the step that runs the tests needs

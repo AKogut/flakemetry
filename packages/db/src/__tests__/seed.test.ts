@@ -1,7 +1,8 @@
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import type { MembershipRole } from '@prisma/client'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { createPrismaClient } from '../index'
@@ -93,4 +94,46 @@ describe.skipIf(!hasDb)('demo seed', { timeout: 60_000 }, () => {
     expect(await prisma.org.findUnique({ where: { id: stale.id } })).toBeNull()
     expect(await prisma.org.count()).toBe(1)
   })
+
+  it('keeps the members of the workspace a reset replaces, with their roles', async () => {
+    const [first, second] = await Promise.all(
+      ['first', 'second'].map((slug) => prisma.org.create({ data: { name: slug, slug } })),
+    )
+    const join = (name: string, ...memberships: { orgId: string; role: MembershipRole }[]) =>
+      prisma.user.create({ data: { name, memberships: { create: memberships } } })
+    await join('owner', { orgId: first!.id, role: 'owner' })
+    await join('viewer', { orgId: first!.id, role: 'viewer' })
+    await join('both', { orgId: first!.id, role: 'viewer' }, { orgId: second!.id, role: 'admin' })
+    await join('outsider')
+
+    runSeed('--force')
+
+    const { slug, memberships } = await prisma.org.findFirstOrThrow({
+      include: { memberships: { include: { user: true }, orderBy: { user: { name: 'asc' } } } },
+    })
+    expect(slug).toBe('acme')
+    expect(memberships.map(({ user, role }) => [user.name, role])).toEqual([
+      ['both', 'admin'],
+      ['owner', 'owner'],
+      ['viewer', 'viewer'],
+    ])
+  })
+})
+
+describe('demo seed without DATABASE_URL', () => {
+  it('stops at once and names the variable', () => {
+    const { status, stderr } = spawnSync(
+      'pnpm',
+      ['exec', 'tsx', join(packageRoot, 'prisma', 'seed.ts'), '--force'],
+      {
+        cwd: packageRoot,
+        encoding: 'utf8',
+        env: { ...process.env, DATABASE_URL: undefined, PGHOST: '127.0.0.1', PGPORT: '1' },
+        timeout: 30_000,
+      },
+    )
+
+    expect(stderr).toContain('DATABASE_URL is not set')
+    expect(status).toBe(1)
+  }, 40_000)
 })

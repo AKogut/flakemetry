@@ -1,8 +1,8 @@
 import { setTimeout } from 'node:timers/promises'
 
-import type { PrismaClient } from '@flakemetry/db'
+import type { Prisma, PrismaClient } from '@flakemetry/db'
 
-import { type ErasureTarget, haltIngestion } from './erasure'
+import { type ErasureScope, type ErasureTarget, haltIngestion } from './erasure'
 
 export type DataRequestKind = 'export' | 'erasure'
 export type DataRequestStatus = 'pending' | 'running' | 'completed' | 'failed'
@@ -45,6 +45,35 @@ export interface ErasureRequestInput extends DataRequestActor {
   subject: string
 }
 
+export interface ErasureRequestOutcome {
+  id: string
+  tokensRevoked: number
+  isAlreadyQueued: boolean
+}
+
+export interface QueuedErasure {
+  id: string
+  kind: ErasureScope
+}
+
+export const findQueuedErasure = async (
+  prisma: Prisma.TransactionClient,
+  target: Pick<ErasureTarget, 'kind' | 'id' | 'orgId'>,
+): Promise<QueuedErasure | null> => {
+  const queued = await prisma.dataRequest.findMany({
+    where: {
+      kind: 'erasure',
+      status: { in: ['pending', 'running'] },
+      orgId: target.orgId,
+      OR: [{ projectId: null }, ...(target.kind === 'project' ? [{ projectId: target.id }] : [])],
+    },
+    orderBy: { createdAt: 'asc' },
+    select: { id: true, projectId: true },
+  })
+  const widest = queued.find(({ projectId }) => projectId === null) ?? queued[0]
+  return widest ? { id: widest.id, kind: widest.projectId ? 'project' : 'org' } : null
+}
+
 /**
  * Revoking the tokens is part of making the request, not part of running it. The sweep may
  * be a minute away and CI does not pause for a deletion request; a project that keeps
@@ -53,25 +82,32 @@ export interface ErasureRequestInput extends DataRequestActor {
 export const requestErasure = async (
   prisma: PrismaClient,
   input: ErasureRequestInput,
-): Promise<{ id: string; tokensRevoked: number }> => {
-  const tokensRevoked = await haltIngestion(prisma, input.target)
+): Promise<ErasureRequestOutcome> =>
+  prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`
+      SELECT pg_advisory_xact_lock(hashtextextended(${`erasure-requests:${input.target.orgId}`}, 0))
+    `
+    const tokensRevoked = await haltIngestion(tx, input.target)
 
-  const created = await prisma.dataRequest.create({
-    data: {
-      orgId: input.target.orgId,
-      projectId: input.target.kind === 'project' ? input.target.id : null,
-      kind: 'erasure',
-      status: 'pending',
-      subject: input.subject,
-      actor: input.actor,
-      actorUserId: input.actorUserId ?? null,
-      artifactPrefix: input.target.artifactPrefix,
-    },
-    select: { id: true },
+    const queued = await findQueuedErasure(tx, input.target)
+    if (queued) return { id: queued.id, tokensRevoked, isAlreadyQueued: true }
+
+    const created = await tx.dataRequest.create({
+      data: {
+        orgId: input.target.orgId,
+        projectId: input.target.kind === 'project' ? input.target.id : null,
+        kind: 'erasure',
+        status: 'pending',
+        subject: input.subject,
+        actor: input.actor,
+        actorUserId: input.actorUserId ?? null,
+        artifactPrefix: input.target.artifactPrefix,
+      },
+      select: { id: true },
+    })
+
+    return { id: created.id, tokensRevoked, isAlreadyQueued: false }
   })
-
-  return { id: created.id, tokensRevoked }
-}
 
 export interface ExportRequestInput extends DataRequestActor {
   orgId: string

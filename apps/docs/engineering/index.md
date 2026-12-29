@@ -149,10 +149,10 @@ had a leak test.
 
 The suite seeds two tenants that are structurally identical: same commit sha, same file path,
 same suite and title. Between two tenants that look the same, only the id tells them apart, and
-the id is what every assertion looks for. 27 list queries must not mention the other tenant's
-ids anywhere in their output. 14 queries that take a second id are called with a foreign one and
-must find nothing without throwing. 3 write paths must refuse, and the other tenant's row must be
-untouched afterwards. A further test checks that each tenant still sees its own data, because a
+the id is what every assertion looks for. A query that lists must not mention the other tenant's
+ids anywhere in its output. A query that takes a second id is called with a foreign one and must
+find nothing without throwing. A write must refuse, and the other tenant's row must be untouched
+afterwards. A further test checks that each tenant still sees its own data, because a
 suite whose queries all return nothing passes perfectly.
 
 A coverage guard parses the query package for exported functions that take a `projectId` and
