@@ -1,5 +1,6 @@
 import { describeAnswer } from '@flakemetry/sdk'
 
+import { printable, printableJson } from '../printable'
 import type { CommandModule } from '../registry'
 import { askServer, NOT_FROM_FLAKEMETRY, readAnswer } from '../server-request'
 
@@ -142,9 +143,9 @@ export const quarantineCommand: CommandModule = {
 
           if (!outcome.ok) {
             if (options.json) {
-              process.stdout.write(`${JSON.stringify({ error: outcome.reason })}\n`)
+              process.stdout.write(`${printableJson({ error: outcome.reason })}\n`)
             } else {
-              process.stderr.write(`flakemetry: ${outcome.reason}\n`)
+              process.stderr.write(`flakemetry: ${printable(outcome.reason)}\n`)
               if (outcome.hint) process.stderr.write(`  ${outcome.hint}\n`)
             }
             process.exitCode = 1
@@ -153,7 +154,7 @@ export const quarantineCommand: CommandModule = {
 
           process.stdout.write(
             options.json
-              ? `${JSON.stringify(outcome)}\n`
+              ? `${printableJson(outcome)}\n`
               : `flakemetry: ${describeQuarantine(outcome)}\n`,
           )
         },

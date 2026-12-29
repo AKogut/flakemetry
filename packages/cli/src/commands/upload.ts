@@ -11,6 +11,7 @@ import {
 } from '@flakemetry/sdk'
 
 import { createArtifactReader } from '../artifact-reader'
+import { printable } from '../printable'
 import type { CommandModule } from '../registry'
 import { DEFAULT_RESULTS_FILE } from '../results-files'
 
@@ -41,7 +42,7 @@ export const describeArtifacts = (artifacts: ArtifactOutcome | undefined): strin
           `flakemetry: ${skipped} artifact(s) not sent, missing, outside the workspace or over ${MAX_ARTIFACT_BYTES / 1024 / 1024} MB\n`,
         ]
       : []),
-    ...(error ? [`flakemetry: artifact upload skipped (${error})\n`] : []),
+    ...(error ? [`flakemetry: artifact upload skipped (${printable(error)})\n`] : []),
   ].join('')
 }
 
@@ -169,7 +170,9 @@ export const uploadCommand: CommandModule = {
             return
           }
 
-          process.stderr.write(`flakemetry: upload ${outcome.status} — ${outcome.reason}\n`)
+          process.stderr.write(
+            `flakemetry: upload ${outcome.status} — ${printable(outcome.reason ?? '')}\n`,
+          )
           if (options.failOnError) process.exitCode = 1
         },
       )
