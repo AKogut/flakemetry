@@ -95,6 +95,12 @@ const recordOneTest = async (outputFile: string, projects: string[], project: st
   return ingestRunBatchSchema.parse(JSON.parse(readFileSync(outputFile, 'utf8'))).executions[0]
 }
 
+describe('FlakemetryReporter and the terminal', () => {
+  it('leaves the terminal to another reporter', () => {
+    expect(new FlakemetryReporter().printsToStdio()).toBe(false)
+  })
+})
+
 describe('FlakemetryReporter projects', () => {
   const output = () => join(tmpdir(), `flakemetry-projects-${process.hrtime.bigint()}.json`)
 
