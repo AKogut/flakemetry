@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
-import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path'
+import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 
 import { describeFailure, describeRefusal, speakerFor } from '../shared/answers.mjs'
 
@@ -48,13 +48,18 @@ try {
 if (!batch || typeof batch.idempotencyKey !== 'string')
   finish(false, `failed — ${file} is not a Flakemetry results file`)
 
+const RUNNER_FOLDERS = ['.playwright', '.vitest', '.vitest-attachments']
+
+const isHidden = (segments) =>
+  segments.at(-1).startsWith('.') ||
+  segments.some((segment) => segment.startsWith('.') && !RUNNER_FOLDERS.includes(segment))
+
 const readArtifact = (root, path) => {
   try {
     const real = realpathSync(resolve(root, path))
     const inside = relative(realpathSync(process.cwd()), real)
     const segments = inside.toLowerCase().split(sep)
-    if (isAbsolute(inside) || segments[0] === '..' || segments.includes('.git')) return null
-    if (basename(inside).startsWith('.')) return null
+    if (isAbsolute(inside) || segments[0] === '..' || isHidden(segments)) return null
     const body = readFileSync(real)
     return body.byteLength > MAX_ARTIFACT_MB * BYTES_PER_MB ? null : body
   } catch {
@@ -178,7 +183,7 @@ const sendArtifacts = async () => {
   const unread = wanted - sent - refused.count
   if (unread > 0)
     say(
-      `${unread} artifact(s) not sent, missing, outside the workspace or over ${MAX_ARTIFACT_MB} MB`,
+      `${unread} artifact(s) not sent, missing, hidden, outside the workspace or over ${MAX_ARTIFACT_MB} MB`,
     )
 }
 

@@ -39,7 +39,7 @@ export const describeArtifacts = (artifacts: ArtifactOutcome | undefined): strin
     ...(refused ? [`flakemetry: ${describeRefused(refused)}\n`] : []),
     ...(skipped > 0
       ? [
-          `flakemetry: ${skipped} artifact(s) not sent, missing, outside the workspace or over ${MAX_ARTIFACT_BYTES / 1024 / 1024} MB\n`,
+          `flakemetry: ${skipped} artifact(s) not sent, missing, hidden, outside the workspace or over ${MAX_ARTIFACT_BYTES / 1024 / 1024} MB\n`,
         ]
       : []),
     ...(error ? [`flakemetry: artifact upload skipped (${printable(error)})\n`] : []),
