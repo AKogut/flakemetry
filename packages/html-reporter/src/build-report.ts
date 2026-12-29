@@ -59,19 +59,32 @@ const cutInPlace = (text: string, limit: number): string =>
     ? text
     : `${cut(text, limit)}\n${text.length - limit} more characters were left out`
 
-const nameText = (text: string): string =>
-  cut(plainErrorText(text).replace(/\s+/g, ' ').trim(), MAX_NAME_LENGTH)
+const inOneLine = (text: string): string => text.replace(/\s+/g, ' ').trim()
+
+const nameText = (text: string): string => cut(inOneLine(plainErrorText(text)), MAX_NAME_LENGTH)
 
 const headlineOf = (message: string): string =>
   cut(errorHeadline(message) ?? NO_MESSAGE, MAX_HEADLINE_LENGTH)
+
+const FIRST_FRAME = /^[^\S\r\n]*at\s/m
+
+const messageAndFrames = (message: string, stack: string): [string, string] => {
+  if (stack.startsWith(message)) return [message, stack.slice(message.length)]
+  const frames = stack.search(FIRST_FRAME)
+  const inStack = frames === -1 ? stack : stack.slice(0, frames)
+  const [short, full] = [inOneLine(message), inOneLine(inStack)]
+  const isInStack = full === short || (frames !== -1 && full.startsWith(short))
+  return isInStack ? [inStack, stack.slice(inStack.length)] : [message, stack]
+}
 
 const errorOf = ({ error, filePath }: SourceExecution): ReportError => {
   if (!error) return { headline: NO_MESSAGE, message: '' }
   const roots = error.stack ? checkoutRoots(error.stack, filePath) : []
   const plain = (text: string): string => plainErrorText(withoutCheckout(text, roots))
-  const message = plain(error.message)
-  const stack = error.stack ? plain(error.stack) : ''
-  const onlyFrames = stack.startsWith(message) ? stack.slice(message.length) : stack
+  const [message, onlyFrames] = messageAndFrames(
+    plain(error.message),
+    error.stack ? plain(error.stack) : '',
+  )
   const type = error.type ? nameText(error.type) : ''
   return {
     ...(type && type.length <= 80 ? { type } : {}),
@@ -185,8 +198,8 @@ const factsOfResource = (
 const isFailedTry = ({ status }: SourceExecution): boolean => status === 'fail'
 
 interface Cause {
-  headline: string
-  subject: string
+  text: string
+  key: string
 }
 
 const LOCATOR = /^\s*Locator:\s*(\S.*)$/m
@@ -206,29 +219,23 @@ export const causeText = (message: string): string =>
 
 const causeOf = (message: string): Cause => {
   const text = causeText(message)
+  const headline = headlineOf(text)
+  const subject = cut(nameText(subjectOf(text)), MAX_SUBJECT_LENGTH)
   return {
-    headline: headlineOf(text),
-    subject: cut(nameText(subjectOf(text)), MAX_SUBJECT_LENGTH),
+    text: subject ? `${headline}: ${subject}` : headline,
+    key: `${computeErrorSignature(headline).normalizedHash} ${subject}`,
   }
 }
 
-const causeKey = ({ headline, subject }: Cause): string =>
-  `${computeErrorSignature(headline).normalizedHash} ${subject}`
-
-class Causes {
-  readonly names: string[] = []
+class NumberedTexts {
+  readonly texts: string[] = []
   private readonly byKey = new Map<string, number>()
 
-  find(cause: Cause): number | undefined {
-    return this.byKey.get(causeKey(cause))
-  }
-
-  of(cause: Cause): number {
-    const known = this.find(cause)
+  of(text: string, key = text): number {
+    const known = this.byKey.get(key)
     if (known !== undefined) return known
-    this.byKey.set(causeKey(cause), this.names.length)
-    const { headline, subject } = cause
-    return this.names.push(subject ? `${headline}: ${subject}` : headline) - 1
+    this.byKey.set(key, this.texts.length)
+    return this.texts.push(text) - 1
   }
 }
 
@@ -240,8 +247,33 @@ const triedDuration = (attempts: readonly SourceExecution[]): number =>
 
 interface PastTest {
   source?: string
-  result: Omit<PastResult, 'run'>
-  errors: ReadonlySet<number>
+  result: Omit<PastResult, 'run' | 'error'>
+  errors: readonly Cause[]
+}
+
+const mayBeOf = (source: string | undefined, other: string | undefined): boolean =>
+  source === undefined || other === undefined || source === other
+
+class SourceCounts {
+  private readonly byKey = new Map<string, Map<string | undefined, number>>()
+
+  add(key: string, source: string | undefined): void {
+    const counts = this.byKey.get(key) ?? new Map<string | undefined, number>()
+    counts.set(source, (counts.get(source) ?? 0) + 1)
+    this.byKey.set(key, counts)
+  }
+
+  has(key: string): boolean {
+    return this.byKey.has(key)
+  }
+
+  of(key: string, source?: string): number {
+    let sum = 0
+    for (const [other, count] of this.byKey.get(key) ?? []) {
+      if (mayBeOf(source, other)) sum += count
+    }
+    return sum
+  }
 }
 
 const mayBeOf = (source: string | undefined, other: string | undefined): boolean =>
@@ -277,7 +309,6 @@ interface PastRunResults {
 
 const readPastRun = (
   sources: readonly RunSource[],
-  causes: Causes,
   plain: PlainNames,
   hiddenNames: SourceCounts,
 ): PastRunResults | null => {
@@ -292,16 +323,10 @@ const readPastRun = (
     for (const test of tests) {
       const name = nameOf(test)
       if (hiddenNames.has(name)) sameNames.add(name, source.name)
-      const errors = causesOf(test.attempts).map((cause) => causes.of(cause))
-      const last = errors.at(-1)
       const past: PastTest = {
         ...(source.name === undefined ? {} : { source: source.name }),
-        result: {
-          outcome: test.outcome,
-          durationMs: triedDuration(test.attempts),
-          ...(last === undefined ? {} : { error: last }),
-        },
-        errors: new Set(errors),
+        result: { outcome: test.outcome, durationMs: triedDuration(test.attempts) },
+        errors: causesOf(test.attempts),
       }
       const id = idOf(test)
       const known = results.get(id)
@@ -393,8 +418,8 @@ export const buildReport = (
   const clock = clockOf(tries)
   const plain = plainNames()
   const settled = sources.map((source) => settle(source, plain))
-  const causes = new Causes()
-  const pastErrors = new Causes()
+  const causes = new NumberedTexts()
+  const pastErrors = new NumberedTexts()
   const budget = new SpanBudget()
 
   const isProblem = ({ outcome }: { outcome: Outcome }): boolean =>
@@ -410,7 +435,7 @@ export const buildReport = (
   }
 
   const past = history
-    .flatMap((run) => readPastRun(run, pastErrors, plain, hiddenNames) ?? [])
+    .flatMap((run) => readPastRun(run, plain, hiddenNames) ?? [])
     .sort((a, b) => a.facts.startedAt.localeCompare(b.facts.startedAt))
     .slice(-MAX_PAST_RUNS)
 
@@ -431,13 +456,15 @@ export const buildReport = (
     const { first, attempts, outcome } = test
     const label = paramsText(first.params)
     const cause = isProblem(test) ? causesOf(attempts).at(-1) : undefined
-    const knownError = cause && pastErrors.find(cause)
+    const group = cause && causes.of(cause.text, cause.key)
+    const ownError = group !== undefined && causes.texts[group] !== cause?.text
     const results: PastResult[] = []
     const unclearRuns: number[] = []
     const sameNameRuns: number[] = []
     const name = nameOf(test)
     const sameNamesNow = test.first.hidesText ? hiddenNames.of(name, source.name) : 0
     let sameErrorBefore = 0
+    let similarErrorBefore = 0
     past.forEach(({ results: runResults, sameNames }, run) => {
       const found = pastTestOf(runResults.get(id) ?? [], source.name, (name) =>
         sameTests.of(id, name),
@@ -446,8 +473,11 @@ export const buildReport = (
       if (found === 'unclear') unclearRuns.push(run)
       else if (sameNamesThen * sameNamesNow > 1) sameNameRuns.push(run)
       else if (found) {
-        results.push({ run, ...found.result })
-        if (knownError !== undefined && found.errors.has(knownError)) sameErrorBefore += 1
+        const last = found.errors.at(-1)
+        const error = last && pastErrors.of(last.text)
+        results.push({ run, ...found.result, ...(error === undefined ? {} : { error }) })
+        if (found.errors.some(({ text }) => text === cause?.text)) sameErrorBefore += 1
+        else if (found.errors.some(({ key }) => key === cause?.key)) similarErrorBefore += 1
       }
     })
     const recordsTries = attempts.length > 1 || (first.from.recordsTries && first.attempt === 1)
@@ -461,12 +491,14 @@ export const buildReport = (
       outcome,
       durationMs: triedDuration(attempts),
       ...(recordsTries ? {} : { otherTriesUnknown: true as const }),
-      ...(cause ? { cause: causes.of(cause) } : {}),
+      ...(group === undefined ? {} : { cause: group }),
+      ...(cause && ownError ? { error: cause.text } : {}),
       tries: details.get(test) ?? [],
       ...(results.length > 0 ? { past: results } : {}),
       ...(unclearRuns.length > 0 ? { unclearRuns } : {}),
       ...(sameNameRuns.length > 0 ? { sameNameRuns } : {}),
       ...(sameErrorBefore > 0 ? { sameErrorBefore } : {}),
+      ...(similarErrorBefore > 0 ? { similarErrorBefore } : {}),
     }
   })
 
@@ -487,9 +519,9 @@ export const buildReport = (
     counts,
     links: links.filter(({ url }) => /^https?:\/\//i.test(url) && URL.canParse(url)),
     notices: notices.map(nameText),
-    causes: causes.names,
+    causes: causes.texts,
     tests: withOwnIds(tests),
     pastRuns: past.map(({ facts }) => facts),
-    pastErrors: pastErrors.names,
+    pastErrors: pastErrors.texts,
   }
 }

@@ -6,6 +6,7 @@ import {
   DEFAULT_REPORT_FOLDER,
   linksFromEnv,
   pathFrom,
+  type ReportData,
   type RunSource,
   type SourceTry,
   sourceTryOf,
@@ -14,7 +15,7 @@ import {
 } from '@flakemetry/html-reporter'
 import { reasonOf, resultsRootDir } from '@flakemetry/sdk'
 
-import { createArtifactFinder } from '../artifact-reader'
+import { createArtifactFinder, OUTSIDE_WORKSPACE } from '../artifact-reader'
 import { groupPastRuns, type PastFile } from '../past-runs'
 import {
   countsRetriedFailures,
@@ -133,6 +134,16 @@ const readPastRuns = (
   )
 }
 
+const outsideWorkspace = ({ tests }: ReportData): string[] => {
+  const count = tests
+    .flatMap(({ tries }) => tries)
+    .flatMap(({ artifacts = [] }) => artifacts)
+    .filter(({ missing }) => missing === OUTSIDE_WORKSPACE).length
+  if (count === 0) return []
+  const [files, are] = count === 1 ? ['file', 'it is'] : ['files', 'they are']
+  return [`${count} attached ${files} not copied, because ${are} outside the workspace`]
+}
+
 const refused = (message: string, notices: readonly string[] = []): ReportResult => ({
   exitCode: 1,
   stdout: '',
@@ -178,7 +189,9 @@ export const runReport = (params: ReportParams): ReportResult => {
     return {
       exitCode: 0,
       stdout: `flakemetry: ${summaryText(data)}. Report: ${pathFrom(cwd, file)}\n`,
-      stderr: every.map((notice) => `flakemetry: ${notice}\n`).join(''),
+      stderr: [...every, ...outsideWorkspace(data)]
+        .map((notice) => `flakemetry: ${notice}\n`)
+        .join(''),
     }
   } catch (error) {
     return refused(`the report was not written (${reasonOf(error)})`, every)

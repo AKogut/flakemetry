@@ -3,7 +3,7 @@ import { h } from './dom'
 import { formatDuration, formatNumber, OUTCOME_NAMES, placeOf } from './format'
 import { chevron, glyph } from './glyphs'
 import { isNewProblem } from './history'
-import type { Entry, Head } from './view'
+import { type Entry, type Head, inChunks, longestTest, type Row, whyEmpty } from './view'
 
 const CHUNK = 120
 const STRIP_RUNS = 12
@@ -46,7 +46,7 @@ export const createListView = (data: ReportData, events: ListEvents): ListView =
   const list = h('ul', { class: 'tests', role: 'list' })
   const more = h('div', { class: 'more', 'aria-hidden': 'true' })
   const element = h('div', { class: 'list' }, list, more)
-  const longest = Math.max(1, ...data.tests.map(({ durationMs }) => durationMs))
+  const longest = longestTest(data)
 
   let entries: readonly Entry[] = []
   let folded: ReadonlySet<string> = new Set()
@@ -78,10 +78,9 @@ export const createListView = (data: ReportData, events: ListEvents): ListView =
       ),
     )
 
-  const rowOf = (index: number, inGroup: boolean): HTMLElement => {
+  const rowOf = ({ index, inGroup, error }: Row): HTMLElement => {
     const test = data.tests[index]!
-    const { title, outcome, durationMs, label, source, cause } = test
-    const isProblem = outcome === 'failed' || outcome === 'flaky'
+    const { title, outcome, durationMs, label, source } = test
     const share = h('i', { class: 'share' })
     share.style.width = `${Math.max(2, (durationMs / longest) * 100)}%`
     const link = h(
@@ -109,9 +108,7 @@ export const createListView = (data: ReportData, events: ListEvents): ListView =
           label ? h('span', { class: 'label' }, label) : null,
           isNewProblem(test) ? h('span', { class: 'label new' }, 'new') : null,
         ),
-        isProblem && !inGroup && cause !== undefined
-          ? h('span', { class: 'row-error' }, data.causes[cause]!)
-          : null,
+        error === undefined ? null : h('span', { class: 'row-error' }, error),
         h('span', { class: 'row-place' }, [source, placeOf(test)].filter(Boolean).join(' · ')),
       ),
       h('span', { class: 'row-marks' }, triesStrip(test), historyStrip(data, test)),
@@ -124,11 +121,9 @@ export const createListView = (data: ReportData, events: ListEvents): ListView =
 
   const renderUntil = (count: number): void => {
     const next = entries.slice(rendered, Math.max(count, rendered))
-    list.append(
-      ...next.map((entry) =>
-        entry.kind === 'head' ? headOf(entry) : rowOf(entry.index, entry.inGroup),
-      ),
-    )
+    for (const chunk of inChunks(next, CHUNK)) {
+      list.append(...chunk.map((entry) => (entry.kind === 'head' ? headOf(entry) : rowOf(entry))))
+    }
     rendered += next.length
     more.hidden = rendered >= entries.length
   }
@@ -162,7 +157,7 @@ export const createListView = (data: ReportData, events: ListEvents): ListView =
       links.clear()
       list.replaceChildren()
       if (entries.length === 0) {
-        list.append(h('li', { class: 'nothing' }, 'No test matches. Clear the search or a filter.'))
+        list.append(h('li', { class: 'nothing' }, whyEmpty(data)))
       }
       renderUntil(CHUNK)
     },
