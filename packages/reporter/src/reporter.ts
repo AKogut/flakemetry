@@ -69,6 +69,8 @@ export default class FlakemetryReporter implements Reporter {
   private rootDir = process.cwd()
   private hasSeveralProjects = false
   private configFile: string | undefined
+  private suite: Suite | null = null
+  private hasTestEnded = false
   private readonly firstAttemptIndex = new Map<string, number>()
   private readonly errors: { error: TestError; at: Date }[] = []
 
@@ -81,8 +83,9 @@ export default class FlakemetryReporter implements Reporter {
     return false
   }
 
-  onBegin(config: FullConfig, _suite: Suite): void {
+  onBegin(config: FullConfig, suite: Suite): void {
     recordSafely(() => {
+      this.suite = suite
       this.rootDir = config.rootDir
       this.configFile = config.configFile
       this.hasSeveralProjects = (config.projects ?? []).length > 1
@@ -93,6 +96,7 @@ export default class FlakemetryReporter implements Reporter {
   }
 
   onTestEnd(test: TestCase, result: TestResult): void {
+    this.hasTestEnded = true
     recordSafely(() => this.recordTest(test, result))
   }
 
@@ -162,8 +166,13 @@ export default class FlakemetryReporter implements Reporter {
     )
   }
 
+  private onlyListed({ status }: FullResult): boolean {
+    if (status !== 'passed' || this.hasTestEnded || this.errors.length > 0) return false
+    return Boolean(this.suite?.allTests().length)
+  }
+
   private async report(result: FullResult): Promise<void> {
-    if (!this.recorder || !this.context) return
+    if (!this.recorder || !this.context || this.onlyListed(result)) return
     for (const failure of this.failuresOutsideTests()) this.recorder.record(failure)
     this.recorder.finishRun(result.status === 'passed' ? 'passed' : 'failed', new Date())
     const idempotencyKey = buildIdempotencyKey(this.context, this.env)
