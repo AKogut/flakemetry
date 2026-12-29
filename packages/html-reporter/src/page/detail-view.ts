@@ -1,5 +1,6 @@
 import type { Outcome, ReportArtifact, ReportData, ReportError, ReportTest } from '../data'
 import { copyText, h } from './dom'
+import { belowHeadline } from './error-text'
 import { formatDate, formatDuration, OUTCOME_NAMES, placeOf } from './format'
 import { glyph } from './glyphs'
 import { historyText, whyNoResult } from './history'
@@ -27,8 +28,9 @@ const lineClass = (line: string): string | undefined => {
 const lines = (text: string, classOf: (line: string) => string | undefined): HTMLElement[] =>
   text.split('\n').map((line) => h('span', { class: classOf(line) }, `${line}\n`))
 
-const errorView = ({ type, headline, message, stack }: ReportError): HTMLElement => {
-  const rest = message.startsWith(headline) ? message.slice(headline.length).trim() : message
+const errorView = (error: ReportError): HTMLElement => {
+  const { type, headline, message, stack } = error
+  const rest = belowHeadline(error)
   const own = stack?.split('\n').find((line) => FRAME.test(line) && !LIBRARY_FRAME.test(line))
   return h(
     'section',
@@ -247,13 +249,17 @@ export const detailView = (
   )
 }
 
-export const overviewView = (data: ReportData, hrefOf: (index: number) => string): HTMLElement => {
+export const overviewView = (
+  data: ReportData,
+  hrefOf: (index: number) => string,
+): HTMLElement | null => {
   const slowest = data.tests
     .map((test, index) => ({ test, index }))
     .filter(({ test }) => test.outcome !== 'skipped')
     .sort((a, b) => b.test.durationMs - a.test.durationMs)
     .slice(0, 10)
   const longest = Math.max(1, slowest[0]?.test.durationMs ?? 1)
+  if (data.tests.length === 0) return null
   if (slowest.length === 0) {
     return h('p', { class: 'quiet empty' }, 'Choose a test to read what happened to it.')
   }
