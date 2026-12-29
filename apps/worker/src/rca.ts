@@ -469,6 +469,7 @@ const createSignature = async (
         stackTemplate,
         clusterId,
         tokens,
+        occurrenceCount: 0,
         firstSeenAt: now,
         lastSeenAt: now,
       },
@@ -477,6 +478,28 @@ const createSignature = async (
     await recordClusterOccurrence(tx, clusterId, now)
     return { id: created.id, clusterId, isNew: true }
   }, SIGNATURE_TRANSACTION_LIMITS)
+}
+
+const countOccurrence = async (
+  prisma: PrismaClient,
+  executionId: string,
+  signatureId: string,
+  now: Date,
+): Promise<boolean> => {
+  const [counted] = await prisma.$queryRaw<{ linked: number }[]>`
+    WITH linked AS (
+      UPDATE test_execution SET error_signature_id = ${signatureId}::uuid
+      WHERE id = ${executionId}::uuid
+        AND error_signature_id IS DISTINCT FROM ${signatureId}::uuid
+      RETURNING 1
+    )
+    UPDATE error_signature
+    SET occurrence_count = greatest(1, occurrence_count + (SELECT count(*) FROM linked)),
+        last_seen_at = ${now}::timestamp(3)
+    WHERE id = ${signatureId}::uuid
+    RETURNING (SELECT count(*)::int FROM linked) AS linked
+  `
+  return counted?.linked === 1
 }
 
 export const processFailures = async (
@@ -492,7 +515,7 @@ export const processFailures = async (
     const { message: scrubbedMessage, signature } = signFailure(failure)
     const execution = await prisma.testExecution.findUnique({
       where: { id: failure.executionId },
-      select: { errorSignatureId: true, testIdentityId: true, startedAt: true },
+      select: { testIdentityId: true, startedAt: true },
     })
     const tokens = [...errorTokens(scrubbedMessage, signature.stackTemplate)]
     const existing = await findSignature(prisma, ctx.projectId, signature, tokens)
@@ -504,24 +527,8 @@ export const processFailures = async (
       ? { ...existing, isNew: false }
       : await createSignature(prisma, ctx, signature, { tokens, sampleMessage: scrubbedMessage })
 
-    if (!isNew) {
-      const alreadyCounted = execution?.errorSignatureId === signatureId
-      await prisma.errorSignature.update({
-        where: { id: signatureId },
-        data: {
-          ...(alreadyCounted ? {} : { occurrenceCount: { increment: 1 } }),
-          lastSeenAt: ctx.now,
-        },
-      })
-      if (clusterId && !alreadyCounted) await recordClusterOccurrence(prisma, clusterId, ctx.now)
-    }
-
-    if (execution?.errorSignatureId !== signatureId) {
-      await prisma.testExecution.update({
-        where: { id: failure.executionId },
-        data: { errorSignatureId: signatureId },
-      })
-    }
+    const isCounted = await countOccurrence(prisma, failure.executionId, signatureId, ctx.now)
+    if (clusterId && !isNew && isCounted) await recordClusterOccurrence(prisma, clusterId, ctx.now)
 
     if (!groups.has(signature.normalizedHash))
       groups.set(signature.normalizedHash, {

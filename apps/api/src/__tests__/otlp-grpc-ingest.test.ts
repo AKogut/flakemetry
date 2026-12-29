@@ -1,7 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import type { AddressInfo } from 'node:net'
 
-import { assembleOtlpRun, SPAN_NAMES } from '@flakemetry/contracts'
+import {
+  acceptedRunBatchSchema,
+  assembleOtlpRun,
+  MAX_EXECUTIONS_PER_BATCH,
+  SPAN_ATTR,
+  SPAN_NAMES,
+} from '@flakemetry/contracts'
 import {
   createPrismaClient,
   generateToken,
@@ -86,10 +92,9 @@ const payloadOf = async (projectId: string): Promise<string> => {
 
 const build = (trace: StagedTrace) => {
   const batch = assembleOtlpRun(trace.resources, trace.spans)
-  return {
-    idempotencyKey: batch.idempotencyKey,
-    payload: JSON.parse(JSON.stringify(batch)) as Prisma.InputJsonValue,
-  }
+  const { idempotencyKey } = batch
+  const payload = JSON.parse(JSON.stringify(batch)) as Prisma.InputJsonValue
+  return { idempotencyKey, parts: [{ idempotencyKey, payload }] }
 }
 
 const assembleAll = async () => {
@@ -298,6 +303,29 @@ describe.skipIf(!hasDb)('OTLP over gRPC with a token', () => {
       { typeUrl: RETRY_INFO, retryDelaySeconds: 1 },
     ])
     expect(retryInfoFrom(shed.trailers)).toBe(1)
+  })
+
+  it('stores a run over the limit of one batch in parts of one CI run', async () => {
+    const stack = await startStack()
+    const { raw, projectId } = await seedProject()
+    const spans = largeRunSpans(MAX_EXECUTIONS_PER_BATCH + 1, 0, KEY)
+    spans.find(({ name }) => name === SPAN_NAMES.run)!.attributes[SPAN_ATTR.traceSpanCount] =
+      spans.length
+
+    const answer = await exportOverGrpc(stack.grpcPort, asProtobuf(spans), bearer(raw))
+
+    expect(answer.code).toBe(status.OK)
+    const jobs = await prisma.ingestionJob.findMany({
+      where: { projectId },
+      orderBy: { idempotencyKey: 'asc' },
+    })
+    expect(jobs.map(({ idempotencyKey }) => idempotencyKey)).toEqual([
+      `${KEY}-part1`,
+      `${KEY}-part2`,
+    ])
+    const sizes = jobs.map(({ payload }) => acceptedRunBatchSchema.parse(payload).executions.length)
+    expect(sizes.reduce((sum, size) => sum + size, 0)).toBe(MAX_EXECUTIONS_PER_BATCH + 1)
+    expect(Math.max(...sizes)).toBeLessThanOrEqual(MAX_EXECUTIONS_PER_BATCH)
   })
 
   it('sheds staging with UNAVAILABLE when it is full, but still takes a run that arrives whole', async () => {

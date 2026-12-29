@@ -94,6 +94,16 @@ const writeSightings = async (
   `
 }
 
+const lockRun = async (
+  tx: Prisma.TransactionClient,
+  projectId: string,
+  idempotencyKey: string,
+): Promise<void> => {
+  await tx.$executeRaw`
+    SELECT pg_advisory_xact_lock(hashtextextended(${`run:${projectId}:${idempotencyKey}`}, 0))
+  `
+}
+
 export const processJob = async (
   prisma: PrismaClient,
   received: IngestRunBatch,
@@ -128,6 +138,7 @@ export const processJob = async (
   }
 
   const runId = await prisma.$transaction(async (tx) => {
+    await lockRun(tx, ctx.projectId, batch.idempotencyKey)
     const reported = await tx.run.findUnique({
       where: runKey,
       select: { passedCount: true, failedCount: true, skippedCount: true, flakyCount: true },

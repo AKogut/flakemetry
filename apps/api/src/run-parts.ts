@@ -1,9 +1,5 @@
-import {
-  type IngestRunBatch,
-  MAX_EXECUTIONS_PER_BATCH,
-  recordedRunSchema,
-} from '@flakemetry/contracts'
-import { splitBatch } from '@flakemetry/sdk'
+import { type IngestRunBatch, recordedRunSchema } from '@flakemetry/contracts'
+import { splitForStorage } from '@flakemetry/sdk'
 
 export interface PayloadIssue {
   path: string
@@ -24,20 +20,10 @@ export const storableRun = (candidate: IngestRunBatch): StorableRun => {
       })),
     }
   }
-
-  const fits = (batch: IngestRunBatch): boolean =>
-    batch.executions.length <= MAX_EXECUTIONS_PER_BATCH
-  const batches = fits(run.data)
-    ? [run.data]
-    : splitBatch(run.data, { maxExecutionBytes: Infinity }).parts
-  if (batches.every(fits)) return { ok: true, batches }
-  return {
-    ok: false,
-    issues: [
-      {
-        path: 'executions',
-        message: `one test has more than ${MAX_EXECUTIONS_PER_BATCH} attempts, which is the most that can be stored`,
-      },
-    ],
+  try {
+    return { ok: true, batches: splitForStorage(run.data) }
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error
+    return { ok: false, issues: [{ path: 'executions', message: error.message }] }
   }
 }
