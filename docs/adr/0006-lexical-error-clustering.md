@@ -56,6 +56,22 @@ acceptance criteria of #37 are met without an extension.
   matching silently stops; it does not remove it. The index makes the cost of finding candidates
   depend on overlap rather than on how many signatures a project has.
 
+## Amendment: a run with many new errors
+
+Ranking the candidates in the database costs time in proportion to the errors that share a word with
+the new one. For a run in which every failure is a new error, that adds up to the square of their
+number: 5,000 of them took almost seven minutes, and the queue waited.
+
+When a run brings more than 20 new errors, the worker reads the words of the stored ones once, compares
+in memory, and stores the signatures and their clusters in one transaction
+([`apps/worker/src/new-signatures.ts`](../../apps/worker/src/new-signatures.ts)). The same 5,000 take
+less than a minute. The rule is the same: the nearest signature above the threshold, then the largest
+overlap, then the most recent. Two things differ:
+
+- All signatures are candidates, not the 200 with the largest overlap.
+- At most 100 million pairs are compared. A run with 5,000 new errors is compared with the 20,000
+  signatures seen last, and the worker's log says so when a project has more.
+
 ## Consequences
 
 - The Compose stacks and CI keep the stock `postgres:16-alpine` image, and an operator

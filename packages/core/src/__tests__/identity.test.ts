@@ -7,6 +7,7 @@ import {
   findMoveCandidates,
   type IdentityCandidate,
   RENAME_CANDIDATE_LIMIT,
+  RENAME_WORK_LIMIT,
   resolveIdentities,
   resolveIdentity,
   titleSimilarity,
@@ -283,6 +284,57 @@ describe('resolveIdentities in a file with many old titles', () => {
 
     expect(resolveIdentities(batch, old).size).toBe(batch.length)
     expect(normalize.mock.calls.length).toBe(batch.length + old.length)
+  })
+})
+
+describe('resolveIdentities in a run that renames many tests', () => {
+  const inOneFile = (count: number, prefix: string, titleOf: (index: number) => string) =>
+    Array.from({ length: count }, (_, index) => ({
+      id: `${prefix}-${index}`,
+      fingerprint: `sha256:${prefix}-${index}`,
+      suite: 'orders',
+      title: titleOf(index),
+      paramsHash: null,
+      aliases: [],
+      filePath: 'e2e/orders.spec.ts',
+    }))
+  const longTitle = Array.from({ length: 150 }, (_, index) => `w${index}`).join(' ')
+
+  it('keeps the history of every test when a whole file of long titles is renamed', () => {
+    const own = (index: number) => Array.from({ length: 100 }, (_, word) => `t${index}x${word}`)
+    const old = inOneFile(1_000, 'old', (index) => `${longTitle} ${own(index).join(' ')}`)
+    const renamed = inOneFile(1_000, 'new', (index) => `${old[index]!.title} again`)
+    const onRenamesSkipped = vi.fn()
+
+    const resolutions = resolveIdentities(renamed, old, { onRenamesSkipped })
+
+    expect(
+      renamed.map(({ fingerprint }) => {
+        const resolution = resolutions.get(fingerprint)
+        return resolution?.kind === 'renamed' ? resolution.identityId : resolution?.kind
+      }),
+    ).toEqual(old.map(({ id }) => id))
+    expect(onRenamesSkipped).not.toHaveBeenCalled()
+  })
+
+  it('stops looking for renames at the limit and says how many titles it left out', () => {
+    const alike = RENAME_CANDIDATE_LIMIT - 1
+    const old = inOneFile(alike, 'old', (index) => `${longTitle} old${index}`)
+    const searched = Math.ceil(RENAME_WORK_LIMIT / (150 * alike))
+    const leftOut = 200
+    const added = inOneFile(searched + leftOut, 'new', (index) => `${longTitle} new${index}`)
+    const last = { ...added.at(-1)!, title: 'pays by card again' }
+    const onRenamesSkipped = vi.fn()
+
+    const resolutions = resolveIdentities(
+      [...added.slice(0, -1), last],
+      [{ ...old[0]!, id: 'card', fingerprint: 'sha256:card', title: 'pays by card' }, ...old],
+      { onRenamesSkipped },
+    )
+
+    expect(onRenamesSkipped.mock.calls).toEqual([[leftOut]])
+    expect(resolutions.size).toBe(added.length)
+    expect(resolutions.get(last.fingerprint)).toEqual({ kind: 'new' })
   })
 })
 

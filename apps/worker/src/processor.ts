@@ -21,6 +21,7 @@ import { countRun, holdTests, readRunDays, scoreInChunks } from '@flakemetry/que
 
 import type { EventBus } from './events'
 import { loadKnownTests } from './known-tests'
+import { storeNewSignatures } from './new-signatures'
 import { runAnalyzers } from './plugins'
 import type { ProviderPause } from './provider-pause'
 import { type FailureRecord, processFailures } from './rca'
@@ -45,6 +46,7 @@ export interface ProcessContext {
   plugins?: readonly FlakemetryPlugin[]
   pluginTimeoutMs?: number
   rcaDeadline?: Date
+  confirmLease?: (client: PrismaClient | Prisma.TransactionClient) => Promise<void>
 }
 
 export interface ProcessResult {
@@ -211,6 +213,11 @@ export const processJob = async (
     const resolutions = resolveIdentities(candidates, existing, {
       presentTitleKeys: collectPresentTitleKeys(candidates),
       seenIdentityIds,
+      onRenamesSkipped: (titles) =>
+        process.stderr.write(
+          `worker: ${titles} new title(s) of project ${ctx.projectId} start as new tests: ` +
+            'the run has too many to look for a renamed test for each\n',
+        ),
     })
     const knownById = new Map(existing.map((entry) => [entry.id, entry]))
 
@@ -399,6 +406,7 @@ export const processJob = async (
       after: await readRunDays(tx, run.id),
       moved: movedDays,
     })
+    await ctx.confirmLease?.(tx)
 
     return run.id
   }, TRANSACTION_LIMITS)
@@ -430,6 +438,7 @@ export const processJob = async (
     }
   }
 
+  const newErrorsFirst = await storeNewSignatures(prisma, ctx, failures)
   await processFailures(
     prisma,
     {
@@ -443,10 +452,11 @@ export const processJob = async (
       events: ctx.events,
       deadline: ctx.rcaDeadline,
     },
-    failures,
+    newErrorsFirst,
   )
 
   if (ctx.plugins && ctx.plugins.length > 0) {
+    await ctx.confirmLease?.(prisma)
     await runAnalyzers(
       prisma,
       ctx.plugins,
@@ -455,6 +465,7 @@ export const processJob = async (
     )
   }
 
+  await ctx.confirmLease?.(prisma)
   ctx.events?.emit('run.processed', {
     runId,
     projectId: ctx.projectId,
