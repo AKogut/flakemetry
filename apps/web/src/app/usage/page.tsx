@@ -52,7 +52,9 @@ export default async function UsagePage() {
       {workspaces.size === 0 ? (
         <div className="card">
           <p className="muted" style={{ margin: 0 }}>
-            You are not an owner or admin of any workspace, so there is nothing to show here.
+            {memberships.length === 0
+              ? 'You are not an owner or admin of any workspace, so there is nothing to show here.'
+              : 'The workspaces you administer have no project, so there is nothing to show here.'}
           </p>
         </div>
       ) : null}
