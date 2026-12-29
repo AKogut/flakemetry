@@ -179,6 +179,30 @@ describe('the errors of a report', () => {
     )
     expect(tests[0]!.tries[0]!.error!.stack).toBe('    at pay (tests/basket.spec.ts:3:1)')
   })
+
+  const DIFF =
+    'Error: not equal\n\n- Expected\n+ Received\n\n  Object {\n-   "a": 2,\n+   "a": 1,\n  }'
+  const IN_ONE_LINE = 'Error: not equal - Expected + Received Object { - "a": 2, + "a": 1, }'
+  const shown = (message: string, stack: string) =>
+    buildReport(runOf([execution('a', 'fail', { error: { message, stack } })])).tests[0]!.tries[0]!
+      .error
+
+  it('gives the lines back to a message that a runner joined into one', () => {
+    const frames = '    at pay (tests/basket.spec.ts:3:1)'
+    const error = { headline: 'Error: not equal', message: DIFF, stack: frames }
+    expect(shown(IN_ONE_LINE, `${DIFF}\n\n${frames}`)).toEqual(error)
+    expect(shown(IN_ONE_LINE.slice(0, 40), `${DIFF}\n\n${frames}`)).toEqual(error)
+    expect(shown(IN_ONE_LINE, DIFF)).toEqual({ headline: 'Error: not equal', message: DIFF })
+  })
+
+  it('keeps a message that the stack does not have', () => {
+    const stack = 'java.lang.AssertionError: no\n  at a.b(C.java:1)'
+    expect(shown('no', stack)).toEqual({ headline: 'no', message: 'no', stack })
+    expect(shown('Error: a b', 'Error: a\nb\nand a long log')).toMatchObject({
+      message: 'Error: a b',
+      stack: 'Error: a\nb\nand a long log',
+    })
+  })
 })
 
 describe('the steps of a try', () => {
@@ -384,5 +408,22 @@ describe('an error in the history', () => {
       ],
     })
     expect(tests[0]!.sameErrorBefore).toBe(1)
+  })
+
+  it('is written as this test had it', () => {
+    const history = [
+      runOf(
+        [
+          failed('plan', "Error: expected 'free' to be 'pro'"),
+          failed('currency', "Error: expected 'usd' to be 'eur'"),
+        ],
+        { startedAt: daysAgo(1) },
+      ),
+    ]
+    const now = runOf([failed('currency', "Error: expected 'usd' to be 'uah'")])
+    const { tests, pastErrors } = buildReport(now, { history })
+    expect(pastErrors[tests[0]!.past![0]!.error!]).toBe("Error: expected 'usd' to be 'eur'")
+    expect(tests[0]).toMatchObject({ similarErrorBefore: 1 })
+    expect(tests[0]!.sameErrorBefore).toBeUndefined()
   })
 })

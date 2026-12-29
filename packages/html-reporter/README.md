@@ -70,7 +70,7 @@ Add `flakemetry-report/` to your `.gitignore`, and the history folder too.
 
 ## What the report shows
 
-- **The failures first**, with the tests that share an error in one group.
+- **The failures first**, with the tests that failed with the same error, or with one like it, in one group.
 - **Every try**, with its error, steps, screenshots, video and trace.
 - **A map of the run**: when each try ran, on which lane, and for how long.
 - **The history of each test**, when earlier runs are at hand: how often it failed, whether the error is new, and whether it both passed and failed on one commit. It counts what happened and gives no score: for that you need the [Flakemetry server](https://akogut.github.io/flakemetry/guide/introduction).

@@ -20,6 +20,7 @@ export const changedOnCommit = ({ pastRuns, run }: ReportData, test: ReportTest)
 
 export const historyText = (data: ReportData, test: ReportTest): string[] => {
   const past = (test.past ?? []).filter(({ outcome }) => outcome !== 'skipped')
+  const skipped = count(test.past ?? [], 'skipped')
   const notCounted = [
     { runs: test.unclearRuns, reason: 'this test is in more than one file' },
     {
@@ -32,6 +33,10 @@ export const historyText = (data: ReportData, test: ReportTest): string[] => {
       : [],
   )
   if (past.length === 0) {
+    if (skipped > 0) {
+      const runs = plural(skipped, 'earlier run')
+      return [`Skipped in ${skipped === 1 ? 'the' : 'all'} ${runs}.`, ...notCounted]
+    }
     if (notCounted.length > 0) return notCounted
     return data.pastRuns.length > 0
       ? [`Not in the ${plural(data.pastRuns.length, 'earlier run')} given to this report.`]
@@ -53,8 +58,11 @@ export const historyText = (data: ReportData, test: ReportTest): string[] => {
     const text = parts.filter(Boolean).join(' and ')
     lines.push(`${text[0]!.toUpperCase()}${text.slice(1)} of ${runs}.`)
   }
-  if (test.sameErrorBefore) {
-    lines.push(`The same error was there in ${plural(test.sameErrorBefore, 'earlier run')}.`)
+  const { sameErrorBefore = 0, similarErrorBefore = 0 } = test
+  const errorBefore = sameErrorBefore + similarErrorBefore
+  if (errorBefore > 0) {
+    const error = similarErrorBefore > 0 ? 'An error like this one' : 'The same error'
+    lines.push(`${error} was there in ${plural(errorBefore, 'earlier run')}.`)
   } else if (test.outcome === 'failed' && failed + flaky > 0) {
     lines.push('This error is new for it.')
   }

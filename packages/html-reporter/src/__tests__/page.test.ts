@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { buildReport } from '../build-report'
+import { belowHeadline } from '../page/error-text'
 import { formatDuration, formatTick, tickStep } from '../page/format'
 import { historyText, isNewProblem, whyNoResult } from '../page/history'
 import { labelSides } from '../page/label-sides'
@@ -9,11 +10,14 @@ import { stepTree, visibleSteps } from '../page/steps'
 import {
   EMPTY_VIEW,
   formatView,
+  inChunks,
   listEntries,
+  longestTest,
   parseView,
   searchTexts,
   selectTests,
   type View,
+  whyEmpty,
   withoutFolded,
 } from '../page/view'
 import { execution, runOf, STARTED } from './samples'
@@ -88,6 +92,78 @@ describe('the list of tests', () => {
     const open = withoutFolded(entries, new Set(['passed', 'cause-1']))
     const rows = open.flatMap((entry) => (entry.kind === 'test' ? [entry.index] : []))
     expect(rows.map((index) => data.tests[index]!.title)).toEqual(['alone', 'shaky', 'later'])
+  })
+
+  const problemsOf = (tests: ReturnType<typeof execution>[], view: Partial<View> = {}) => {
+    const built = buildReport(runOf(tests))
+    const found = selectTests(built, searchTexts(built), { ...EMPTY_VIEW, ...view })
+    return listEntries(built, found, 'problems').map((entry) =>
+      entry.kind === 'head' ? [entry.title, entry.detail] : [entry.inGroup, entry.error],
+    )
+  }
+
+  it('says that tests share an error only when it is the same one', () => {
+    const network = failing('a', 'Error: no network')
+    expect(problemsOf([network, failing('b', 'Error: no network')])).toEqual([
+      ['Error: no network', '2 tests failed with this error'],
+      [true, undefined],
+      [true, undefined],
+    ])
+    const plan = failing('names the plan', "Error: expected 'free' to be 'pro'")
+    const currency = failing('names the currency', "Error: expected 'usd' to be 'eur'")
+    expect(problemsOf([plan, currency])).toEqual([
+      ["Error: expected 'free' to be 'pro'", '2 tests failed with errors like this one'],
+      [true, undefined],
+      [true, "Error: expected 'usd' to be 'eur'"],
+    ])
+  })
+
+  it('shows the own error of a test that the search left alone, and of a flaky one', () => {
+    const plan = failing('names the plan', "Error: expected 'free' to be 'pro'")
+    const currency = failing('names the currency', "Error: expected 'usd' to be 'eur'")
+    const alone = [
+      ['Failed', undefined],
+      [false, "Error: expected 'usd' to be 'eur'"],
+    ]
+    expect(problemsOf([plan, currency], { query: 'currency' })).toEqual(alone)
+    expect(problemsOf([plan, currency], { query: 'eur' })).toEqual(alone)
+
+    const shaky = failing('is shaky', "Error: expected 'b' to be 'c'")
+    const passed = execution('is shaky', 'flaky', { attempt: 2, retryOfIndex: 1 })
+    expect(problemsOf([plan, shaky, passed]).at(-1)).toEqual([
+      false,
+      "Error: expected 'b' to be 'c'",
+    ])
+  })
+
+  it('finds an error by all the words the list shows', () => {
+    const message = "Error: failed\n\nLocator: getByTestId('total')"
+    expect(problemsOf([failing('a', message)], { query: 'gettestid' })).toEqual([])
+    expect(problemsOf([failing('a', message)], { query: 'getbytestid' })).toHaveLength(2)
+  })
+
+  it('says why it is empty', () => {
+    expect(whyEmpty(data)).toBe('No test matches. Clear the search or a filter.')
+    expect(whyEmpty(buildReport(runOf([])))).toBe('There are no tests in this report.')
+  })
+
+  it('has room for 200,000 tests', () => {
+    const [test] = data.tests
+    const tests = Array.from({ length: 200_000 }, (_, durationMs) => ({ ...test!, durationMs }))
+    expect(longestTest({ ...data, tests })).toBe(199_999)
+    const chunks = inChunks(tests, 120)
+    expect(chunks.every(({ length }) => length <= 120)).toBe(true)
+    expect(chunks.flat()).toEqual(tests)
+  })
+})
+
+describe('the text of an error', () => {
+  it('does not repeat the headline', () => {
+    const headline = 'Error: expect(received).toEqual(expected)'
+    const below = (message: string): string => belowHeadline({ headline, message })
+    expect(below(headline)).toBe('')
+    expect(below('Error:  expect(received).toEqual(expected)\r\n\r\n  a\r\n  b\n')).toBe('  a\n  b')
+    expect(below(`${headline} and more`)).toBe(`${headline} and more`)
   })
 })
 
@@ -196,6 +272,27 @@ describe('the words about the history', () => {
     expect(known.text).toContain('Failed in 1 of 2 earlier runs.')
     expect(known.text).toContain('The same error was there in 1 earlier run.')
     expect(isNewProblem(known.test)).toBe(false)
+  })
+
+  it('say when an earlier error was only like the one now', () => {
+    const now = failing('a', "Error: expected 'usd' to be 'eur'")
+    const other = failing('a', "Error: expected 'free' to be 'pro'")
+    expect(report(now, other, now).text).toContain(
+      'An error like this one was there in 2 earlier runs.',
+    )
+    expect(report(now, now, now).text).toContain('The same error was there in 2 earlier runs.')
+    expect(report(now, failing('a', 'Error: no network')).text).toContain(
+      'This error is new for it.',
+    )
+  })
+
+  it('say that a test was skipped before', () => {
+    const [now, skipped] = [execution('a', 'pass'), execution('a', 'skip')]
+    expect(report(now, skipped, skipped, skipped).text).toBe('Skipped in all 3 earlier runs.')
+    expect(report(now, skipped).text).toBe('Skipped in the 1 earlier run.')
+    expect(report(now, execution('b', 'skip')).text).toBe(
+      'Not in the 1 earlier run given to this report.',
+    )
   })
 
   it('name a commit on which the test both passed and failed', () => {

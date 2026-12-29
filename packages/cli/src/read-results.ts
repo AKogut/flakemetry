@@ -53,12 +53,14 @@ const withoutClock = (junit: JunitRun): Results => ({
 })
 
 const clockOf = ({ run, executions }: IngestRunBatch): Results['clock'] => {
-  const starts = executions.map((execution) => execution.startedAt.getTime())
-  const ends = executions.map((execution) => execution.startedAt.getTime() + execution.durationMs)
-  return {
-    startedAt: Math.min(run.startedAt.getTime(), ...starts),
-    finishedAt: Math.max((run.finishedAt ?? run.startedAt).getTime(), ...ends),
+  let startedAt = run.startedAt.getTime()
+  let finishedAt = (run.finishedAt ?? run.startedAt).getTime()
+  for (const execution of executions) {
+    const began = execution.startedAt.getTime()
+    startedAt = Math.min(startedAt, began)
+    finishedAt = Math.max(finishedAt, began + execution.durationMs)
   }
+  return { startedAt, finishedAt }
 }
 
 const otherCheckout = (
@@ -189,7 +191,7 @@ export const readSuiteFiles = (
     for (const file of kept) suite.read.set(file.path, file)
 
     const leftOut = found.filter((file) => !kept.includes(file))
-    suite.leftOut.push(...leftOut.map((file) => ({ input: path, file })))
+    for (const file of leftOut) suite.leftOut.push({ input: path, file })
     if (found.length === 0 && !files.some((file) => suite.unreadable.has(file))) {
       suite.emptyInputs += 1
       notices.push(`no results in ${path}`)

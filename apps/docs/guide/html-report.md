@@ -149,8 +149,9 @@ summary.
 
 - **The map** at the top has every try, when it ran and for how long. Failed tries fill the whole
   height of a lane, and choosing one opens it.
-- **The list** has the failures first, with the tests that share an error in one group, then the
-  flaky tests. It can also go by file, by time, or by name.
+- **The list** has the failures first, then the flaky tests. Tests that failed with the same error are
+  in one group, and so are errors that differ only in a number or in a quoted value. Each test then
+  shows its own. The list can also go by file, by time, or by name.
 - **A test** has its tries side by side. Each has its own error, steps, screenshots, video and trace.
 
 The filters, the search, and the open test and try stay in the address, so a copied link shows the
@@ -179,4 +180,5 @@ the same filter.
 
 Screenshots, videos and traces are copied as they are. Look at who can open the report, or leave them
 out with `artifacts: false`, or `--no-artifacts` in the CLI. The CLI copies only files of the
-repository it runs in.
+repository it runs in, or of the current folder when that is not in one. It says how many files it
+left outside.
