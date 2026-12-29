@@ -257,4 +257,123 @@ describe('startNotifications', () => {
 
     expect(delivered).toBe(true)
   })
+
+  const flaky = (number: number, projectId = 'p1') => ({
+    testIdentityId: `t${number}`,
+    projectId,
+    title: `case ${number}`,
+    params: null,
+    suite: 'auth',
+    filePath: 'e2e/login.spec.ts',
+    score: 0.82,
+  })
+
+  const receivingTexts = () => {
+    const texts: { heading: string; summary: string; url: string }[] = []
+    global.fetch = vi.fn(async (_url: unknown, init: unknown) => {
+      const { blocks } = JSON.parse(String((init as { body?: string }).body))
+      texts.push({
+        heading: blocks[0].text.text,
+        summary: blocks[1].text.text,
+        url: blocks.at(-1).elements[0].url,
+      })
+      return { ok: true, status: 200 } as Response
+    }) as unknown as typeof fetch
+    return texts
+  }
+
+  const env = {
+    FLAKEMETRY_SLACK_WEBHOOK: SLACK,
+    FLAKEMETRY_DASHBOARD_URL: 'https://flakemetry.example.com',
+  }
+
+  it('tells about ten new flaky tests of a run one by one', async () => {
+    const texts = receivingTexts()
+    const events = createEventBus()
+    const settled = start(events, env)
+
+    for (let number = 1; number <= 10; number += 1) events.emit('flaky.detected', flaky(number))
+    await settled?.()
+
+    expect(texts).toHaveLength(10)
+    expect(texts[9]).toEqual({
+      heading: 'New flaky test detected',
+      summary: '`auth › case 10` is now flaky (score 0.82)',
+      url: 'https://flakemetry.example.com/projects/p1/tests/t10',
+    })
+  })
+
+  it('tells about more than ten in one message for each kind and project', async () => {
+    const texts = receivingTexts()
+    const events = createEventBus()
+    const settled = start(events, env)
+
+    for (let number = 1; number <= 300; number += 1) {
+      events.emit('flaky.detected', flaky(number))
+      events.emit('quarantine.changed', { ...flaky(number), quarantined: true, reason: 'auto' })
+    }
+    events.emit('flaky.detected', flaky(301, 'p2'))
+    await settled?.()
+
+    expect(texts.map(({ heading }) => heading)).toEqual([
+      '300 new flaky tests detected',
+      '300 quarantine changes',
+      'New flaky test detected',
+    ])
+    expect(texts[0]).toMatchObject({
+      summary: [
+        ...[1, 2, 3, 4, 5].map((number) => `\`auth › case ${number}\` is now flaky (score 0.82)`),
+        'and 295 more',
+      ].join('\n'),
+      url: 'https://flakemetry.example.com/projects/p1/flaky',
+    })
+  })
+
+  describe('the analyses of a run', () => {
+    const analysed = (number: number) => ({
+      projectId: 'p1',
+      signatureId: `s${number}`,
+      model: 'a-model',
+    })
+
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    it('wait for its end, however long the model takes for each', async () => {
+      const texts = receivingTexts()
+      const events = createEventBus()
+      const settled = start(events, env)
+
+      for (let number = 1; number <= 12; number += 1) {
+        events.emit('rca.created', analysed(number) as never)
+        await new Promise((resolve) => setTimeout(resolve, 2))
+      }
+      expect(texts).toEqual([])
+      events.emit('run.processed', {
+        runId: 'r1',
+        projectId: 'p1',
+        executions: 12,
+        newIdentities: 0,
+        movedIdentities: 0,
+      })
+      await settled?.()
+
+      expect(texts.map(({ heading }) => heading)).toEqual(['12 root-cause analyses ready'])
+    })
+
+    it('do not wait for a run that breaks off', async () => {
+      vi.useFakeTimers()
+      const texts = receivingTexts()
+      const events = createEventBus()
+      start(events, env)
+
+      events.emit('rca.created', analysed(1) as never)
+      await vi.advanceTimersByTimeAsync(59_000)
+      expect(texts).toEqual([])
+      await vi.advanceTimersByTimeAsync(2_000)
+
+      expect(texts.map(({ heading }) => heading)).toEqual(['Root-cause analysis ready'])
+    })
+  })
 })

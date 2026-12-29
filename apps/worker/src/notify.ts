@@ -61,6 +61,13 @@ export const logNotifyError = (error: unknown): void => {
   process.stderr.write(`notify: ${error instanceof Error ? error.message : String(error)}\n`)
 }
 
+const ANALYSES_HELD_MS = 60_000
+
+interface Held {
+  events: NotificationEvent[]
+  timer: NodeJS.Timeout
+}
+
 const testName = (test: LabeledTest & { suite: string }): string =>
   asCode([test.suite, testLabel(test)].filter(Boolean).join(' › '))
 
@@ -89,18 +96,37 @@ export const startNotifications = (
     channels,
     channelsFor: loadProjectChannels ? (event) => loadProjectChannels(event.projectId) : undefined,
     projectNameOf: loadProjectName,
+    projectUrlOf: (projectId) =>
+      dashboardUrl ? `${dashboardUrl}/projects/${projectId}/flaky` : null,
     sendEmail,
     onError: logNotifyError,
     onAttempt,
     fetchImpl,
   })
   const sending = new Set<Promise<unknown>>()
-  const send = (event: NotificationEvent): void => {
+  const held = new Map<string, Held>()
+  const release = (key: string): void => {
+    const group = held.get(key)
+    if (!group) return
+    held.delete(key)
+    clearTimeout(group.timer)
     const sent: Promise<unknown> = dispatcher
-      .dispatch(event)
+      .dispatchAll(group.events)
       .catch(logNotifyError)
       .finally(() => sending.delete(sent))
     sending.add(sent)
+  }
+  const keyOf = (type: NotificationEvent['type'], projectId: string): string =>
+    `${type}:${projectId}`
+  const send = (event: NotificationEvent): void => {
+    const key = keyOf(event.type, event.projectId)
+    const group = held.get(key)
+    if (group) {
+      group.events.push(event)
+      return
+    }
+    const wait = event.type === 'rca_ready' ? ANALYSES_HELD_MS : 0
+    held.set(key, { events: [event], timer: setTimeout(() => release(key), wait) })
   }
   const testUrl = (projectId: string, testId: string): string | null =>
     dashboardUrl ? `${dashboardUrl}/projects/${projectId}/tests/${testId}` : null
@@ -196,7 +222,10 @@ export const startNotifications = (
     })
   })
 
+  events.on('run.processed', ({ projectId }) => release(keyOf('rca_ready', projectId)))
+
   return async () => {
+    for (const key of [...held.keys()]) release(key)
     await Promise.all(sending)
   }
 }

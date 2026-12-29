@@ -60,7 +60,9 @@ export const formatTeams = (event: NotificationEvent): TeamsPayload => {
           version: '1.2',
           body: [
             textOf({ text: clip(event.heading, MAX_HEADING), size: 'medium', weight: 'bolder' }),
-            textOf({ text: clip(event.summary, MAX_SUMMARY) }),
+            ...clip(event.summary, MAX_SUMMARY)
+              .split('\n')
+              .map((text) => textOf({ text })),
             ...fields.map((field) =>
               textOf(
                 { text: `${clip(field.label, MAX_FIELD_LABEL)}: `, weight: 'bolder' },

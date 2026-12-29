@@ -38,9 +38,20 @@ The body is JSON:
 | `fields` | Details as label and value pairs, in plain text. Some events have none |
 | `dedupeKey` | What the event is about. The same event about the same test or signature has the same key. For a suite the key holds the project, the suite and the day, for the budget the project and the day |
 | `dedupeWindowMs` | Only in `ai_budget_spent`: how long the same key is not sent again, in milliseconds |
+| `count` | Only in a request about [many events](#many-events-in-one-request): how many they are |
 
 `heading`, `summary` and `fields` are written for people, so their wording can change. Build on
 `event`, `projectId` and `url`.
+
+## Many events in one request
+
+When a run has more than ten events of one kind for a channel, they come as one request. `count` says
+how many they are, `heading` has the number, `summary` has the first five on a line each, `url` is a
+page for all of them, and `fields` is missing. The `dedupeKey` is that of the first event with the
+number of the others after it, such as `flaky_detected:5d2e…+299`.
+
+A receiver that opens a ticket for each event should look for `count` and read the tests from the
+[read API](/reference/api).
 
 ## The test message
 
@@ -134,6 +145,8 @@ server-side request forgery. So, for this kind and for Slack, Discord and Teams 
   above, and no legitimate receiver needs one.
 - **Eight second timeout.** It covers the name lookup, the connection and the answer. A receiver that
   never answers must not hold the worker.
+- **A limit at once.** A worker has at most 20 deliveries on their way, five of one project. The others
+  wait for their turn.
 - Response bodies are truncated and never parsed.
 
 ::: warning What this does not cover

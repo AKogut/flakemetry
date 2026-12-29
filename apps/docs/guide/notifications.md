@@ -88,6 +88,8 @@ notifications:
 
 The `target` of an `email` channel is an address, several with commas between them, or a name with an address: `QA <qa@acme.com>`. When a part of it is no address, the server refuses the whole list and keeps the channels it had, and the reporter names the wrong one in the log of the run.
 
+A `target` has at most 4,096 characters, and an `email` channel at most 50 recipients. For more people, use the address of a mailing list. The server refuses a list with a longer one in the same way. A channel that was stored before this limit and is above it gets no messages, and the page says why.
+
 They appear on the Notifications page, where you can test them but not change them. A run that syncs the same channel again leaves it as it is, with what the page knows about its last message. A new address is a new channel. Do not commit a webhook URL to a public repository.
 
 ## Which events
@@ -103,4 +105,6 @@ They appear on the Notifications page, where you can test them but not change th
 
 Every message names its project, so one channel can take the events of several projects.
 
-The same event is sent at most once per channel in a six-hour window, and `ai_budget_spent` once a day. Delivery is best-effort: a failed send is shown on the page Notifications, written to the worker log and not retried. A [test message](#does-it-arrive) is none of these events, so it cannot be ticked or listed under `events`.
+When a run has more than ten events of one kind for a channel, such as 300 tests that turned flaky at once, the channel gets one message with the number, the first five and a link to the list. Up to ten come as separate messages. Analyses are sent when the run is processed, or after a minute when that takes longer.
+
+The same event is sent at most once per channel in a six-hour window, and `ai_budget_spent` once a day. An event counted in a message about many is sent like any other. Delivery is best-effort: a failed send is shown on the page Notifications, written to the worker log and not retried. A [test message](#does-it-arrive) is none of these events, so it cannot be ticked or listed under `events`.
