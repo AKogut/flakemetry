@@ -32,6 +32,7 @@ export interface NotificationEvent {
   fields?: NotificationField[]
   dedupeKey: string
   dedupeWindowMs?: number
+  count?: number
 }
 
 export const fieldsOf = (event: NotificationEvent): NotificationField[] => [

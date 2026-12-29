@@ -1,9 +1,11 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { lookup as dnsLookup } from 'node:dns/promises'
+import { isIP } from 'node:net'
 
+import { type Address, type Post, postTo } from './connection'
 import { dropBody, errorExcerpt } from './excerpt'
 import {
-  connectionReason,
+  CONNECTION_REASON,
   PRIVATE_HOST_REASON,
   PRIVATE_URL_REASON,
   statusReason,
@@ -47,7 +49,7 @@ export const verifyWebhook = (
   return timingSafeEqual(expected, given)
 }
 
-export type Lookup = (hostname: string) => Promise<{ address: string; family: number }[]>
+export type Lookup = (hostname: string) => Promise<Address[]>
 
 const defaultLookup: Lookup = async (hostname) => dnsLookup(hostname, { all: true })
 
@@ -61,23 +63,20 @@ const headerSafe = (text: string): string => text.replace(/[^\x20-\x7e]/gu, enco
  * Every resolved address has to be public. Not the first one: a name that returns one public
  * and one private address would otherwise be a coin toss.
  *
- * This does not fully close DNS rebinding, where the answer changes between this check and
- * the connection. Pinning the connection to the address we verified needs a custom dispatcher
- * and is worth doing; until then an operator who cares should egress-filter the worker, and
- * the documentation says exactly that rather than implying more than is true.
+ * The addresses are returned rather than a yes, because the request has to go to these and not
+ * to whatever the name resolves to a moment later. An empty list means that the host is refused.
  */
-export const resolvesToPublicAddress = async (
+export const publicAddressesOf = async (
   hostname: string,
   lookup: Lookup = defaultLookup,
-): Promise<boolean> => {
+): Promise<Address[]> => {
   const written = addressInHost(hostname)
-  if (written) return isPublicAddress(written)
+  if (written) return isPublicAddress(written) ? [{ address: written, family: isIP(written) }] : []
   try {
     const addresses = await lookup(hostname)
-    if (addresses.length === 0) return false
-    return addresses.every((entry) => isPublicAddress(entry.address))
+    return addresses.every(({ address }) => isPublicAddress(address)) ? addresses : []
   } catch {
-    return false
+    return []
   }
 }
 
@@ -97,6 +96,16 @@ export interface PostToPublicUrlOptions {
   timeoutMs?: number
 }
 
+const abortOf = (signal: AbortSignal): Promise<never> =>
+  new Promise((_resolve, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+  })
+
+const describe = (error: unknown): string => {
+  const { message, code } = Object(error) as { message?: unknown; code?: unknown }
+  return String(message || code || error)
+}
+
 export const postToPublicUrl = async (
   options: PostToPublicUrlOptions,
 ): Promise<WebhookDelivery> => {
@@ -108,27 +117,35 @@ export const postToPublicUrl = async (
     }
   }
 
-  const target = new URL(options.url)
-  if (!(await resolvesToPublicAddress(target.hostname, options.lookup))) {
-    return {
-      ok: false,
-      error: 'hostname does not resolve or resolves to a private or reserved address',
-      reason: PRIVATE_HOST_REASON,
-    }
-  }
-
   const controller = new AbortController()
   const timeoutMs = options.timeoutMs ?? WEBHOOK_TIMEOUT_MS
   const timer = setTimeout(() => controller.abort(), timeoutMs)
 
   try {
-    const response = await (options.fetchImpl ?? fetch)(options.url, {
+    const addresses = await Promise.race([
+      publicAddressesOf(new URL(options.url).hostname, options.lookup),
+      abortOf(controller.signal),
+    ])
+    if (addresses.length === 0) {
+      return {
+        ok: false,
+        error: 'hostname does not resolve or resolves to a private or reserved address',
+        reason: PRIVATE_HOST_REASON,
+      }
+    }
+
+    const post: Post = options.fetchImpl ?? postTo(addresses)
+    const response = await post(options.url, {
       method: 'POST',
       // A 302 to the metadata service would defeat every check above, and following one is
       // never something a webhook receiver legitimately needs.
       redirect: 'manual',
       signal: controller.signal,
-      headers: { 'content-type': 'application/json', ...options.headers },
+      headers: {
+        'content-type': 'application/json',
+        'user-agent': 'flakemetry-webhook/1',
+        ...options.headers,
+      },
       body: options.body,
     })
 
@@ -155,10 +172,9 @@ export const postToPublicUrl = async (
     dropBody(response)
     return { ok: true, status }
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
     return controller.signal.aborted
       ? { ok: false, error: 'timed out', reason: timeoutReason(timeoutMs) }
-      : { ok: false, error: message, reason: connectionReason(error) }
+      : { ok: false, error: describe(error), reason: CONNECTION_REASON }
   } finally {
     clearTimeout(timer)
   }
@@ -183,7 +199,6 @@ export const deliverWebhook = async (options: DeliverWebhookOptions): Promise<We
     url: options.url,
     body,
     headers: {
-      'user-agent': 'flakemetry-webhook/1',
       [EVENT_HEADER]: options.event,
       [DELIVERY_HEADER]: headerSafe(options.deliveryId),
       [SIGNATURE_HEADER]: signatureHeader(options.secret, timestamp, body),
