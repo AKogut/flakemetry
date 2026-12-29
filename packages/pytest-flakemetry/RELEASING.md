@@ -80,9 +80,18 @@ pytest closed (#529).
 
 ## Verifying
 
+In a fresh environment, once the release is on PyPI:
+
 ```bash
 pip install pytest-flakemetry
 python -c "import pytest_flakemetry; print(pytest_flakemetry.__file__)"
 ```
 
 `pytest --flakemetry-output run.json` should then write a run file from any pytest suite.
+
+## After the first release
+
+Until then the documentation installs the plugin from the repository, and
+`scripts/__tests__/documentation.test.mjs` refuses a command that installs it by its name. Delete
+that test, and put `pip install pytest-flakemetry` into the README of this package and the
+[reporters guide](../../apps/docs/guide/reporters.md#pytest).

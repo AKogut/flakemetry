@@ -10,8 +10,7 @@ kept with its error, so a test that passes on rerun is reported as **flaky** rat
 
 ## Install
 
-Not on PyPI yet — `pip install pytest-flakemetry` will not resolve. Install from the
-repository until [RELEASING.md](RELEASING.md) has been carried out:
+The plugin is not on PyPI yet, so install it from the repository and not by its name:
 
 ```bash
 pip install "git+https://github.com/AKogut/flakemetry@main#subdirectory=packages/pytest-flakemetry"
