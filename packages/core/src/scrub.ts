@@ -276,6 +276,12 @@ const SECRET_RULES: Rule[] = [
   ...OPTION_RULES,
 ]
 
+const SECRET_NAME = new RegExp(`(?:${SECRET_WORD}|authorization|cookie)$`, 'i')
+const SECRET_KEY_NAME = new RegExp(`${SECRET_KEY}$`)
+
+export const isSecretName = (name: string): boolean =>
+  SECRET_NAME.test(name) || SECRET_KEY_NAME.test(name)
+
 const PERSONAL_RULES: Rule[] = [
   {
     pattern: /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g,
@@ -344,7 +350,7 @@ export const scrubSecrets = (input: string): string => {
 export const scrubText = (input: string): string => applyRules(scrubSecrets(input), PERSONAL_RULES)
 
 export const scrubError = (error: ScrubbableError): ScrubbableError => ({
-  type: error.type ?? null,
+  type: error.type == null ? null : scrubText(error.type),
   message: scrubText(error.message),
   stack: error.stack == null ? error.stack : scrubText(error.stack),
 })

@@ -51,7 +51,7 @@ Required: `test.identity.fingerprint`, `test.title`, `test.file_path` and `test.
 | `test.title` | `logs in` | display name |
 | `test.file_path` | `e2e/auth/login.spec.ts` | source location |
 | `test.params` | `{"variant":"webkit"}` | parameters and variant as a JSON object, omitted when absent. Identity is computed from it on the server |
-| `test.params_hash` | `9f2c…` | parameterized bucket, omitted when absent |
+| `test.params_hash` | `9f2c…` | parameterized bucket, omitted when absent. A key of this name inside `test.params` with a 16-character hash is taken as the hash of the parameters |
 | `test.status` | `pass \| fail \| skip \| flaky` | verdict |
 | `test.attempt` | `2` | retry index (1-based) |
 | `test.index` | `3` | place of this execution in the run, counted from 0 in the order the reporter recorded it. Optional. `test.retry_of` refers to it |
