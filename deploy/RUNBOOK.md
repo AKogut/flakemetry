@@ -94,6 +94,9 @@ Migrations run as a **pre-install/pre-upgrade hook** (`prisma migrate deploy`) b
 new pods roll. Migrations are additive by design, so a rolling upgrade never requires
 downtime. The hook never seeds — production data is untouched.
 
+With an `https://` address in `auth.url`, an upgrade from `v2026.12.29` or an earlier release signs
+everyone out of the dashboard once, because the sign-in cookies have new names.
+
 With `latest` the tag in the Deployments never changes, so the same command migrates the
 database and leaves the pods on the old image until you restart them:
 
@@ -198,6 +201,14 @@ variables, so the line for a `deploy/compose` host names the stack itself:
 ```
 
 For the quickstart stack, leave `FLAKEMETRY_COMPOSE` out.
+
+A dump holds everything the database does, sessions included, so the script makes its files and
+folders readable only by the account that runs it. Ship them as that account. Dumps and folders made by
+`v2026.12.29` or an earlier release keep the permissions they had. Close them once:
+
+```bash
+chmod -R go-rwx /var/backups/flakemetry
+```
 
 The number of dumps and the time between them decide how far back you can go. 168 hourly dumps are a
 week. The default 14 would be 14 hours, and a loss noticed the next day would have no dump from

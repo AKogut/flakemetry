@@ -68,7 +68,8 @@ auth:
   # Generate with: openssl rand -base64 32
   secret: ''
   # The address people open the dashboard at. Without it, sign-in follows the host of the
-  # request, and only while trustHost is true.
+  # request, and only while trustHost is true. With an https address the sign-in cookies
+  # belong to that host alone.
   url: ''
   trustHost: true
   githubId: ''

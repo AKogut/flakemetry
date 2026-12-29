@@ -63,6 +63,11 @@ jobs:
           FLAKEMETRY_BACKUP_MIRROR: ./backups/artifacts
         run: sh deploy/backup/backup.sh ./backups
 
+      - name: Only the account that took the backup can read it
+        run: |
+          stat -c '%a %n' ./backups ./backups/*
+          test -z "$(find ./backups -maxdepth 1 -perm /077)"
+
       - name: The artifact mirror holds the stored artifact
         run: grep -qx "drill-${{ github.run_id }}" ./backups/artifacts/org/drill/marker.txt
 
