@@ -98,7 +98,7 @@ applies. It does not become a number the policy never allows.
 | `FLAKEMETRY_VARIANT` | The browser, platform or target this run covers, such as `ios` or `live`. Each variant keeps its own identity and history. Combined with the project (Playwright, Vitest, Jest) or the capability (WebdriverIO) when the reporter records one |
 | `FLAKEMETRY_IDEMPOTENCY_KEY` | Explicit idempotency key for the run; makes re-delivery safe. It is used as given when it has 8 to 128 characters, and otherwise gets a digest that brings it within them, while a different batch under the same key is still stored as its own run. A run [too large to be stored as one](https://akogut.github.io/flakemetry/guide/reporters#large-runs) is sent in parts, with `-part<number>` after the key. Give each job of one CI run its own, because attachments are stored under the key. By default it is built from the CI provider, the run id and the attempt, then the shard and the variant if there are any, and the JavaScript reporters end it with a digest of the results, so jobs with different results never write over each other and the same results sent twice are stored once. Outside CI each run gets a random one |
 
-The reporter also syncs the repo's CODEOWNERS to the project on each run, so the flaky board and per-owner filters attribute each test to its owning team or user.
+The reporter also syncs the repo's CODEOWNERS to the project on each run, so the flaky board and per-owner filters attribute each test to its owning team or user. The [syntax](https://akogut.github.io/flakemetry/guide/team#code-owners) is that of GitHub, and GitLab sections work too.
 
 ### Database, for every service
 
