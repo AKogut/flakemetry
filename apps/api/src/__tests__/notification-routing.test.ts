@@ -73,6 +73,56 @@ describe.skipIf(!hasDb)('PUT /v1/notifications/routing', () => {
     await app.close()
   })
 
+  it.each([
+    ['51 recipients', 51, 'the channel has more than 50 recipients'],
+    ['an address that is too long', 5_000, 'the address is longer than 4096 characters'],
+  ])('refuses %s and keeps the channels it had', async (_name, count, message) => {
+    const { raw, orgId, projectId } = await seedToken()
+    const kept = { orgId, projectId, kind: 'email', target: 'qa@acme.com', source: 'config' }
+    await prisma.notificationChannel.create({ data: kept })
+    const app = buildApp({ prisma })
+    const target = Array.from({ length: count }, (_, index) => `qa${index}@acme.com`).join(', ')
+
+    const res = await app.inject({
+      method: 'PUT',
+      url: '/v1/notifications/routing',
+      headers: { authorization: `Bearer ${raw}` },
+      payload: { channels: [{ kind: 'email', target }] },
+    })
+
+    expect(res.statusCode).toBe(400)
+    expect(res.json()).toEqual({
+      error: 'invalid_payload',
+      issues: [{ path: 'channels.0.target', message }],
+    })
+    expect(await prisma.notificationChannel.findMany({ where: { projectId } })).toMatchObject([
+      kept,
+    ])
+    await app.close()
+  })
+
+  it('takes 50 recipients in one channel', async () => {
+    const { raw, projectId } = await seedToken()
+    const app = buildApp({ prisma })
+    const target = Array.from(
+      { length: 50 },
+      (_, index) => `Quality ${index} <quality.assurance.${index}@engineering.acme.example.com>`,
+    ).join(', ')
+
+    const res = await app.inject({
+      method: 'PUT',
+      url: '/v1/notifications/routing',
+      headers: { authorization: `Bearer ${raw}` },
+      payload: { channels: [{ kind: 'email', target }] },
+    })
+
+    expect(res.statusCode).toBe(200)
+    expect(await prisma.notificationChannel.findMany({ where: { projectId } })).toMatchObject([
+      { target },
+    ])
+    await app.close()
+  })
+
   it('stores a teams channel', async () => {
     const { raw, projectId } = await seedToken()
     const app = buildApp({ prisma })

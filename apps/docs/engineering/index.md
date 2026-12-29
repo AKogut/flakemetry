@@ -105,9 +105,9 @@ Outbound webhooks therefore:
   channel without one;
 - give up after eight seconds, and keep at most 200 characters of a response, unparsed.
 
-DNS rebinding, where the answer changes between the check and the connection, is not fully
-closed. [Webhooks](/guide/webhooks) says so and tells operators to egress-filter the worker.
-Disabling the resolution check or the redirect rule fails a test of its own.
+The request goes to the address that was checked, so an answer of the name server that changes
+between the check and the connection (DNS rebinding) has no effect. Disabling the resolution check,
+the pinned address or the redirect rule fails a test of its own.
 
 Slack and Discord messages took a shorter path at first and skipped the resolution check. They go
 through the same one now ([#653](https://github.com/AKogut/flakemetry/pull/653)).

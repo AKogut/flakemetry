@@ -66,7 +66,7 @@ account to know what they are looking at:
   shows, so a repeat failure carries the analysis written for the first failure with the same
   error, with a line saying which failure that was and when. A last line says whether the
   analysis came from a language model or was taken from a known issue.
-- the owner from CODEOWNERS
+- the owners from CODEOWNERS, where a handle or an email address tells its owner and any other text is shown as it is written
 - a dashboard link, when `FLAKEMETRY_DASHBOARD_URL` is set
 
 The title has the name of the test, its parameters and its suite. GitHub and GitLab limit the length
@@ -91,7 +91,7 @@ is one nobody reads.
 
 An issue belongs to the repository it was filed in. After you set another repository on the project, Flakemetry leaves the old issues as they are and files new ones in the new repository for the tests that are still flaky. Close the old ones yourself.
 
-A renamed repository is not another one: its issues have the hidden line that names the test, so Flakemetry goes on with them.
+A renamed repository is not another one: its issues have the hidden line that names the test, so Flakemetry goes on with them. GitHub answers for the old name with a redirect, and Flakemetry follows it, because it stays on the same server. The token never goes to another server: when `FLAKEMETRY_TRACKER_GITLAB_URL` leads to one, over `http` instead of `https` for example, the worker's log names the server it was sent to. Set the variable to that address.
 
 When somebody deletes an issue on GitHub, a test that is still flaky gets a new one. To stop the issue of one test, close it instead.
 
