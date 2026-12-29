@@ -86,7 +86,9 @@ out as well. A secret that looks like an ordinary word and has no such name stay
 An attribute or a parameter that has such a name itself, or is named `authorization` or `cookie`,
 loses its whole value, whatever it looks like. Parameters that lose something keep a short hash of
 what they were, `test.params_hash`, so the test keeps its history and stays apart from its other
-variants. The label of the test ends with the start of that hash.
+variants. The label of the test ends with the start of that hash. Whoever sees the hash can
+check a guess against it, and a short or common password is guessed quickly. Give a test a name such
+as `admin` as its parameter, and let it read the password from the environment.
 
 A password that a test types into a page looks like any other text, so the Playwright reporter leaves
 out everything a test fills in or types, in the names of steps and in the call log of an error:
