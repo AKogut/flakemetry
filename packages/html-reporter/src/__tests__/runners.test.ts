@@ -1,4 +1,11 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -119,6 +126,29 @@ describe('the reporters of the runners', () => {
       tries: [{ artifacts: [{ name: 'shot', href: 'artifacts/artifact-1.png' }] }],
     })
     expect(readFileSync(join(root, 'out/html/artifacts/artifact-1.png'), 'utf8')).toBe('png')
+  })
+
+  it('leave the last report alone when Playwright only lists the tests', async () => {
+    const run = async (tests: number): Promise<void> => {
+      const reporter = new PlaywrightReporter({ history: 'history' })
+      const config = { configFile: join(root, 'playwright.config.ts'), rootDir: root }
+      reporter.onBegin(config, { allTests: () => Array.from({ length: tests }) })
+      await reporter.onEnd({ status: 'passed' })
+    }
+    const ownFolders = (): string[] =>
+      readdirSync(process.env.TMPDIR!).filter((name) => name.startsWith('flakemetry-html-'))
+    vi.stubEnv('TMPDIR', mkdtempSync(join(tmpdir(), 'flakemetry-tmp-')))
+
+    await runVitest(new VitestReporter())
+    said = []
+    await run(3)
+    expect(said).toEqual([])
+    expect(readReport().counts.passed).toBe(1)
+    expect(ownFolders()).toEqual([])
+
+    await run(0)
+    expect(said.at(-1)).toMatch(/^flakemetry: no tests\. Report: /)
+    expect(readReport().counts.passed).toBe(0)
   })
 
   it('take their options as the second argument in Jest', async () => {

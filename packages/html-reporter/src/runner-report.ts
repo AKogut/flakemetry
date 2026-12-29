@@ -66,7 +66,7 @@ export class RunnerReport {
   write(): void {
     if (!this.folder) return
     const results = join(this.folder, 'results.json')
-    if (!existsSync(results)) return
+    if (!existsSync(results)) return this.clean()
     try {
       const contents: unknown = JSON.parse(readFileSync(results, 'utf8'))
       const batch = recordedRunSchema.parse(contents)
