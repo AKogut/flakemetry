@@ -1,3 +1,6 @@
+import { setFlagsFromString } from 'node:v8'
+import { runInNewContext } from 'node:vm'
+
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -105,6 +108,23 @@ describe('writePage', () => {
     const html =
       '<!DOCTYPE html><html lang="en"><head><title>a</title></head><body><noscript><p>b &amp; c</p></noscript><svg viewBox="0 0 1 1"><path d="M0 0"></path></svg></body></html>'
     expect(writePage(parsePage(html))).toBe(html)
+  })
+})
+
+describe('parsePage', () => {
+  it('lets a page whose elements have an id go once nothing refers to it', async () => {
+    setFlagsFromString('--expose-gc')
+    const collectGarbage = runInNewContext('gc')
+    const pages = Array.from(
+      { length: 5 },
+      () => new WeakRef(parsePage('<p id="execution-1">One page</p>')),
+    )
+    const pagesInMemory = () => {
+      collectGarbage()
+      return pages.filter((page) => page.deref()).length
+    }
+
+    await expect.poll(pagesInMemory, { timeout: 4_000 }).toBe(0)
   })
 })
 
