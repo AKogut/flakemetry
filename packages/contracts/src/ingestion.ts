@@ -230,6 +230,10 @@ export const acceptedRunBatchSchema = z.object({
   executions: z.array(acceptedExecutionSchema).max(MAX_EXECUTIONS_PER_BATCH),
 })
 
+export const assembledRunSchema = acceptedRunBatchSchema.extend({
+  executions: z.array(acceptedExecutionSchema),
+})
+
 export const ingestRunBatchSchema = acceptedRunBatchSchema.extend({
   run: ingestRunSchema,
   executions: z.array(ingestExecutionSchema).max(MAX_EXECUTIONS_PER_BATCH),

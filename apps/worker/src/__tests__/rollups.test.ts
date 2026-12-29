@@ -2,6 +2,7 @@ import type { IngestRunBatch } from '@flakemetry/contracts'
 import { createPrismaClient } from '@flakemetry/db'
 import {
   getDailyTrend,
+  getFlakinessCost,
   getFlakyTrend,
   getProjectHealthKpis,
   getSuiteHealth,
@@ -589,5 +590,33 @@ describe.skipIf(!hasDb)('trend rollups', () => {
     expect(await prisma.testExecution.count()).toBe(0)
     expect(await prisma.dailyTestStats.count()).toBe(1)
     expect(await prisma.suiteDaily.count()).toBe(1)
+  })
+
+  it('adds up more retry time of one day than an integer holds', async () => {
+    const ctx = await seedProject()
+    const longest = 2_147_483_647
+    const run = (idempotencyKey: string) =>
+      processJob(
+        prisma,
+        batch({
+          idempotencyKey,
+          executions: [
+            execution('imports', 'fail', longest),
+            execution('imports', 'fail', longest, { attempt: 2, retryOfIndex: 0 }),
+            execution('imports', 'flaky', longest, { attempt: 3, retryOfIndex: 0 }),
+          ],
+        }),
+        { ...ctx, now: NOW },
+      )
+
+    await run('run-long-1')
+    await run('run-long-2')
+
+    const rerunMs = longest * 4
+    expect(await prisma.dailyTestStats.findMany()).toMatchObject([{ total: 6, rerunMs }])
+    expect(await prisma.suiteDaily.findMany()).toMatchObject([{ total: 6, rerunMs }])
+    const rates = { ciMinuteCost: 1, developerHourCost: 0, investigationMinutes: 0 }
+    const cost = await getFlakinessCost(prisma, ctx.projectId, 30, rates, NOW)
+    expect(cost.totals.rerunMs).toBe(rerunMs)
   })
 })

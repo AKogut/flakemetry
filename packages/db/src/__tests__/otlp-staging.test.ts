@@ -48,12 +48,18 @@ const input = (
   ...extra,
 })
 
-const build = (trace: StagedTrace): AssembledRun => ({
-  idempotencyKey: `assembled-${trace.traceId.slice(0, 8)}`,
-  payload: {
-    executions: [],
-    spanIds: trace.spans.map((part) => (part.span as { spanId: string }).spanId).sort(),
-  },
+const build = (trace: StagedTrace): AssembledRun => {
+  const idempotencyKey = `assembled-${trace.traceId.slice(0, 8)}`
+  const spanIds = trace.spans.map((part) => (part.span as { spanId: string }).spanId).sort()
+  return { idempotencyKey, parts: [{ idempotencyKey, payload: { executions: [], spanIds } }] }
+}
+
+const inParts = (idempotencyKey: string): AssembledRun => ({
+  idempotencyKey,
+  parts: ['part1', 'part2'].map((name) => ({
+    idempotencyKey: `${idempotencyKey}-${name}`,
+    payload: { executions: [] },
+  })),
 })
 
 const backdate = async (column: 'run_span_at' | 'last_span_at' | 'settled_at', ms: number) => {
@@ -188,7 +194,10 @@ describe.skipIf(!hasDb)('OtlpStaging', () => {
   it('enqueues a run that arrives whole at once, and a repeat of it as the same job', async () => {
     const tenant = await seedProject()
     const staging = new OtlpStaging(prisma)
-    const whole = { idempotencyKey: 'whole-run-01', payload: { executions: [] } }
+    const whole = {
+      idempotencyKey: 'whole-run-01',
+      parts: [{ idempotencyKey: 'whole-run-01', payload: { executions: [] } }],
+    }
     const parts = [span(3, true), ...spans(1, 3)]
 
     const first = await staging.receive(input(tenant, parts, { declaredSpans: 3, whole }))
@@ -204,6 +213,35 @@ describe.skipIf(!hasDb)('OtlpStaging', () => {
       declaredSpans: 3,
     })
     expect(await staging.receive(input(tenant, [span(5)]))).toMatchObject({ kind: 'late', late: 1 })
+  })
+
+  it('enqueues every part of a run that is stored in parts, once', async () => {
+    const tenant = await seedProject()
+    const staging = new OtlpStaging(prisma)
+    const whole = inParts('whole-run-02')
+    const parts = [span(3, true), ...spans(1, 3)]
+    const keys = async () =>
+      (await prisma.ingestionJob.findMany({ orderBy: { idempotencyKey: 'asc' } })).map(
+        ({ idempotencyKey }) => idempotencyKey,
+      )
+
+    const first = await staging.receive(input(tenant, parts, { declaredSpans: 3, whole }))
+    const again = await staging.receive(input(tenant, parts, { declaredSpans: 3, whole }))
+    expect([first, again]).toMatchObject([{ deduplicated: false }, { deduplicated: true }])
+    expect(await keys()).toEqual(['whole-run-02-part1', 'whole-run-02-part2'])
+
+    const other = await seedProject('other')
+    await staging.receive(input(other, [span(3, true), span(1)]))
+    expect(await staging.assembleNext(() => inParts('held-run-02'), { graceMs: 0 })).toMatchObject({
+      outcome: 'assembled',
+    })
+    expect(await keys()).toEqual([
+      'held-run-02-part1',
+      'held-run-02-part2',
+      'whole-run-02-part1',
+      'whole-run-02-part2',
+    ])
+    expect(await traceRow(other.projectId)).toMatchObject({ idempotencyKey: 'held-run-02' })
   })
 
   it('keeps a trace id seen in two projects as two traces and two runs', async () => {

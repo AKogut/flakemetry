@@ -169,6 +169,9 @@ score of the tests it touched.
   of results. The last limit is the worker's memory, not the database's: with the 384 MB heap Node
   takes in the chart's 768 MB container, a trace of 99,955 spans was assembled and processed at 41 MB
   of results in 7 seconds, and at 65 MB the worker ran out of heap.
+- An OpenTelemetry SDK or a collector knows nothing of that limit of 5,000 executions, so the server
+  applies it. A trace with more is cut when it is assembled, by the same code the reporters use, and
+  its parts are enqueued in one transaction (#931).
 - `FLAKEMETRY_MAX_STAGED_SPANS`, 2,000,000 by default, bounds the spans held for runs that have
   not been assembled. A request that would add to them is answered `503` with `Retry-After` once
   it is reached, as the queue does at its depth. A request that brings a whole run is still

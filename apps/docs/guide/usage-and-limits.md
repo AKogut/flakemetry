@@ -12,7 +12,7 @@ Flakemetry costs money in two places: model tokens for root-cause analysis, and 
 | Limit | Value | What happens past it |
 | --- | --- | --- |
 | One request, counted after decompression | 8 MB | The server answers `413`. The reporters and the CLI [cut a larger run](/guide/reporters#large-runs) into several requests |
-| Executions in one stored run | 5,000 | A longer run is stored in parts that share one CI run |
+| Executions in one stored run | 5,000 | A longer run from a reporter, the CLI, a JUnit report or an OpenTelemetry exporter is stored in parts that share one CI run. One test may have at most 5,000 attempts in a run. A longer batch sent to `/v1/ingest` directly is answered `400` |
 | Spans in one OpenTelemetry trace | 100,000 | The reporters and the CLI store a larger run in parts. From any other exporter the spans past the limit are refused |
 | Steps kept for one test | 500 | The rest are left out, the deepest first |
 | The name of a test, its suite and its file | 1,000 bytes each | A longer name is stored cut, with `…` and eight characters that tell it from others with the same start. The history of the test is not affected |

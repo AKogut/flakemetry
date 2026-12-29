@@ -294,7 +294,7 @@ const changedRows = (histories: Histories): Prisma.Sql => Prisma.sql`
     FROM jsonb_to_recordset(${rowsOf(histories)}::jsonb) AS row(
       key text, day date, total int, passed int, failed int, flaky int, skipped int,
       "durationSamples" int, "durationMs" float8, "firstAttemptRuns" int,
-      "firstAttemptFailedRuns" int, "rerunCount" int, "rerunMs" int
+      "firstAttemptFailedRuns" int, "rerunCount" int, "rerunMs" float8
     )
   )
 `
