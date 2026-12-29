@@ -1,5 +1,16 @@
 # @flakemetry/playwright-reporter
 
+## 1.2.7
+
+### Patch Changes
+
+- 0c5b5dd: `playwright test --list` leaves everything as it was. Before, it wrote an empty results file or an empty HTML report over the last one, removed the attachments of the report, and sent an empty run to the server. A file that does not load is still recorded.
+- 34203b5: A Playwright config that names only this reporter prints the results in the terminal. Before, Playwright took the reporter for one that prints them itself, so a failing run, a file that does not load and "No tests found" ended with exit code 1 and not a word.
+- Updated dependencies [cc29e29]
+- Updated dependencies [ec6cdc7]
+  - @flakemetry/contracts@1.6.1
+  - @flakemetry/sdk@1.4.4
+
 ## 1.2.6
 
 ### Patch Changes

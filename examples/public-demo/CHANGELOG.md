@@ -1,5 +1,18 @@
 # flakemetry-public-demo
 
+## 0.0.16
+
+### Patch Changes
+
+- Updated dependencies [76c2eb1]
+- Updated dependencies [cc29e29]
+- Updated dependencies [fe71b95]
+- Updated dependencies [ec6cdc7]
+  - @flakemetry/core@1.5.1
+  - @flakemetry/contracts@1.6.1
+  - @flakemetry/db@0.0.10
+  - @flakemetry/queries@0.1.5
+
 ## 0.0.15
 
 ### Patch Changes
