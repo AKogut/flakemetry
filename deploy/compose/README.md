@@ -26,6 +26,11 @@ development passwords. Use this directory when a domain points at the machine.
   on `/health`, and `flakemetry doctor` probes exactly that to tell an unreachable endpoint
   from a rejected token.
 
+  The store needs a host of its own because an HTML report runs its scripts there. The sign-in
+  cookies of the dashboard belong to the dashboard's host alone, so any three names will do. If
+  other applications of yours use cookies for all of `example.com`, give the store a name under
+  another domain, such as `flakemetry-artifacts.example.net`.
+
 - **A GitHub OAuth app** (Settings → Developer settings → OAuth Apps):
   - Homepage `https://flakemetry.example.com`
   - Callback `https://flakemetry.example.com/api/auth/callback/github`
@@ -193,6 +198,9 @@ docker compose -f deploy/compose/docker-compose.yml --env-file deploy/compose/.e
 Migrations run as a one-shot `migrate` service before the apps start, and are additive, so an
 upgrade is `git pull`, to keep this compose file in step with the images, then the last two
 commands above.
+
+An upgrade from `v2026.12.29` or an earlier release signs everyone out of the dashboard once,
+because the sign-in cookies have new names. Nothing else changes: accounts, roles and tokens stay.
 
 **Logs are bounded.** Each container keeps up to five files of 20 MB, and Docker deletes the oldest
 one after that. The api writes two lines for each request, health checks included, so its 100 MB hold
