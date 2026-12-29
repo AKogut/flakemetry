@@ -3,8 +3,10 @@ import type { AddressInfo } from 'node:net'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { runDoctor } from '../commands/doctor'
 import { fetchFlaky } from '../commands/flaky'
 import { fetchGate, runGate, waitForGate } from '../commands/gate'
+import { runJunitUpload } from '../commands/junit'
 import { setQuarantineState } from '../commands/quarantine'
 import { buildProgram } from '../index'
 
@@ -23,6 +25,74 @@ const commands: { name: string; ask: Ask }[] = [
       setQuarantineState({ ...target, token, testIdentityId: 'id', decision: 'quarantined' }),
   },
 ]
+
+describe('the address of a request', () => {
+  const asked = async (endpoint: string): Promise<string[]> => {
+    const urls: string[] = []
+    const fetchImpl = vi.fn(async (url: unknown) => {
+      urls.push(String(url))
+      return new Response('{}', { status: String(url).endsWith('/token') ? 404 : 200 })
+    }) as unknown as typeof fetch
+    await fetchGate({ endpoint, token, ...gate, fetchImpl })
+    await fetchFlaky({ endpoint, token, fetchImpl })
+    const testIdentityId = 'a/b'
+    await setQuarantineState({ endpoint, token, testIdentityId, decision: 'released', fetchImpl })
+    await runDoctor({ endpoint, token, fetchImpl })
+    return urls.map((url) => url.replace(/\?.*/, ''))
+  }
+  const paths = [
+    '/v1/runs/gate',
+    '/v1/flaky',
+    '/v1/tests/a%2Fb/quarantine',
+    '/health',
+    '/v1/token',
+    '/v1/flaky',
+  ]
+
+  it.each([
+    ['https://tools.acme.com/flakemetry', 'https://tools.acme.com/flakemetry'],
+    ['https://tools.acme.com/qa/flakemetry//', 'https://tools.acme.com/qa/flakemetry'],
+    ['https://api.test/', 'https://api.test'],
+    ['http://localhost:4000', 'http://localhost:4000'],
+    [' https://api.test?from=ci \n', 'https://api.test'],
+  ])('keeps the path of the endpoint %j', async (endpoint, base) => {
+    expect(await asked(endpoint)).toEqual(paths.map((path) => `${base}${path}`))
+  })
+
+  it('starts as the address of an upload', async () => {
+    const urls: string[] = []
+    const fetchImpl = vi.fn(async (url: unknown) => {
+      urls.push(String(url))
+      return new Response('{}', { status: 400 })
+    }) as unknown as typeof fetch
+    const endpoint = 'https://tools.acme.com/flakemetry/'
+    await runJunitUpload({
+      file: 'junit.xml',
+      endpoint,
+      token,
+      env: {},
+      fileExists: () => true,
+      readFile: () => '<testsuite><testcase name="pays" /></testsuite>',
+      fetchImpl,
+    })
+    await fetchFlaky({ endpoint, token, fetchImpl })
+    const bases = new Set(urls.map((url) => url.replace(/\/v1\/.*/, '')))
+    expect(urls.length).toBeGreaterThan(1)
+    expect([...bases]).toEqual(['https://tools.acme.com/flakemetry'])
+  })
+
+  it('is refused by doctor when it is not a web address', async () => {
+    const fetchImpl = vi.fn()
+    const checks = await runDoctor({ endpoint: 'flakemetry.example.test', token, fetchImpl })
+    expect(checks.at(-1)).toEqual({
+      name: 'endpoint',
+      status: 'fail',
+      detail:
+        'flakemetry.example.test is not an http or https address, write it in full, as in https://flakemetry.example.com',
+    })
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+})
 
 describe('a server that is not a working Flakemetry', () => {
   let server: Server
