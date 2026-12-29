@@ -2,7 +2,13 @@ import { createPrismaClient } from '@flakemetry/db'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { countRun, readRunDays } from '../daily-stats'
-import { findMergeCandidates, mergeIdentities, splitIdentity, unmergeIdentity } from '../identity'
+import {
+  findMergeCandidates,
+  MERGE_CANDIDATE_LIMIT,
+  mergeIdentities,
+  splitIdentity,
+  unmergeIdentity,
+} from '../identity'
 
 const hasDb = Boolean(process.env.DATABASE_URL)
 const prisma = createPrismaClient()
@@ -594,6 +600,70 @@ describe.skipIf(!hasDb)('findMergeCandidates', () => {
     // parameterized case must keep its own history rather than be merged away.
     expect(ids).toEqual([sibling.id])
     expect(ids).not.toContain(subject.id)
+  })
+
+  it('offers the old name of a renamed test in a suite of any size', async () => {
+    const org = await prisma.org.create({ data: { name: 'Acme', slug: `acme-${Date.now()}` } })
+    const project = await prisma.project.create({
+      data: { orgId: org.id, name: 'Web', slug: 'web' },
+    })
+    const day = (number: number) => new Date(Date.UTC(2026, 6, number))
+    const make = (title: string, firstSeenAt: Date, lastSeenAt: Date) =>
+      prisma.testIdentity.create({
+        data: {
+          orgId: org.id,
+          projectId: project.id,
+          fingerprint: `sha256:${title}`,
+          filePath: 'e2e/checkout.spec.ts',
+          suite: 'checkout',
+          title,
+          firstSeenAt,
+          lastSeenAt,
+        },
+      })
+    for (let index = 0; index < 40; index += 1) {
+      await make(`still runs ${index}`, day(1), day(20))
+      await make(`removed long ago ${index}`, day(1), day(2 + (index % 5)))
+    }
+    const oldName = await make('pays with a saved card', day(1), day(10))
+    const newName = await make('pays with a stored card', day(11), day(20))
+
+    const offered = async (id: string) =>
+      (await findMergeCandidates(prisma, project.id, id)).map((candidate) => candidate.id)
+
+    expect((await offered(newName.id))[0]).toBe(oldName.id)
+    expect((await offered(oldName.id))[0]).toBe(newName.id)
+    expect(await offered(newName.id)).toHaveLength(MERGE_CANDIDATE_LIMIT)
+  })
+
+  it('offers a test that got a wholly new name the one that stopped last', async () => {
+    const org = await prisma.org.create({ data: { name: 'Acme', slug: `acme-${Date.now()}` } })
+    const project = await prisma.project.create({
+      data: { orgId: org.id, name: 'Web', slug: 'web' },
+    })
+    const day = (number: number) => new Date(Date.UTC(2026, 6, number))
+    const titles = ['alpha', 'beta', 'gamma', 'delta']
+    for (const [index, title] of titles.entries()) {
+      await prisma.testIdentity.create({
+        data: {
+          orgId: org.id,
+          projectId: project.id,
+          fingerprint: `sha256:${title}`,
+          filePath: 'e2e/checkout.spec.ts',
+          suite: 'checkout',
+          title,
+          firstSeenAt: index === 3 ? day(11) : day(1),
+          lastSeenAt: [day(4), day(10), day(20), day(20)][index]!,
+        },
+      })
+    }
+    const renamed = await prisma.testIdentity.findFirstOrThrow({
+      where: { projectId: project.id, title: 'delta' },
+    })
+
+    const offered = await findMergeCandidates(prisma, project.id, renamed.id)
+
+    expect(offered.map((candidate) => candidate.title)).toEqual(['beta', 'alpha', 'gamma'])
   })
 
   it('returns nothing for a test that does not exist', async () => {
