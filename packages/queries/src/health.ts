@@ -2,14 +2,10 @@ import type { HealthEventKind, TestHealthResult } from '@flakemetry/contracts'
 import { matchCodeowners, parseCodeowners } from '@flakemetry/core'
 import type { PrismaClient } from '@flakemetry/db'
 
+import { startOfWindow } from './window'
+
 const DAY_MS = 24 * 60 * 60 * 1000
 const WEEK_MS = 7 * DAY_MS
-
-const since = (days: number): Date => {
-  const date = new Date(Date.now() - days * DAY_MS)
-  date.setUTCHours(0, 0, 0, 0)
-  return date
-}
 
 export const dayStartUtc = (date: Date): Date => {
   const start = new Date(date)
@@ -186,7 +182,7 @@ export const getTestHealthMetrics = async (
   days = 90,
   owner?: string | null,
 ): Promise<TestHealthResult> => {
-  const windowStart = since(days)
+  const windowStart = startOfWindow(days)
   const now = new Date()
 
   const scoped = owner ? await ownedIdentityIds(prisma, projectId, owner) : null
@@ -349,7 +345,7 @@ export const getTeamHealthLeaderboard = async (
   projectId: string,
   days = 90,
 ): Promise<TeamHealthRow[]> => {
-  const windowStart = since(days)
+  const windowStart = startOfWindow(days)
 
   const project = await prisma.project.findUnique({
     where: { id: projectId },

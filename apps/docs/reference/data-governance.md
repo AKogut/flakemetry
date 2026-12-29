@@ -167,7 +167,8 @@ What happens, in order:
    erasure racing an ingest would never converge.
 2. A request is queued and the worker picks it up. Deleting a large project outlives an
    HTTP timeout, so a request that gave up halfway would leave a tenant half erased with
-   nothing recording how far it got.
+   nothing recording how far it got. While it waits or runs, a second request for the same
+   project or workspace is refused.
 3. **Artifacts are removed first.** Once the rows are gone nothing is left that says which
    object keys belonged to the tenant, so a bucket failure after the delete would strand
    them permanently. The prefix is recorded on the request, so a crash before the delete is
@@ -183,6 +184,9 @@ What happens, in order:
 
 A verified erasure means something was checked, not that a delete statement returned
 without an error.
+
+Deleting the last project keeps the workspace and its members. The Projects page still shows it, and
+its owners and admins can add a project there.
 
 ### The audit record survives
 

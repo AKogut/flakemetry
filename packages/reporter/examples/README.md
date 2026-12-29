@@ -9,6 +9,8 @@ export default defineConfig({
 })
 ```
 
+With version 1.2.6 of the reporter or an older one, name a reporter for the terminal as well, or Playwright prints nothing: `reporter: [['list'], ['@flakemetry/playwright-reporter']]`.
+
 Configure via environment variables:
 
 ```bash

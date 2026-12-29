@@ -20,7 +20,7 @@
     "@flakemetry/core": "workspace:*",
     "@flakemetry/db": "workspace:*",
     "@flakemetry/queries": "workspace:*",
-    "jsdom": "^29.1.1"
+    "jsdom": "^31.3.0"
   },
   "devDependencies": {
     "@flakemetry/build-config": "workspace:*",

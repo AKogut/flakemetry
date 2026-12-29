@@ -47,6 +47,10 @@ export default defineConfig({
 })
 ```
 
+Playwright still prints the results in the terminal. With version 1.2.6 of the reporter or an older
+one it does not, so name a reporter for the terminal as well:
+`reporter: [['list'], ['@flakemetry/playwright-reporter']]`.
+
 A test marked `test.fail()` is recorded as Playwright counts it: a failure it expected is a pass,
 and a pass it did not expect is a failure, with Playwright's message `Expected to fail, but passed.`
 So a known defect covered by such a test does not read as flaky. A test that `maxFailures` or Ctrl+C
@@ -70,6 +74,7 @@ failed the first time.
 ## Jest
 
 ```js
+// jest.config.mjs
 export default {
   reporters: ['default', '@flakemetry/jest-reporter'],
 }

@@ -133,7 +133,17 @@ export default async function RunsPage({
       ) : null}
 
       <div className="card">
-        {items.length === 0 ? (
+        {items.length === 0 && (branch || cursor) ? (
+          <div className="empty">
+            {branch ? (
+              <>
+                No {cursor ? 'older ' : ''}runs of <span className="mono">{branch}</span>.
+              </>
+            ) : (
+              'No older runs.'
+            )}
+          </div>
+        ) : items.length === 0 ? (
           <div className="empty">
             <p>No runs yet.</p>
             <p style={{ fontSize: '0.85rem' }}>

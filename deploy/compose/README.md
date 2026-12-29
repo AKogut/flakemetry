@@ -10,7 +10,9 @@ development passwords. Use this directory when a domain points at the machine.
 
 - **A VPS.** 2 vCPU / 4 GB is a comfortable start: Postgres, three Node services, the object store
   and Caddy. Disk follows retention — a suite of a few thousand executions a day fits in tens of
-  gigabytes at 90-day retention, and artifacts dominate if you keep video.
+  gigabytes at 90-day retention, and artifacts dominate if you keep video. 90 days is the default
+  here for executions and artifacts, also when the variables are not set. To keep everything, set
+  `FLAKEMETRY_EXECUTION_RETENTION_DAYS=0`: artifacts then stay as well.
 - **Three DNS A records**, all pointing at the machine, all resolving *before* you start.
   Caddy orders certificates on first boot and a record that is not live yet fails the order.
 

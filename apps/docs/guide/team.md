@@ -26,7 +26,8 @@ the link has it whichever address they arrive with. The controls that actually m
 the ones on the link itself:
 
 - **High entropy**, and stored only as a SHA-256 hash, so a database dump does not hand it over
-- **Single use**: the second person to open it is refused, not admitted alongside the first
+- **Single use**: the second person to join with it is refused, not admitted alongside the first.
+  Somebody who is already in the workspace does not use it up, so you can open it to check it
 - **Seven days**, then it is dead
 - **Cancellable** at any time from the same page
 
@@ -60,6 +61,9 @@ seeing it: it disappears from their project list, and its pages send them away. 
 never make someone more than a member, and owners and admins need no grant. They can already
 open everything.
 
+Someone who can open no project of a workspace still sees the workspace on the Projects page, with a
+note to ask an owner or an admin for access.
+
 Removing someone from the workspace removes their grants with them.
 
 ## Public projects
@@ -92,8 +96,8 @@ through a team as **through QA (member)**.
 
 A team can carry the handle it goes by in CODEOWNERS, such as `@acme/qa` or GitLab's
 `@group/subgroup`. Handles are case-insensitive, as they are on GitHub. Owners on a test page
-then read `@acme/qa (QA)`, naming the Flakemetry team behind the CODEOWNERS entry. A handle maps
-to one team per workspace.
+then read `@acme/qa (QA)`, naming the Flakemetry team behind the CODEOWNERS entry. A visitor
+of a public project sees only the handle. A handle maps to one team per workspace.
 
 The database holds these rules too, not only the forms: a team member must be a member of the
 team's workspace, and a grant names exactly one person or one team. Leaving the workspace
