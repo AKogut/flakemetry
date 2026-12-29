@@ -106,7 +106,7 @@ describe.each(['slack', 'discord', 'teams', 'webhook'] as const)('why %s got not
   it('says that the host is private or unknown, and that the address is not https', async () => {
     const lookup: Lookup = async () => [{ address: '10.0.0.4', family: 4 }]
 
-    expect(await reasonOf(channel, { lookup })).toContain('private address')
+    expect(await reasonOf(channel, { lookup })).toContain('private or reserved address')
     expect(await reasonOf(channelOf(kind, `http://hooks.example.test/${PATH}`))).toContain('https')
   })
 })
