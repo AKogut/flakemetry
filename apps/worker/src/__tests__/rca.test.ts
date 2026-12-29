@@ -469,6 +469,40 @@ describe.skipIf(!hasDb)('processFailures', () => {
     expect(clusterOf('status code')).not.toBe(clusterOf('#login'))
   })
 
+  it('reads the words of an old signature again when its error comes back', async () => {
+    const ctx = await seed()
+    const tenant = { orgId: ctx.orgId, projectId: ctx.projectId }
+    const known = 'Schaltfläche „Bezahlen“ für Überweisung nicht verfügbar'
+    const similar = 'Schaltfläche „Zahlen“ für Überweisung nicht verfügbar'
+    const cluster = await prisma.errorCluster.create({
+      data: { ...tenant, label: known, firstSeenAt: NOW, lastSeenAt: NOW },
+    })
+    await processFailures(prisma, { ...tenant, now: NOW }, [
+      failure(await seedExecution(ctx, known), known),
+    ])
+    const seen = { projectId: ctx.projectId, sampleMessage: known }
+    await prisma.errorSignature.updateMany({
+      where: seen,
+      data: {
+        clusterId: cluster.id,
+        tokens: ['schaltfl', 'che', 'bezahlen', 'berweisung', 'nicht', 'verf', 'gbar'],
+      },
+    })
+
+    await processFailures(prisma, { ...tenant, now: NOW }, [
+      failure(await seedExecution(ctx, known), known),
+      failure(await seedExecution(ctx, similar), similar),
+    ])
+
+    const signatures = await prisma.errorSignature.findMany({
+      where: { projectId: ctx.projectId },
+      select: { sampleMessage: true, clusterId: true, tokens: true },
+    })
+    expect(signatures).toHaveLength(2)
+    expect(signatures.map(({ clusterId }) => clusterId)).toEqual([cluster.id, cluster.id])
+    expect(signatures.find((row) => row.sampleMessage === known)?.tokens).toContain('überweisung')
+  })
+
   it('stores one signature when two workers meet the same new error at once', async () => {
     const ctx = await seed()
     const message = 'connect ECONNREFUSED while loading the cart'

@@ -16,6 +16,7 @@ export interface ExistingIdentity {
   paramsHash: string | null
   aliases: readonly string[]
   filePath?: string
+  lastSeenAt?: Date
 }
 
 export type IdentityResolution =
@@ -27,6 +28,8 @@ export type IdentityResolution =
 export const RENAME_CONFIDENCE_THRESHOLD = 0.5
 
 export const RENAME_AMBIGUITY_MARGIN = 0.2
+
+export const RENAME_CANDIDATE_LIMIT = 5_000
 
 export interface ResolveContext {
   presentTitleKeys?: ReadonlySet<string>
@@ -47,23 +50,22 @@ const groupBy = <T>(items: Iterable<T>, keyOf: (item: T) => string): Map<string,
   return groups
 }
 
-const titleTokens = (title: string): Set<string> =>
-  new Set(
-    title
-      .toLowerCase()
-      .split(/[^a-z0-9]+/)
-      .filter((token) => token.length > 0),
-  )
+const WORDS_AND_SYMBOLS = /[\p{L}\p{N}][\p{L}\p{M}\p{N}\p{Join_Control}]*|\p{So}/gu
 
-export const titleSimilarity = (a: string, b: string): number => {
-  const ta = titleTokens(a)
-  const tb = titleTokens(b)
-  if (ta.size === 0 || tb.size === 0) return 0
-  let intersection = 0
-  for (const token of ta) if (tb.has(token)) intersection += 1
-  const union = ta.size + tb.size - intersection
-  return union === 0 ? 0 : intersection / union
+export type TitleWords = ReadonlySet<string>
+
+export const titleWords = (title: string): TitleWords =>
+  new Set(title.normalize('NFC').toLowerCase().match(WORDS_AND_SYMBOLS))
+
+export const wordOverlap = (a: TitleWords, b: TitleWords): number => {
+  if (a.size === 0 || b.size === 0) return 0
+  let shared = 0
+  for (const word of a) if (b.has(word)) shared += 1
+  return shared / (a.size + b.size - shared)
 }
+
+export const titleSimilarity = (a: string, b: string): number =>
+  wordOverlap(titleWords(a), titleWords(b))
 
 export const bucketTitleKey = (node: {
   filePath?: string
@@ -139,19 +141,44 @@ const pairMoves = (
   return pairs
 }
 
+interface KnownTitle {
+  entry: ExistingIdentity
+  words: TitleWords
+}
+
+const lastSeenFirst = (a: ExistingIdentity, b: ExistingIdentity): number =>
+  (b.lastSeenAt?.getTime() ?? 0) - (a.lastSeenAt?.getTime() ?? 0)
+
+const lastSeenTitles = (bucket: readonly ExistingIdentity[]): KnownTitle[] =>
+  [...bucket]
+    .sort(lastSeenFirst)
+    .slice(0, RENAME_CANDIDATE_LIMIT)
+    .map((entry) => ({ entry, words: titleWords(entry.title) }))
+
 const findRenamed = (
   candidate: IdentityCandidate,
-  sameBucket: readonly ExistingIdentity[],
+  known: readonly KnownTitle[],
+  seen: ReadonlySet<string>,
 ): { entry: ExistingIdentity; confidence: number } | null => {
-  const matches = sameBucket
-    .filter((entry) => entry.title !== candidate.title)
-    .map((entry) => ({ entry, confidence: titleSimilarity(entry.title, candidate.title) }))
-    .filter((match) => match.confidence >= RENAME_CONFIDENCE_THRESHOLD)
-    .sort((a, b) => b.confidence - a.confidence)
-
-  const [best, runnerUp] = matches
-  if (!best) return null
-  return !runnerUp || best.confidence - runnerUp.confidence >= RENAME_AMBIGUITY_MARGIN ? best : null
+  const words = titleWords(candidate.title)
+  let best: ExistingIdentity | null = null
+  let confidence = 0
+  let runnerUp = 0
+  for (const { entry, words: knownWords } of known) {
+    if (seen.has(entry.id) || entry.title === candidate.title) continue
+    const similarity = wordOverlap(words, knownWords)
+    if (similarity > confidence) {
+      runnerUp = confidence
+      confidence = similarity
+      best = entry
+    } else if (similarity > runnerUp) {
+      runnerUp = similarity
+    }
+  }
+  if (!best || confidence < RENAME_CONFIDENCE_THRESHOLD) return null
+  const isAmbiguous =
+    runnerUp >= RENAME_CONFIDENCE_THRESHOLD && confidence - runnerUp < RENAME_AMBIGUITY_MARGIN
+  return isAmbiguous ? null : { entry: best, confidence }
 }
 
 export const resolveIdentities = (
@@ -189,16 +216,23 @@ export const resolveIdentities = (
 
   const present = context.presentTitleKeys
   const renameBuckets = groupBy(
-    existing.filter((entry) => entry.filePath != null && !present?.has(bucketTitleKey(entry))),
+    existing.filter(
+      (entry) =>
+        entry.filePath != null && !seen.has(entry.id) && !present?.has(bucketTitleKey(entry)),
+    ),
     renameBucket,
   )
+  const titlesByBucket = new Map<string, KnownTitle[]>()
+  const titlesBeside = (candidate: IdentityCandidate): KnownTitle[] => {
+    if (candidate.filePath == null) return []
+    const key = renameBucket(candidate)
+    const titles = titlesByBucket.get(key) ?? lastSeenTitles(renameBuckets.get(key) ?? [])
+    titlesByBucket.set(key, titles)
+    return titles
+  }
   for (const [fingerprint, candidate] of unknown) {
     if (resolutions.has(fingerprint)) continue
-    const bucket = candidate.filePath == null ? [] : renameBuckets.get(renameBucket(candidate))
-    const renamed = findRenamed(
-      candidate,
-      (bucket ?? []).filter((entry) => !seen.has(entry.id)),
-    )
+    const renamed = findRenamed(candidate, titlesBeside(candidate), seen)
     if (renamed) seen.add(renamed.entry.id)
     resolutions.set(
       fingerprint,

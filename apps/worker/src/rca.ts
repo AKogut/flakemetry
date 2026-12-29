@@ -19,7 +19,13 @@ import {
   tokensSpentSince,
 } from '@flakemetry/queries'
 
-import { assignCluster, recordClusterOccurrence, resolveClusterThreshold } from './clustering'
+import {
+  assignCluster,
+  lacksWordsOf,
+  recordClusterOccurrence,
+  refreshSignatureTokens,
+  resolveClusterThreshold,
+} from './clustering'
 import type { EventBus } from './events'
 import { createProviderPause, type ProviderPause } from './provider-pause'
 import { workerMetrics } from './telemetry'
@@ -409,18 +415,27 @@ const recordFailedRequest = async (
 
 const isTaken = (error: unknown): boolean => (error as { code?: string }).code === 'P2002'
 
+interface StoredSignature {
+  id: string
+  clusterId: string | null
+  tokens: string[]
+}
+
 const findSignature = async (
   prisma: PrismaClient,
   projectId: string,
   { normalizedHash, formerHashes, stackTemplate }: ErrorSignatureResult,
   tokens: string[],
-): Promise<{ id: string; clusterId: string | null } | null> => {
+): Promise<StoredSignature | null> => {
   const stored = () =>
     prisma.errorSignature.findUnique({
       where: { projectId_normalizedHash: { projectId, normalizedHash } },
-      select: { id: true, clusterId: true },
+      select: { id: true, clusterId: true, tokens: true },
     })
   const current = await stored()
+  if (current && lacksWordsOf(current.tokens, tokens)) {
+    await refreshSignatureTokens(prisma, current)
+  }
   if (current || formerHashes.length === 0) return current
   try {
     for (const formerHash of formerHashes) {
