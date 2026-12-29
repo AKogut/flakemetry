@@ -1,9 +1,9 @@
 import { getPrismaClient, hashToken } from '@flakemetry/db'
 import { findInvitationByHash, type InvitationState } from '@flakemetry/queries'
-import { redirect } from 'next/navigation'
 
 import { acceptInvite } from '@/lib/actions/members'
 import { auth } from '@/lib/auth'
+import { goToSignIn } from '@/lib/session'
 
 const prisma = getPrismaClient()
 
@@ -24,12 +24,8 @@ export default async function InvitePage({
   const { token } = await params
   const { error } = await searchParams
 
-  // Not `requireUser`: that would send them to sign in and then drop them on the dashboard,
-  // losing the invitation they came here to accept.
   const session = await auth()
-  if (!session?.user?.id) {
-    redirect(`/sign-in?next=${encodeURIComponent(`/invite/${token}`)}`)
-  }
+  if (!session?.user?.id) return goToSignIn()
 
   const invitation = await findInvitationByHash(prisma, hashToken(token))
   const refusal =

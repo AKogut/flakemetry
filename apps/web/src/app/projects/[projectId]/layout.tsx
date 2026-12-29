@@ -3,6 +3,7 @@ import { canManage, hasTestCaseComparison } from '@flakemetry/queries'
 import type { ReactNode } from 'react'
 
 import { ProjectNav, type ProjectSection } from '@/components/project-nav'
+import { SignInLink } from '@/components/sign-in-link'
 import { SignOutButton } from '@/components/sign-out-button'
 import { requireProjectViewer } from '@/lib/viewer'
 
@@ -74,7 +75,7 @@ export default async function ProjectLayout({
         ) : (
           <div className="user">
             <div className="muted">Public project, read only</div>
-            <a href="/sign-in">Sign in</a>
+            <SignInLink />
           </div>
         )}
       </aside>
