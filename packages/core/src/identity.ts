@@ -31,9 +31,13 @@ export const RENAME_AMBIGUITY_MARGIN = 0.2
 
 export const RENAME_CANDIDATE_LIMIT = 5_000
 
+export const RENAME_WORK_LIMIT = 500_000_000
+
 export interface ResolveContext {
   presentTitleKeys?: ReadonlySet<string>
   seenIdentityIds?: ReadonlySet<string>
+  renameWorkLimit?: number
+  onRenamesSkipped?: (titles: number) => void
 }
 
 const movedKey = (node: { suite: string; title: string; paramsHash: string | null }): string =>
@@ -141,32 +145,60 @@ const pairMoves = (
   return pairs
 }
 
-interface KnownTitle {
-  entry: ExistingIdentity
-  words: TitleWords
+interface KnownTitles {
+  entries: ExistingIdentity[]
+  wordCounts: number[]
+  withWord: Map<string, number[]>
 }
 
 const lastSeenFirst = (a: ExistingIdentity, b: ExistingIdentity): number =>
   (b.lastSeenAt?.getTime() ?? 0) - (a.lastSeenAt?.getTime() ?? 0)
 
-const lastSeenTitles = (bucket: readonly ExistingIdentity[]): KnownTitle[] =>
-  [...bucket]
-    .sort(lastSeenFirst)
-    .slice(0, RENAME_CANDIDATE_LIMIT)
-    .map((entry) => ({ entry, words: titleWords(entry.title) }))
+const lastSeenTitles = (bucket: readonly ExistingIdentity[]): KnownTitles => {
+  const entries = [...bucket].sort(lastSeenFirst).slice(0, RENAME_CANDIDATE_LIMIT)
+  const wordCounts: number[] = []
+  const withWord = new Map<string, number[]>()
+  for (const [index, { title }] of entries.entries()) {
+    const words = titleWords(title)
+    wordCounts.push(words.size)
+    for (const word of words) {
+      const titles = withWord.get(word)
+      if (titles) titles.push(index)
+      else withWord.set(word, [index])
+    }
+  }
+  return { entries, wordCounts, withWord }
+}
+
+const countSharedWords = (
+  words: TitleWords,
+  { entries, withWord }: KnownTitles,
+): { shared: Uint32Array; work: number } => {
+  const shared = new Uint32Array(entries.length)
+  let work = 0
+  for (const word of words) {
+    const titles = withWord.get(word) ?? []
+    for (const index of titles) shared[index]! += 1
+    work += titles.length
+  }
+  return { shared, work }
+}
 
 const findRenamed = (
   candidate: IdentityCandidate,
-  known: readonly KnownTitle[],
+  known: KnownTitles,
   seen: ReadonlySet<string>,
-): { entry: ExistingIdentity; confidence: number } | null => {
+): { renamed: { entry: ExistingIdentity; confidence: number } | null; work: number } => {
   const words = titleWords(candidate.title)
+  const { shared, work } = countSharedWords(words, known)
   let best: ExistingIdentity | null = null
   let confidence = 0
   let runnerUp = 0
-  for (const { entry, words: knownWords } of known) {
+  for (const [index, count] of shared.entries()) {
+    if (count === 0) continue
+    const entry = known.entries[index]!
     if (seen.has(entry.id) || entry.title === candidate.title) continue
-    const similarity = wordOverlap(words, knownWords)
+    const similarity = count / (words.size + known.wordCounts[index]! - count)
     if (similarity > confidence) {
       runnerUp = confidence
       confidence = similarity
@@ -175,10 +207,10 @@ const findRenamed = (
       runnerUp = similarity
     }
   }
-  if (!best || confidence < RENAME_CONFIDENCE_THRESHOLD) return null
   const isAmbiguous =
     runnerUp >= RENAME_CONFIDENCE_THRESHOLD && confidence - runnerUp < RENAME_AMBIGUITY_MARGIN
-  return isAmbiguous ? null : { entry: best, confidence }
+  const isRenamed = confidence >= RENAME_CONFIDENCE_THRESHOLD && !isAmbiguous
+  return { renamed: best && isRenamed ? { entry: best, confidence } : null, work }
 }
 
 export const resolveIdentities = (
@@ -222,31 +254,36 @@ export const resolveIdentities = (
     ),
     renameBucket,
   )
-  const titlesByBucket = new Map<string, KnownTitle[]>()
-  const titlesBeside = (candidate: IdentityCandidate): KnownTitle[] => {
-    if (candidate.filePath == null) return []
-    const key = renameBucket(candidate)
-    const titles = titlesByBucket.get(key) ?? lastSeenTitles(renameBuckets.get(key) ?? [])
-    titlesByBucket.set(key, titles)
-    return titles
-  }
+  const titlesByBucket = new Map<string, KnownTitles>()
+  const workLimit = context.renameWorkLimit ?? RENAME_WORK_LIMIT
+  let work = 0
+  let skipped = 0
   for (const [fingerprint, candidate] of unknown) {
     if (resolutions.has(fingerprint)) continue
-    const renamed = findRenamed(candidate, titlesBeside(candidate), seen)
-    if (renamed) seen.add(renamed.entry.id)
-    resolutions.set(
-      fingerprint,
-      renamed
-        ? {
-            kind: 'renamed',
-            identityId: renamed.entry.id,
-            level: 'L3',
-            addAlias: fingerprint,
-            confidence: renamed.confidence,
-          }
-        : { kind: 'new' },
-    )
+    resolutions.set(fingerprint, { kind: 'new' })
+    const key = renameBucket(candidate)
+    const beside = candidate.filePath == null ? undefined : renameBuckets.get(key)
+    if (!beside) continue
+    if (work >= workLimit) {
+      skipped += 1
+      continue
+    }
+    const titles = titlesByBucket.get(key) ?? lastSeenTitles(beside)
+    titlesByBucket.set(key, titles)
+    const found = findRenamed(candidate, titles, seen)
+    work += found.work
+    if (!found.renamed) continue
+    const { entry, confidence } = found.renamed
+    seen.add(entry.id)
+    resolutions.set(fingerprint, {
+      kind: 'renamed',
+      identityId: entry.id,
+      level: 'L3',
+      addAlias: fingerprint,
+      confidence,
+    })
   }
+  if (skipped > 0) context.onRenamesSkipped?.(skipped)
 
   return resolutions
 }
