@@ -36,6 +36,7 @@ export const RENAME_WORK_LIMIT = 500_000_000
 export interface ResolveContext {
   presentTitleKeys?: ReadonlySet<string>
   seenIdentityIds?: ReadonlySet<string>
+  renameWorkLimit?: number
   onRenamesSkipped?: (titles: number) => void
 }
 
@@ -254,6 +255,7 @@ export const resolveIdentities = (
     renameBucket,
   )
   const titlesByBucket = new Map<string, KnownTitles>()
+  const workLimit = context.renameWorkLimit ?? RENAME_WORK_LIMIT
   let work = 0
   let skipped = 0
   for (const [fingerprint, candidate] of unknown) {
@@ -262,7 +264,7 @@ export const resolveIdentities = (
     const key = renameBucket(candidate)
     const beside = candidate.filePath == null ? undefined : renameBuckets.get(key)
     if (!beside) continue
-    if (work >= RENAME_WORK_LIMIT) {
+    if (work >= workLimit) {
       skipped += 1
       continue
     }

@@ -7,7 +7,6 @@ import {
   findMoveCandidates,
   type IdentityCandidate,
   RENAME_CANDIDATE_LIMIT,
-  RENAME_WORK_LIMIT,
   resolveIdentities,
   resolveIdentity,
   titleSimilarity,
@@ -318,10 +317,9 @@ describe('resolveIdentities in a run that renames many tests', () => {
   })
 
   it('stops looking for renames at the limit and says how many titles it left out', () => {
-    const alike = RENAME_CANDIDATE_LIMIT - 1
+    const [alike, searched, leftOut] = [20, 30, 12]
+    const renameWorkLimit = 150 * alike * searched
     const old = inOneFile(alike, 'old', (index) => `${longTitle} old${index}`)
-    const searched = Math.ceil(RENAME_WORK_LIMIT / (150 * alike))
-    const leftOut = 200
     const added = inOneFile(searched + leftOut, 'new', (index) => `${longTitle} new${index}`)
     const last = { ...added.at(-1)!, title: 'pays by card again' }
     const onRenamesSkipped = vi.fn()
@@ -329,7 +327,7 @@ describe('resolveIdentities in a run that renames many tests', () => {
     const resolutions = resolveIdentities(
       [...added.slice(0, -1), last],
       [{ ...old[0]!, id: 'card', fingerprint: 'sha256:card', title: 'pays by card' }, ...old],
-      { onRenamesSkipped },
+      { renameWorkLimit, onRenamesSkipped },
     )
 
     expect(onRenamesSkipped.mock.calls).toEqual([[leftOut]])

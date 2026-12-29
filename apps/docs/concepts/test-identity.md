@@ -131,7 +131,7 @@ phrase, so a renamed test there mostly starts a new identity. Join the two with 
 
 A new title is compared with the 5,000 tests of the same file, suite and parameters that were seen
 last. The limit matters only for a file whose titles change on every run, for example because they
-hold a date or a random number. The search as a whole has a limit too, about a second of work for each
+hold a date or a random number. The search as a whole has a limit too, a few seconds of work for each
 run. A run that renames thousands of tests with very long, similar titles can reach it. The titles that
 are left start new identities, and the worker's log says how many they are.
 
