@@ -11,6 +11,7 @@ import {
 } from '@flakemetry/contracts'
 import { IngestClient, type IngestResult, reasonOf } from '@flakemetry/sdk'
 
+import { printable } from '../printable'
 import type { CommandModule } from '../registry'
 import { reportFolders } from '../report-folder'
 
@@ -270,7 +271,7 @@ export const importCommand: CommandModule = {
         ) => {
           context.noticeKeysWithoutEffect()
           const refuse = (reason: string): void => {
-            process.stderr.write(`flakemetry: ${reason}\n`)
+            process.stderr.write(`flakemetry: ${printable(reason)}\n`)
             process.exitCode = 1
           }
 
@@ -295,7 +296,9 @@ export const importCommand: CommandModule = {
           const plan = { runs: planned.runs, skipped: [...skipped, ...planned.skipped] }
 
           for (const skip of plan.skipped) {
-            process.stderr.write(`flakemetry: skipped ${skip.path} — ${skip.reason}\n`)
+            process.stderr.write(
+              `flakemetry: skipped ${printable(skip.path)} — ${printable(skip.reason)}\n`,
+            )
           }
 
           if (plan.runs.length === 0) {
@@ -313,7 +316,7 @@ export const importCommand: CommandModule = {
           if (options.dryRun) {
             for (const run of plan.runs) {
               process.stdout.write(
-                `  ${run.startedAt.toISOString()}  ${run.executionCount} test(s)  ${run.path}\n`,
+                `  ${run.startedAt.toISOString()}  ${run.executionCount} test(s)  ${printable(run.path)}\n`,
               )
             }
             return
@@ -342,7 +345,9 @@ export const importCommand: CommandModule = {
               process.stdout.write(`\rflakemetry: ${doneCount}/${total} run(s) sent`)
             },
             onFailure: (run, reason) => {
-              process.stderr.write(`\nflakemetry: failed ${run.path} — ${reason}\n`)
+              process.stderr.write(
+                `\nflakemetry: failed ${printable(run.path)} — ${printable(reason)}\n`,
+              )
             },
           })
 

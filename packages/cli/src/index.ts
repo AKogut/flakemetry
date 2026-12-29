@@ -20,6 +20,7 @@ import {
   resolveToken,
   tryResolveConfig,
 } from './config-loader'
+import { printableLines } from './printable'
 import type { CommandContext } from './registry'
 import { CommandRegistry } from './registry'
 
@@ -78,7 +79,7 @@ export const buildProgram = (
     tryResolveConfig: () => tryResolveConfig(cwd, env),
     noticeKeysWithoutEffect: () => {
       const notice = describeKeysWithoutEffect(findKeysWithoutEffect(cwd))
-      if (notice) process.stderr.write(`flakemetry: ${notice}\n`)
+      if (notice) process.stderr.write(`flakemetry: ${printableLines(notice)}\n`)
     },
     token: resolveToken(env),
   }

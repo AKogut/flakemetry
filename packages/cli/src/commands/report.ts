@@ -17,6 +17,7 @@ import { reasonOf, resultsRootDir } from '@flakemetry/sdk'
 
 import { createArtifactFinder, OUTSIDE_WORKSPACE } from '../artifact-reader'
 import { groupPastRuns, type PastFile } from '../past-runs'
+import { printable } from '../printable'
 import {
   countsRetriedFailures,
   groupTries,
@@ -147,7 +148,7 @@ const outsideWorkspace = ({ tests }: ReportData): string[] => {
 const refused = (message: string, notices: readonly string[] = []): ReportResult => ({
   exitCode: 1,
   stdout: '',
-  stderr: [...notices, message].map((line) => `flakemetry: ${line}\n`).join(''),
+  stderr: [...notices, message].map((line) => `flakemetry: ${printable(line)}\n`).join(''),
 })
 
 export const runReport = (params: ReportParams): ReportResult => {
@@ -190,7 +191,7 @@ export const runReport = (params: ReportParams): ReportResult => {
       exitCode: 0,
       stdout: `flakemetry: ${summaryText(data)}. Report: ${pathFrom(cwd, file)}\n`,
       stderr: [...every, ...outsideWorkspace(data)]
-        .map((notice) => `flakemetry: ${notice}\n`)
+        .map((notice) => `flakemetry: ${printable(notice)}\n`)
         .join(''),
     }
   } catch (error) {

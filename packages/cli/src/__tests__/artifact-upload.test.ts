@@ -241,9 +241,11 @@ describe.each([
     expect(keysIngested()).toEqual(['0/screenshot', undefined])
   })
 
-  it('sends nothing from outside the workspace, from .git or from a hidden file', async () => {
+  it('sends nothing from outside the workspace, from .git, a hidden file or a hidden folder', async () => {
     put('.git/config', 'not an artifact')
     put('.hidden', 'not an artifact')
+    put('.folder/notes.txt', 'not an artifact')
+    symlinkSync(join(workspace, '.folder'), join(workspace, 'folder'))
     symlinkSync(join(workspace, '..', 'outside.txt'), join(workspace, 'link.txt'))
     const text = { contentType: 'text/plain' }
     record([
@@ -253,15 +255,28 @@ describe.each([
         ref('../link.txt', { name: 'link', ...text }),
         ref('../.git/config', { name: 'git', ...text }),
         ref('../.hidden', { name: 'hidden', ...text }),
+        ref('../.folder/notes.txt', { name: 'in a hidden folder', ...text }),
+        ref('../folder/notes.txt', { name: 'through a link', ...text }),
       ],
     ])
 
     const output = await send()
 
     expect(presigned).toEqual([])
-    expect(output).toContain('5 artifact(s) not sent')
+    expect(output).toContain('7 artifact(s) not sent')
     expect(ingested).toHaveLength(1)
   })
+
+  it.each(['.playwright', '.vitest', '.vitest-attachments'])(
+    'sends what a test runner writes to %s',
+    async (folder) => {
+      put(`e2e/${folder}/pays/shot.png`, 'pixels')
+      record([[ref(`${folder}/pays/shot.png`)]])
+
+      expect(await send()).toContain('uploaded 1 artifact(s)')
+      expect([...stored.keys()]).toEqual(['0/screenshot'])
+    },
+  )
 
   it.each([
     { what: 'two with the same name', names: ['shot.png', 'shot.png'] },

@@ -8,6 +8,7 @@ import {
 } from '@flakemetry/sdk'
 import type { Command } from 'commander'
 
+import { printableLines } from '../printable'
 import type { CommandModule } from '../registry'
 import { createTemporaryResults, DEFAULT_RESULTS_FILE, watchResults } from '../results-files'
 import { startCommand } from '../start-command'
@@ -207,7 +208,9 @@ export const runCommand: CommandModule = {
           // build, and refusing to start the command would be the worst way to break that.
           const attempt = context.tryResolveConfig()
           if (attempt.error) {
-            process.stderr.write(`flakemetry: ignoring the config — ${attempt.error}\n`)
+            process.stderr.write(
+              `flakemetry: ignoring the config — ${printableLines(attempt.error)}\n`,
+            )
           }
           context.noticeKeysWithoutEffect()
 
@@ -219,7 +222,7 @@ export const runCommand: CommandModule = {
               context.env.FLAKEMETRY_ENDPOINT ??
               attempt.resolved?.config.endpoint,
             token: options.token ?? context.token,
-            onNotice: (message) => process.stderr.write(`${message}\n`),
+            onNotice: (message) => process.stderr.write(`${printableLines(message)}\n`),
           })
 
           for (const upload of result.uploads) {
