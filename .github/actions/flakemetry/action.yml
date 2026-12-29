@@ -22,7 +22,13 @@ runs:
   using: composite
   steps:
     - shell: bash
-      run: node "$GITHUB_ACTION_PATH/upload.mjs"
+      run: |
+        if node -e fetch 2> /dev/null; then
+          node "$GITHUB_ACTION_PATH/upload.mjs"
+        else
+          echo "flakemetry: skipped — the upload needs Node.js 18 or later on the runner"
+          [[ ! "$FLAKEMETRY_FAIL_ON_ERROR" =~ ^(1|[Tt][Rr][Uu][Ee])$ ]]
+        fi
       env:
         FLAKEMETRY_TOKEN: ${{ inputs.token }}
         FLAKEMETRY_ENDPOINT: ${{ inputs.endpoint }}

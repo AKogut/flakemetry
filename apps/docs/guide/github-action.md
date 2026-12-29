@@ -54,6 +54,14 @@ pull request from a fork, the pull request chooses which files of that workspace
 Flakemetry. Hidden files and `.git` are never sent, but keep other secrets out of that workspace.
 :::
 
+## Node.js on the runner
+
+The actions run on the Node.js of the runner, 18 or later. The runners of GitHub have it. In a job
+with a `container:` or on a runner of your own it may be missing, for example in an image for pytest.
+Add [`actions/setup-node`](https://github.com/actions/setup-node) before the first of them. Without
+Node.js the upload and the comment are skipped and the log says so, and with `fail-on-error: 'true'`
+the upload fails. The gate fails, because nothing was checked, unless `fail-on-gate` is `false`.
+
 ## Inputs
 
 All three actions need `token` and `endpoint`. The rest is optional:
