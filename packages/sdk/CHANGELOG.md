@@ -1,5 +1,19 @@
 # @flakemetry/sdk
 
+## 1.4.4
+
+### Patch Changes
+
+- cc29e29: An OpenTelemetry run with more than 5,000 tests is no longer refused by the server. It is stored in
+  parts of one CI run, as the reporters and the CLI already send a large run. `assembleOtlpRun` returns
+  such a run whole, and the new `splitForStorage` cuts a run into parts that can all be stored.
+- Updated dependencies [76c2eb1]
+- Updated dependencies [cc29e29]
+- Updated dependencies [fe71b95]
+- Updated dependencies [ec6cdc7]
+  - @flakemetry/core@1.5.1
+  - @flakemetry/contracts@1.6.1
+
 ## 1.4.3
 
 ### Patch Changes

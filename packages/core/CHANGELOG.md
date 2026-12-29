@@ -1,5 +1,15 @@
 # @flakemetry/core
 
+## 1.5.1
+
+### Patch Changes
+
+- 76c2eb1: CODEOWNERS now gives the same owners as on GitHub. A folder without a `/` at the end, such as `/tests/checkout`, covers its files, a line without owners takes away the owners set above it, a note after `#` is no longer read as an owner, and `\ ` stands for a space in a path. Files with GitLab sections work too: each section gives its own owners, and a line without owners takes the defaults of its section. A rule from `parseCodeowners` now has `path` in place of `regex`; read owners with `matchCodeowners`.
+- fe71b95: Test titles and error messages in any alphabet are now read word by word. Before, only the letters a to z and digits counted, so two different tests with Ukrainian, Greek or Chinese titles could look like one renamed test, and unrelated errors in these languages fell into one group. Matching many new titles with a long list of old ones is also much faster.
+- Updated dependencies [cc29e29]
+- Updated dependencies [ec6cdc7]
+  - @flakemetry/contracts@1.6.1
+
 ## 1.5.0
 
 ### Minor Changes

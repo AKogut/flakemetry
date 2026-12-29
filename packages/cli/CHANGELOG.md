@@ -1,5 +1,32 @@
 # @flakemetry/cli
 
+## 1.6.2
+
+### Patch Changes
+
+- 0bd3701: `flaky`, `gate`, `quarantine` and `doctor` keep the path of `FLAKEMETRY_ENDPOINT`. With an endpoint like `https://tools.example.com/flakemetry` the uploads worked, while these commands asked `https://tools.example.com`. `doctor` also says so when the endpoint is not an http or https address.
+- 47ce69b: `flakemetry report` and `flakemetry discord` read a results file with more than 100,000 tests. Before, they stopped with `Maximum call stack size exceeded`.
+  
+  When attached files are outside the workspace, `flakemetry report` says how many it did not copy, and the report gives the reason.
+- 6cc9e5f: `flakemetry report` and `flakemetry discord` say that a run did not pass when its results file has a name such as `results-1-4.json` or `results-2026-12-28.json`. Before, such a file was taken for one of a WebdriverIO worker, and a run that failed only because of flaky tests was shown as passed.
+  
+  `flakemetry report --history` counts earlier runs as they were. Results without a CI run id in files named by date or build number are runs of their own, shards without one are joined, and JUnit files of one run count once however many suites or folders they are in. JUnit files beside reporter files are read, as the guide shows. A run that lies in its own history is not counted, and a test that a suite has twice does not get the results of the other one.
+  
+  Paths in JUnit XML are taken from the folder the command runs in, and earlier results from another checkout are matched too.
+- Updated dependencies [76c2eb1]
+- Updated dependencies [47ce69b]
+- Updated dependencies [6cc9e5f]
+- Updated dependencies [34203b5]
+- Updated dependencies [e7ccb12]
+- Updated dependencies [cc29e29]
+- Updated dependencies [0c5b5dd]
+- Updated dependencies [fe71b95]
+- Updated dependencies [ec6cdc7]
+  - @flakemetry/core@1.5.1
+  - @flakemetry/html-reporter@0.1.1
+  - @flakemetry/contracts@1.6.1
+  - @flakemetry/sdk@1.4.4
+
 ## 1.6.1
 
 ### Patch Changes

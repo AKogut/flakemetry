@@ -1,5 +1,16 @@
 # @flakemetry/contracts
 
+## 1.6.1
+
+### Patch Changes
+
+- cc29e29: An OpenTelemetry run with more than 5,000 tests is no longer refused by the server. It is stored in
+  parts of one CI run, as the reporters and the CLI already send a large run. `assembleOtlpRun` returns
+  such a run whole, and the new `splitForStorage` cuts a run into parts that can all be stored.
+- ec6cdc7: A commit is read in lower case, so a run uploaded with a commit in upper case is found by the summary
+  and the gate, whichever case they are asked in. A `since` or `until` outside the years 1 to 9999, and a
+  `flakemetry.trace.span_count` over 2,147,483,647, are refused with the reason.
+
 ## 1.6.0
 
 ### Minor Changes
