@@ -3,18 +3,12 @@ import { canManage } from '@flakemetry/queries'
 
 import { NewTokenForm } from '@/components/new-token-form'
 import { revokeIngestToken } from '@/lib/actions/tokens'
+import { formatDay } from '@/lib/format'
 import { requireUser } from '@/lib/session'
 import { requireProjectAccess } from '@/lib/tenant'
 import { shownScopes } from '@/lib/token-scopes'
 
 const prisma = getPrismaClient()
-
-const formatDate = (date: Date | null): string =>
-  date
-    ? new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', year: 'numeric' }).format(
-        date,
-      )
-    : '—'
 
 export default async function TokensPage({ params }: { params: Promise<{ projectId: string }> }) {
   const { projectId } = await params
@@ -71,8 +65,10 @@ export default async function TokensPage({ params }: { params: Promise<{ project
                 <tr key={token.id}>
                   <td className="name">{token.name}</td>
                   <td className="muted">{shownScopes(token.scopes)}</td>
-                  <td className="muted nowrap">{formatDate(token.createdAt)}</td>
-                  <td className="muted nowrap">{formatDate(token.lastUsedAt)}</td>
+                  <td className="muted nowrap">{formatDay(token.createdAt)}</td>
+                  <td className="muted nowrap">
+                    {token.lastUsedAt ? formatDay(token.lastUsedAt) : '—'}
+                  </td>
                   <td>
                     {token.revokedAt ? (
                       <span className="muted">revoked</span>

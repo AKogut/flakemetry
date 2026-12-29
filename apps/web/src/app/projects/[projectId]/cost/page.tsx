@@ -46,7 +46,10 @@ export default async function CostPage({
   )
 
   const base = `/projects/${projectId}`
-  const hasData = cost.totals.rerunCount > 0 || cost.totals.flakyOccurrences > 0
+  const hasData =
+    cost.totals.rerunCount > 0 ||
+    cost.totals.flakyOccurrences > 0 ||
+    cost.avoided.flakyOccurrences > 0
 
   return (
     <>
@@ -124,7 +127,8 @@ export default async function CostPage({
               </>
             ) : null}
             Quarantine credits back only the interruption: a quarantined test still runs, so its CI
-            minutes are not saved.
+            minutes are not saved. From the day after a test was quarantined, its interruptions
+            count as avoided and no longer as spent.
           </div>
 
           {cost.trend.length > 1 ? (

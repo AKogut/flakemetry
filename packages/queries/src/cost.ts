@@ -1,4 +1,6 @@
-import type { PrismaClient } from '@flakemetry/db'
+import { Prisma, type PrismaClient } from '@flakemetry/db'
+
+import { startOfWindow } from './window'
 
 export interface CostRates {
   ciMinuteCost: number
@@ -70,14 +72,34 @@ export const ciSpendOf = (rerunMs: number, rates: CostRates): number =>
 export const peopleSpendOf = (flakyOccurrences: number, rates: CostRates): number =>
   ((flakyOccurrences * rates.investigationMinutes) / MINUTES_PER_HOUR) * rates.developerHourCost
 
-const since = (days: number, now: Date): Date => {
-  const start = new Date(now)
-  start.setUTCHours(0, 0, 0, 0)
-  start.setUTCDate(start.getUTCDate() - (days - 1))
-  return start
-}
-
 const dayString = (date: Date): string => date.toISOString().slice(0, 10)
+
+const dailyCost = (projectId: string, from: string): Prisma.Sql => Prisma.sql`
+  WITH held AS (
+    SELECT identity.id, min(event.created_at)::date AS started
+    FROM test_identity identity
+    LEFT JOIN test_health_event event
+      ON event.test_identity_id = identity.id
+     AND event.kind = 'quarantined'
+     AND NOT EXISTS (
+       SELECT 1 FROM test_health_event release
+       WHERE release.test_identity_id = identity.id
+         AND release.kind = 'unquarantined'
+         AND release.created_at > event.created_at
+     )
+    WHERE identity.project_id = ${projectId}::uuid AND identity.quarantined
+    GROUP BY identity.id
+  ),
+  daily AS (
+    SELECT stats.test_identity_id, stats.day, stats.rerun_count, stats.rerun_ms, stats.flaky,
+           held.id IS NOT NULL AS quarantined,
+           CASE WHEN held.id IS NOT NULL AND (held.started IS NULL OR stats.day > held.started)
+                THEN stats.flaky ELSE 0 END AS avoided
+    FROM daily_test_stats stats
+    LEFT JOIN held ON held.id = stats.test_identity_id
+    WHERE stats.project_id = ${projectId}::uuid AND stats.day >= ${from}::date
+  )
+`
 
 interface CandidateRow {
   test_identity_id: string
@@ -97,31 +119,30 @@ export const getFlakinessCost = async (
   rates: CostRates,
   now: Date = new Date(),
 ): Promise<FlakinessCost> => {
-  const from = dayString(since(days, now))
+  const daily = dailyCost(projectId, dayString(startOfWindow(days, now)))
 
   const [dayRows, candidates, avoidedRows] = await Promise.all([
     prisma.$queryRaw<{ day: Date; rerun_count: bigint; rerun_ms: bigint; flaky: bigint }[]>`
+      ${daily}
       SELECT day,
              sum(rerun_count)::bigint AS rerun_count,
              sum(rerun_ms)::bigint AS rerun_ms,
-             sum(flaky)::bigint AS flaky
-      FROM daily_test_stats
-      WHERE project_id = ${projectId}::uuid AND day >= ${from}::date
+             sum(flaky - avoided)::bigint AS flaky
+      FROM daily
       GROUP BY day
       ORDER BY day
     `,
     prisma.$queryRaw<CandidateRow[]>`
-      WITH per_test AS (
+      ${daily},
+      per_test AS (
         SELECT test_identity_id,
                sum(rerun_count)::bigint AS rerun_count,
                sum(rerun_ms)::bigint AS rerun_ms,
-               sum(flaky)::bigint AS flaky
-        FROM daily_test_stats
-        WHERE project_id = ${projectId}::uuid
-          AND day >= ${from}::date
-          AND (rerun_count > 0 OR rerun_ms > 0 OR flaky > 0)
+               sum(flaky - avoided)::bigint AS flaky
+        FROM daily
+        WHERE rerun_count > 0 OR rerun_ms > 0 OR flaky > avoided
         GROUP BY test_identity_id
-        HAVING sum(rerun_count) > 0 OR sum(flaky) > 0
+        HAVING sum(rerun_count) > 0 OR sum(flaky - avoided) > 0
       )
       SELECT per_test.test_identity_id, identity.title, identity.suite, identity.file_path,
              identity.quarantined, per_test.rerun_count, per_test.rerun_ms, per_test.flaky
@@ -129,14 +150,10 @@ export const getFlakinessCost = async (
       JOIN test_identity identity ON identity.id = per_test.test_identity_id
     `,
     prisma.$queryRaw<{ quarantined_tests: bigint; flaky: bigint | null }[]>`
-      SELECT count(DISTINCT stats.test_identity_id) AS quarantined_tests,
-             sum(stats.flaky)::bigint AS flaky
-      FROM test_identity identity
-      JOIN daily_test_stats stats
-        ON stats.test_identity_id = identity.id AND stats.day >= ${from}::date
-      WHERE identity.project_id = ${projectId}::uuid
-        AND stats.project_id = ${projectId}::uuid
-        AND identity.quarantined
+      ${daily}
+      SELECT count(DISTINCT test_identity_id) AS quarantined_tests, sum(avoided)::bigint AS flaky
+      FROM daily
+      WHERE quarantined
     `,
   ])
 
