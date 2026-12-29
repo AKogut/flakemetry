@@ -16,6 +16,7 @@ import {
 } from '@grpc/grpc-js'
 import type { FastifyInstance } from 'fastify'
 
+import { RECEIVE_TIMEOUT_MS } from './app'
 import { bearerToken } from './auth'
 import type { AddressRefusal, TracesOutcome } from './otlp-ingest'
 import {
@@ -98,6 +99,7 @@ const HTTP_EQUIVALENT: Partial<Record<status, number>> = {
   [status.OK]: 200,
   [status.INVALID_ARGUMENT]: 400,
   [status.UNAUTHENTICATED]: 401,
+  [status.DEADLINE_EXCEEDED]: 408,
   [status.PERMISSION_DENIED]: 403,
   [status.UNIMPLEMENTED]: 415,
   [status.RESOURCE_EXHAUSTED]: 429,
@@ -158,12 +160,30 @@ const traceService: ServiceDefinition = {
 
 const INTERNAL: GrpcFailure = { code: status.INTERNAL, details: 'internal error' }
 
+const TOO_SLOW: GrpcFailure = {
+  code: status.DEADLINE_EXCEEDED,
+  details: 'the message did not arrive in time',
+}
+
+const CONNECTION_AGE_MS = 300_000
+
+export interface OtlpGrpcOptions {
+  receiveTimeoutMs?: number
+  connectionAgeMs?: number
+}
+
 export interface OtlpGrpcServer {
   listen: (host: string, port: number) => Promise<number>
   close: (graceMs?: number) => Promise<void>
 }
 
-export const createOtlpGrpcServer = (app: FastifyInstance): OtlpGrpcServer => {
+export const createOtlpGrpcServer = (
+  app: FastifyInstance,
+  {
+    receiveTimeoutMs = RECEIVE_TIMEOUT_MS,
+    connectionAgeMs = CONNECTION_AGE_MS,
+  }: OtlpGrpcOptions = {},
+): OtlpGrpcServer => {
   const ingest = app.otlpIngest
   const clientAddress = clientAddressResolver(ingest.trustProxy)
 
@@ -176,6 +196,25 @@ export const createOtlpGrpcServer = (app: FastifyInstance): OtlpGrpcServer => {
           status: httpEquivalent(outgoing.code ?? status.UNKNOWN),
           transport: 'grpc',
         })
+        proceed(outgoing)
+      },
+    })
+  }
+
+  const receiveDeadline: ServerInterceptor = (_method, call) => {
+    const deadline = setTimeout(() => call.sendStatus(failureStatus(TOO_SLOW)), receiveTimeoutMs)
+    const settle = (): void => clearTimeout(deadline)
+    return new ServerInterceptingCall(call, {
+      start: (next) =>
+        next({
+          onReceiveMessage: (message, proceed) => {
+            settle()
+            proceed(message)
+          },
+          onCancel: settle,
+        }),
+      sendStatus: (outgoing, proceed) => {
+        settle()
         proceed(outgoing)
       },
     })
@@ -241,7 +280,9 @@ export const createOtlpGrpcServer = (app: FastifyInstance): OtlpGrpcServer => {
 
   const server = new Server({
     'grpc.max_receive_message_length': ingest.maxMessageBytes,
-    interceptors: [requestDuration, addressGate],
+    'grpc.max_connection_age_ms': connectionAgeMs,
+    'grpc.max_connection_age_grace_ms': receiveTimeoutMs,
+    interceptors: [requestDuration, receiveDeadline, addressGate],
   })
   server.addService(traceService, { Export: exportTraces })
 
