@@ -493,7 +493,7 @@ describe('where a Slack, Discord or Teams message may go', () => {
 
       expect(fetchImpl).not.toHaveBeenCalled()
       expect(errors).toHaveLength(1)
-      expect(errors[0]).toContain('private address')
+      expect(errors[0]).toContain('private or reserved address')
       expect(errors[0]).not.toContain(channel.webhookUrl)
     },
   )

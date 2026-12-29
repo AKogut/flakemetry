@@ -103,7 +103,7 @@ export const postToPublicUrl = async (
   if (!isSafeWebhookUrl(options.url)) {
     return {
       ok: false,
-      error: 'url must be https and must not name a private address',
+      error: 'url must be https and must not name a private or reserved address',
       reason: PRIVATE_URL_REASON,
     }
   }
@@ -112,7 +112,7 @@ export const postToPublicUrl = async (
   if (!(await resolvesToPublicAddress(target.hostname, options.lookup))) {
     return {
       ok: false,
-      error: 'hostname does not resolve or resolves to a private address',
+      error: 'hostname does not resolve or resolves to a private or reserved address',
       reason: PRIVATE_HOST_REASON,
     }
   }
