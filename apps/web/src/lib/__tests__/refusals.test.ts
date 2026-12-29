@@ -354,6 +354,18 @@ describe.skipIf(!hasDb)('what the actions refuse', () => {
     expect(await prisma.org.count()).toBe(1)
   })
 
+  it.each([
+    ['project', requestProjectErasure, 'web'],
+    ['workspace', requestWorkspaceErasure, 'refusals'],
+  ] as const)('asks to delete a %s once', async (subject, action, confirm) => {
+    await expect(action(null, form({ confirm }))).rejects.toThrow('NEXT_REDIRECT')
+
+    await expectRefusal(action, { confirm }, `A deletion is already queued for this ${subject}.`)
+
+    expect(await prisma.dataRequest.count({ where: { orgId } })).toBe(1)
+    expect(await prisma.auditEvent.count({ where: { orgId } })).toBe(1)
+  })
+
   it('asks for another name when every address made from it is taken', async () => {
     await prisma.project.createMany({
       data: Array.from({ length: 49 }, (_, index) => ({

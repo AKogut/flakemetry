@@ -7,7 +7,14 @@ import {
 import { createMemoryObjectStore } from '@flakemetry/storage'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 
-import { claimErasures, keepErasure, requestErasure, STALE_RUNNING_MS } from '../data-request'
+import {
+  claimErasures,
+  failRequest,
+  findQueuedErasure,
+  keepErasure,
+  requestErasure,
+  STALE_RUNNING_MS,
+} from '../data-request'
 import { countByColumn, eraseTarget, tablesWithColumn } from '../erasure'
 
 const hasDb = Boolean(process.env.DATABASE_URL)
@@ -471,6 +478,92 @@ describe.skipIf(!hasDb)('erasure requests', () => {
         where: { projectId: target.projectId, revokedAt: null },
       }),
     ).toBe(0)
+  })
+
+  describe('while one waits', () => {
+    const asProject = (target: Seed) => ({
+      target: {
+        kind: 'project' as const,
+        id: target.projectId,
+        orgId: target.orgId,
+        artifactPrefix: target.prefix,
+      },
+      subject: 'project "Web"',
+      actor: 'someone@example.com',
+    })
+    const asWorkspace = (target: Seed) => ({
+      target: {
+        kind: 'org' as const,
+        id: target.orgId,
+        orgId: target.orgId,
+        artifactPrefix: `org/${target.orgId}/`,
+      },
+      subject: 'workspace "Acme"',
+      actor: 'someone@example.com',
+    })
+
+    const openConnections = (count: number) =>
+      Promise.all(Array.from({ length: count }, () => prisma.$executeRaw`SELECT pg_sleep(0.05)`))
+
+    it('keeps one request for a project, also when several ask at the same time', async () => {
+      const target = await seed('web')
+      await prisma.ingestToken.deleteMany()
+      await openConnections(5)
+
+      const outcomes = await Promise.all(
+        Array.from({ length: 5 }, () => requestErasure(prisma, asProject(target))),
+      )
+
+      expect(outcomes.filter(({ isAlreadyQueued }) => !isAlreadyQueued)).toHaveLength(1)
+      expect(new Set(outcomes.map(({ id }) => id)).size).toBe(1)
+      expect(await prisma.dataRequest.count()).toBe(1)
+    })
+
+    it('keeps it while a worker runs it, and takes a new one after it failed', async () => {
+      const target = await seed('web')
+      const { id } = await requestErasure(prisma, asProject(target))
+      await claimErasures(prisma)
+
+      expect(await requestErasure(prisma, asProject(target))).toMatchObject({
+        id,
+        isAlreadyQueued: true,
+      })
+
+      await failRequest(prisma, id, 'the store did not answer')
+      expect((await requestErasure(prisma, asProject(target))).isAlreadyQueued).toBe(false)
+    })
+
+    it('still revokes a token made after the first request', async () => {
+      const target = await seed('web')
+      await requestErasure(prisma, asProject(target))
+      await prisma.ingestToken.create({
+        data: { orgId: target.orgId, projectId: target.projectId, name: 'late', tokenHash: 'late' },
+      })
+
+      expect((await requestErasure(prisma, asProject(target))).tokensRevoked).toBe(1)
+    })
+
+    it('covers a project by the request for its workspace, but not the other way round', async () => {
+      const target = await seed('web')
+      const project = asProject(target)
+      const workspace = asWorkspace(target)
+      await requestErasure(prisma, project)
+
+      expect(await findQueuedErasure(prisma, project.target)).toMatchObject({ kind: 'project' })
+      expect((await requestErasure(prisma, workspace)).isAlreadyQueued).toBe(false)
+      expect((await requestErasure(prisma, workspace)).isAlreadyQueued).toBe(true)
+      expect(await findQueuedErasure(prisma, project.target)).toMatchObject({ kind: 'org' })
+    })
+
+    it('says nothing about another project or another workspace', async () => {
+      const target = await seed('web')
+      const other = await seed('api')
+      await requestErasure(prisma, asProject(target))
+      await requestErasure(prisma, asWorkspace(target))
+
+      expect(await findQueuedErasure(prisma, asProject(other).target)).toBeNull()
+      expect(await findQueuedErasure(prisma, asWorkspace(other).target)).toBeNull()
+    })
   })
 
   it('hands a pending request to one worker only', async () => {
