@@ -94,6 +94,9 @@ Migrations run as a **pre-install/pre-upgrade hook** (`prisma migrate deploy`) b
 new pods roll. Migrations are additive by design, so a rolling upgrade never requires
 downtime. The hook never seeds — production data is untouched.
 
+With an `https://` address in `auth.url`, an upgrade from `v2026.12.29` or an earlier release signs
+everyone out of the dashboard once, because the sign-in cookies have new names.
+
 With `latest` the tag in the Deployments never changes, so the same command migrates the
 database and leaves the pods on the old image until you restart them:
 
