@@ -1,6 +1,11 @@
 import { type LlmProvider, resolveProvider } from '@flakemetry/ai'
 import { acceptedRunBatchSchema, type FlakemetryPlugin } from '@flakemetry/contracts'
-import { type IngestionQueue, OtlpStaging, type PrismaClient } from '@flakemetry/db'
+import {
+  type ClaimedJob,
+  type IngestionQueue,
+  OtlpStaging,
+  type PrismaClient,
+} from '@flakemetry/db'
 
 import { ASSEMBLY_DEFAULTS, type AssemblyOptions, settleStagedTraces } from './assembly'
 import type { EventBus } from './events'
@@ -29,6 +34,21 @@ export interface Worker {
 }
 
 export const RCA_SHARE_OF_LEASE = 0.8
+
+const RENEWALS_PER_LEASE = 3
+const LEASES_PER_JOB = 12
+
+const keepLease = (queue: IngestionQueue, job: ClaimedJob): (() => void) => {
+  let renewalsLeft = RENEWALS_PER_LEASE * LEASES_PER_JOB
+  const timer = setInterval(() => {
+    renewalsLeft -= 1
+    if (renewalsLeft <= 0) clearInterval(timer)
+    queue.renew(job).catch((error: unknown) => {
+      process.stderr.write(`worker: renewing the lease of job ${job.id} failed: ${String(error)}\n`)
+    })
+  }, queue.visibilityTimeoutMs / RENEWALS_PER_LEASE)
+  return () => clearInterval(timer)
+}
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -70,6 +90,7 @@ export const createWorker = (
       taken += 1
       const pickedUpAt = Date.now()
       workerMetrics.processingLag.record(Math.max(0, pickedUpAt - job.createdAt.getTime()))
+      const releaseLease = keepLease(queue, job)
       try {
         const batch = acceptedRunBatchSchema.parse(job.payload)
         let policy = policyCache.get(job.projectId)
@@ -93,23 +114,25 @@ export const createWorker = (
           plugins: options.plugins,
           pluginTimeoutMs: options.pluginTimeoutMs,
           rcaDeadline: new Date(pickedUpAt + queue.visibilityTimeoutMs * RCA_SHARE_OF_LEASE),
+          confirmLease: (client) => queue.confirm(job, client),
         })
-        await queue.complete(job.id)
+        await queue.complete(job)
         workerMetrics.jobsProcessed.add(1)
         workerMetrics.timeToProcessed.record(Math.max(0, Date.now() - job.createdAt.getTime()))
       } catch (error) {
         const outcome = await queue.fail(
-          job.id,
+          job,
           error instanceof Error ? error.message : String(error),
         )
-        if (outcome === 'done') {
+        if (outcome === 'taken') {
           process.stderr.write(
-            `worker: job ${job.id} failed here after another worker had finished it: ${String(error)}\n`,
+            `worker: job ${job.id} stopped here after another worker had taken it: ${String(error)}\n`,
           )
         } else {
           countFailure(job.id, outcome, error)
         }
       } finally {
+        releaseLease()
         workerMetrics.processingDuration.record(Date.now() - pickedUpAt)
       }
     }

@@ -226,6 +226,7 @@ export const applyScores = async (
       })
     }
     if (healthEvents.length > 0) await tx.testHealthEvent.createMany({ data: healthEvents })
+    await ctx.confirmLease?.(tx)
     return kept
   }, limits)
 
