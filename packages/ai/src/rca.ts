@@ -55,6 +55,14 @@ export const isReadable = (answer: RcaAnswer): answer is RcaOutcome => answer.an
 
 export const MAX_PRIOR_ANALYSES = 4
 
+export const RCA_PROMPT_LIMITS = {
+  name: 1_000,
+  errorType: 1_000,
+  errorMessage: 12_000,
+  errorStack: 12_000,
+  priorAnalysis: 1_500,
+}
+
 const ROLE =
   'You are a test failure root-cause analyst for a flaky-test intelligence platform. ' +
   'Given a failed test and its scrubbed error, produce a concise, actionable root-cause analysis. '
@@ -112,6 +120,7 @@ export interface RcaRequest {
   system: string
   prompt: string
   promptVersion: string
+  groundedIn: number
 }
 
 const priorsOf = (input: RcaInput): readonly PriorAnalysis[] =>
@@ -207,8 +216,40 @@ const scrubInput = (input: RcaInput): RcaInput => ({
   })),
 })
 
+const ROOM_FOR_THE_NOTE = 60
+
+const withoutMiddle = (text: string, limit: number): string => {
+  if (text.length <= limit) return text
+  const half = Math.floor((limit - ROOM_FOR_THE_NOTE) / 2)
+  const start = text.slice(0, half).replace(/[\uD800-\uDBFF]$/, '')
+  const end = text.slice(-half).replace(/^[\uDC00-\uDFFF]/, '')
+  const leftOut = text.length - start.length - end.length
+  return `${start} [... ${leftOut} characters left out here ...] ${end}`
+}
+
+const cutInput = (input: RcaInput): RcaInput => {
+  const { name, errorType, errorMessage, errorStack, priorAnalysis } = RCA_PROMPT_LIMITS
+  const { type, message, stack } = input.error
+  return {
+    ...input,
+    testTitle: withoutMiddle(input.testTitle, name),
+    suite: withoutMiddle(input.suite, name),
+    filePath: withoutMiddle(input.filePath, name),
+    error: {
+      type: type == null ? type : withoutMiddle(type, errorType),
+      message: withoutMiddle(message, errorMessage),
+      stack: stack == null ? stack : withoutMiddle(stack, errorStack),
+    },
+    similarPast: input.similarPast?.map((prior) => ({
+      ...prior,
+      summary: withoutMiddle(prior.summary, priorAnalysis),
+      resolution: withoutMiddle(prior.resolution, priorAnalysis),
+    })),
+  }
+}
+
 export const buildRcaPrompt = (raw: RcaInput): string => {
-  const input = scrubInput(raw)
+  const input = cutInput(scrubInput(raw))
   const { error } = input
   const lines = [`Test: ${input.suite} › ${input.testTitle}`, `File: ${input.filePath}`]
   if (input.flakyScore != null) lines.push(`Current flaky score: ${input.flakyScore.toFixed(2)}`)
@@ -234,18 +275,23 @@ export const buildRcaRequest = (input: RcaInput): RcaRequest => ({
   system: buildRcaSystemPrompt(input),
   prompt: buildRcaPrompt(input),
   promptVersion: versionOf(input),
+  groundedIn: priorsOf(input).length,
 })
+
+const BYTES_PER_TOKEN = 3
+
+export const estimateTokens = ({ system, prompt }: RcaRequest): number =>
+  Math.ceil((Buffer.byteLength(system) + Buffer.byteLength(prompt)) / BYTES_PER_TOKEN)
 
 export interface AnalyzeOptions {
   signal?: AbortSignal
 }
 
-export const analyzeFailure = async (
+export const requestAnalysis = async (
   provider: LlmProvider,
-  input: RcaInput,
+  { system, prompt, promptVersion, groundedIn }: RcaRequest,
   options: AnalyzeOptions = {},
 ): Promise<RcaAnswer> => {
-  const { system, prompt, promptVersion } = buildRcaRequest(input)
   const result = await provider.complete({
     system,
     prompt,
@@ -256,7 +302,13 @@ export const analyzeFailure = async (
     analysis: parseRcaAnalysis(result.text),
     model: provider.model,
     tokenCost: result.inputTokens + result.outputTokens,
-    groundedIn: priorsOf(input).length,
+    groundedIn,
     promptVersion,
   }
 }
+
+export const analyzeFailure = async (
+  provider: LlmProvider,
+  input: RcaInput,
+  options: AnalyzeOptions = {},
+): Promise<RcaAnswer> => requestAnalysis(provider, buildRcaRequest(input), options)

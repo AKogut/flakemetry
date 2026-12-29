@@ -45,8 +45,8 @@ export default async function UsagePage() {
       <p className="page-subtitle">
         What each project in the workspaces you administer is spending on AI analysis and storage,
         against the caps set on its Policy page or by the environment. Over a storage cap, the next
-        retention sweep trims the oldest data; over the AI budget, analysis pauses until midnight
-        UTC.
+        retention sweep trims the oldest data; once the next request does not fit in the AI budget,
+        analysis pauses until midnight UTC.
       </p>
 
       {workspaces.size === 0 ? (

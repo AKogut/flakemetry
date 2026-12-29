@@ -13,7 +13,7 @@ vi.mock('@/lib/auth', () => ({
 const hasDb = Boolean(process.env.DATABASE_URL)
 const prisma = createPrismaClient()
 
-describe.skipIf(!hasDb)('the owners on a test page of a public project', () => {
+describe.skipIf(!hasDb)('a test page of a public project', () => {
   let projectId = ''
   let testId = ''
   let memberId = ''
@@ -61,14 +61,80 @@ describe.skipIf(!hasDb)('the owners on a test page of a public project', () => {
     )
   }
 
-  it('name the team to a member', async () => {
+  const failWith = async (signature: {
+    refusedRequests?: number
+    refusedBy?: string
+    oversizedRequest?: number
+  }): Promise<void> => {
+    const { orgId } = await prisma.project.findUniqueOrThrow({ where: { id: projectId } })
+    const tenant = { orgId, projectId }
+    const run = await prisma.run.create({
+      data: {
+        ...tenant,
+        idempotencyKey: 'run',
+        commitSha: 'abc1234',
+        branch: 'main',
+        ciProvider: 'github_actions',
+        trigger: 'push',
+        status: 'failed',
+        startedAt: new Date(),
+      },
+    })
+    const { id: errorSignatureId } = await prisma.errorSignature.create({
+      data: {
+        ...tenant,
+        normalizedHash: 'hash',
+        sampleMessage: 'the two exports differ',
+        stackTemplate: '',
+        ...signature,
+      },
+    })
+    await prisma.testExecution.create({
+      data: {
+        ...tenant,
+        runId: run.id,
+        testIdentityId: testId,
+        errorSignatureId,
+        status: 'fail',
+        durationMs: 10,
+        errorMessage: 'the two exports differ',
+        startedAt: new Date(),
+      },
+    })
+  }
+
+  it('says why a failure has no analysis when its request was too large', async () => {
+    await failWith({ oversizedRequest: 14_000 })
+
+    const page = await pageFor('')
+
+    expect(page).toContain('No root cause analysis')
+    expect(page).toContain('needs about 14,000 tokens')
+  })
+
+  it('says why a failure has no analysis when the model provider refused it', async () => {
+    await failWith({ refusedRequests: 3, refusedBy: 'small-model' })
+
+    const page = await pageFor('')
+
+    expect(page).toContain('The model provider refused the request for this failure')
+    expect(page).toContain('not sent again until another model is set')
+  })
+
+  it('has no such note when no request was refused', async () => {
+    await failWith({})
+
+    expect(await pageFor('')).not.toContain('No root cause analysis')
+  })
+
+  it('names the owning team to a member', async () => {
     const page = await pageFor(memberId)
 
     expect(page).toContain('@acme/qa')
     expect(page).toContain('Night shift')
   })
 
-  it('show a visitor the handle and not the team', async () => {
+  it('shows a visitor the handle of the owners and not the team', async () => {
     const page = await pageFor('')
 
     expect(page).toContain('pays by card')

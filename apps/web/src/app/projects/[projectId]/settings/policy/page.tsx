@@ -266,8 +266,9 @@ export default async function PolicyPage({
               </div>
               <Effective {...eff.aiDailyTokenBudget} />
               <p className="policy-help">
-                Tokens this project may spend on root-cause analysis per UTC day. Once spent,
-                analysis pauses until midnight UTC. 0 turns analysis off. Enforced by the worker.
+                Tokens this project may spend on root-cause analysis per UTC day. Once they are
+                spent, or the next request needs more than what is left, analysis pauses until
+                midnight UTC. 0 turns analysis off. Enforced by the worker.
               </p>
               <EnvNote field="aiDailyTokenBudget" source={eff.aiDailyTokenBudget.source} />
             </div>
