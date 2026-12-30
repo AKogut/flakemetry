@@ -61,6 +61,7 @@ export interface AppOptions {
 
 export const FAILED_AUTH_LIMIT = { max: 100, windowMs: 60_000 }
 export const ADDRESS_LIMIT = { max: 10_000, windowMs: 60_000 }
+export const RECEIVE_TIMEOUT_MS = 120_000
 
 const PUBLIC_ROUTES: ReadonlySet<string> = new Set([
   '/health',
@@ -93,6 +94,7 @@ export const buildApp = (options: AppOptions): FastifyInstance => {
   const app = Fastify({
     logger: options.logger ?? false,
     bodyLimit: bodyLimitBytes,
+    requestTimeout: RECEIVE_TIMEOUT_MS,
     trustProxy: options.trustProxy ?? false,
   })
 

@@ -2,14 +2,23 @@ import { storedName } from './names'
 
 export const DEFAULT_CLUSTER_THRESHOLD = 0.5
 
+const SHORTEST_WORD = 3
+const WORDS = /[\p{L}\p{M}]+/gu
+const SHORT_WORD_SCRIPTS =
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u
+
+const saysSomething = (word: string): boolean =>
+  word.length >= SHORTEST_WORD || SHORT_WORD_SCRIPTS.test(word)
+
 export const tokenizeError = (text: string): Set<string> => {
   const normalized = text
+    .normalize('NFC')
     .toLowerCase()
     .replace(/0x[0-9a-f]+/g, ' ')
     .replace(/(?=[0-9a-f]{8})[0-9a-f]+/g, ' ')
     .replace(/\d+/g, ' ')
-  const tokens = normalized.split(/[^a-z]+/).filter((token) => token.length >= 3)
-  return new Set(tokens.map(storedName))
+  const words = normalized.match(WORDS) ?? []
+  return new Set(words.filter(saysSomething).map(storedName))
 }
 
 export const jaccard = (a: ReadonlySet<string>, b: ReadonlySet<string>): number => {

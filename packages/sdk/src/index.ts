@@ -13,7 +13,7 @@ export {
 export * from './fingerprint'
 export { deliverSafely, reasonOf, recordSafely } from './guard'
 export * from './notifications'
-export { type PartLimits, splitBatch, type SplitRun } from './parts'
+export { type PartLimits, splitBatch, splitForStorage, type SplitRun } from './parts'
 export * from './recorder'
 export { describeAnswer } from './refusal'
 export { DEFAULT_BUDGET_MS, DEFAULT_TIMEOUT_MS, Requests, type RequestsOptions } from './requests'

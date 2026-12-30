@@ -29,6 +29,11 @@ export interface ExecutionRca {
   knownIssue: KnownIssueSource | null
 }
 
+export const MOST_REFUSED_REQUESTS = 3
+
+export type MissingAnalysis =
+  { reason: 'oversized'; tokens: number } | { reason: 'refused'; model: string; isFinal: boolean }
+
 export interface AnalysisCandidate {
   id: string
   errorSignatureId: string | null
@@ -169,6 +174,30 @@ export const getExecutionRca = async (
   ])
 
   return { report: toResult(report), writtenFor, knownIssue }
+}
+
+export const getMissingAnalysis = async (
+  prisma: PrismaClient,
+  projectId: string,
+  executionId: string,
+): Promise<MissingAnalysis | null> => {
+  const signature = await prisma.errorSignature.findFirst({
+    where: {
+      projectId,
+      executions: { some: { id: executionId, projectId } },
+      rcaReports: { none: {} },
+    },
+    select: { refusedRequests: true, refusedBy: true, oversizedRequest: true },
+  })
+  if (!signature) return null
+  const { refusedRequests, refusedBy, oversizedRequest } = signature
+  if (oversizedRequest !== null) return { reason: 'oversized', tokens: oversizedRequest }
+  if (refusedBy === null) return null
+  return {
+    reason: 'refused',
+    model: refusedBy,
+    isFinal: refusedRequests >= MOST_REFUSED_REQUESTS,
+  }
 }
 
 export const shownReportIds = async (

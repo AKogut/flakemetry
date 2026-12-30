@@ -15,6 +15,7 @@ import { TrendChart } from '@/components/trend-chart'
 import { WindowTabs } from '@/components/window-tabs'
 import { formatDay, formatPercent, formatTestDuration, suiteName, testLocation } from '@/lib/format'
 import { paramLabels } from '@/lib/param-labels'
+import { suitesToShow } from '@/lib/suites'
 import { requireProjectViewer } from '@/lib/viewer'
 
 const prisma = getPrismaClient()
@@ -46,6 +47,9 @@ export default async function SuiteHealthPage({
     projectId,
     [...leaderboards.slowest, ...leaderboards.mostFailing].map((test) => test.testIdentityId),
   )
+
+  const shownSuites = suitesToShow(suites)
+  const hiddenSuites = suites.length - shownSuites.length
 
   const base = `/projects/${projectId}`
   const testHref = (id: string) => `${base}/tests/${id}`
@@ -231,7 +235,7 @@ export default async function SuiteHealthPage({
                   </tr>
                 </thead>
                 <tbody>
-                  {suites.map((suite) => (
+                  {shownSuites.map((suite) => (
                     <tr key={suite.suite}>
                       <td className="mono name stack-main">
                         {suiteName(suite.suite)}
@@ -276,6 +280,13 @@ export default async function SuiteHealthPage({
                 </tbody>
               </table>
             )}
+            {hiddenSuites > 0 ? (
+              <p className="muted" style={{ fontSize: '0.8rem', margin: '0.6rem 0 0' }}>
+                {hiddenSuites.toLocaleString('en')} more{' '}
+                {hiddenSuites === 1 ? 'suite ranks' : 'suites rank'} below these. None of them
+                regressed or got slower.
+              </p>
+            ) : null}
           </div>
         </>
       )}

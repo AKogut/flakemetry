@@ -9,7 +9,14 @@ import {
 import { afterAll, describe, expect, it } from 'vitest'
 
 import { shownFailures } from '../history'
-import { analysedExecutionIds, getExecutionRca, getRca, shownReportIds } from '../rca'
+import {
+  analysedExecutionIds,
+  getExecutionRca,
+  getMissingAnalysis,
+  getRca,
+  MOST_REFUSED_REQUESTS,
+  shownReportIds,
+} from '../rca'
 import { getRun } from '../runs'
 import { getTest } from '../tests'
 import { getExecutionTrace } from '../trace'
@@ -430,6 +437,30 @@ describe.skipIf(!hasDb)('root-cause analysis by error signature', () => {
       expect(shown.get(id) ?? null).toBe(panel?.report.id ?? null)
     }
     expect(fromElsewhere.size).toBe(0)
+  })
+
+  it('says why a failure has no analysis, until it has one', async () => {
+    const { projectId, test, signature, execution, report } = await seedProject()
+    const error = await signature('long-diff')
+    const failed = await execution(await test('compares two exports'), error, 0)
+    const missing = () => getMissingAnalysis(prisma, projectId, failed.id)
+    const store = (data: {
+      refusedRequests?: number
+      refusedBy?: string | null
+      oversizedRequest?: number | null
+    }) => prisma.errorSignature.update({ where: { id: error }, data })
+
+    expect(await missing()).toBeNull()
+
+    await store({ refusedRequests: 1, refusedBy: 'small-model' })
+    expect(await missing()).toEqual({ reason: 'refused', model: 'small-model', isFinal: false })
+    await store({ refusedRequests: MOST_REFUSED_REQUESTS })
+    expect(await missing()).toEqual({ reason: 'refused', model: 'small-model', isFinal: true })
+    await store({ oversizedRequest: 14_000 })
+    expect(await missing()).toEqual({ reason: 'oversized', tokens: 14_000 })
+
+    await report(failed.id, error, at(1))
+    expect(await missing()).toBeNull()
   })
 
   it('finds the failure each test page opens on', async () => {

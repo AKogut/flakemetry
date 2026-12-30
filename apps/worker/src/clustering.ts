@@ -122,6 +122,56 @@ const sameTokens = (stored: readonly string[], computed: readonly string[]): boo
   stored.length === computed.length &&
   new Set(stored).size === new Set([...stored, ...computed]).size
 
+const NOT_ASCII = /\P{ASCII}/u
+
+const isAscii = (words: readonly string[]): boolean => !words.some((word) => NOT_ASCII.test(word))
+
+export const lacksWordsOf = (stored: readonly string[], seen: readonly string[]): boolean =>
+  isAscii(stored) && !isAscii(seen)
+
+export const refreshSignatureTokens = async (
+  prisma: ClusterClient,
+  { id, tokens: stored }: { id: string; tokens: readonly string[] },
+): Promise<boolean> => {
+  const text = await prisma.errorSignature.findUnique({
+    where: { id },
+    select: { sampleMessage: true, stackTemplate: true },
+  })
+  if (!text) return false
+  const tokens = [...errorTokens(text.sampleMessage, text.stackTemplate)]
+  if (sameTokens(stored, tokens)) return false
+  await prisma.errorSignature.updateMany({ where: { id }, data: { tokens } })
+  return true
+}
+
+const REFRESH_BATCH = 200
+const FIRST_ID = '00000000-0000-0000-0000-000000000000'
+const LETTER_OUTSIDE_ASCII = String.raw`[^\u0001-\u00bf\u2000-\u2bff]`
+
+export const refreshAsciiOnlyTokens = async (prisma: PrismaClient): Promise<number> => {
+  let refreshed = 0
+  let after = FIRST_ID
+  for (;;) {
+    const rows = await prisma.$queryRaw<{ id: string; tokens: string[] }[]>`
+      SELECT id::text AS id, coalesce(tokens, '{}') AS tokens
+      FROM error_signature
+      WHERE id > ${after}::uuid
+        AND coalesce(array_to_string(tokens, ''), '') !~ ${LETTER_OUTSIDE_ASCII}
+        AND (
+          sample_message ~ ${LETTER_OUTSIDE_ASCII} OR stack_template ~ ${LETTER_OUTSIDE_ASCII}
+        )
+      ORDER BY id
+      LIMIT ${REFRESH_BATCH}
+    `
+    for (const row of rows) {
+      if (await refreshSignatureTokens(prisma, row)) refreshed += 1
+    }
+    const last = rows.at(-1)
+    if (!last || rows.length < REFRESH_BATCH) return refreshed
+    after = last.id
+  }
+}
+
 export const BACKFILL_BATCH = 2000
 
 export const backfillSignatureClusters = async (
@@ -131,6 +181,7 @@ export const backfillSignatureClusters = async (
   const threshold = options.threshold ?? resolveClusterThreshold()
   const now = options.now ?? new Date()
   const batchSize = options.batchSize ?? BACKFILL_BATCH
+  await refreshAsciiOnlyTokens(prisma)
 
   const projects = await prisma.errorSignature.findMany({
     where: { OR: [{ clusterId: null }, { tokens: { isEmpty: true } }] },

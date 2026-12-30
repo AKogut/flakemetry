@@ -1,5 +1,39 @@
 # @flakemetry/queries
 
+## 0.1.6
+
+### Patch Changes
+
+- Updated dependencies [d108850]
+- Updated dependencies [d108850]
+- Updated dependencies [d7b23f0]
+  - @flakemetry/core@1.6.0
+  - @flakemetry/contracts@1.6.2
+  - @flakemetry/ai@0.0.21
+  - @flakemetry/db@0.0.11
+
+## 0.1.5
+
+### Patch Changes
+
+- Updated dependencies [76c2eb1]
+- Updated dependencies [cc29e29]
+- Updated dependencies [fe71b95]
+- Updated dependencies [ec6cdc7]
+  - @flakemetry/core@1.5.1
+  - @flakemetry/contracts@1.6.1
+  - @flakemetry/ai@0.0.20
+  - @flakemetry/db@0.0.10
+
+## 0.1.4
+
+### Patch Changes
+
+- Updated dependencies [575117f]
+  - @flakemetry/core@1.5.0
+  - @flakemetry/ai@0.0.19
+  - @flakemetry/db@0.0.9
+
 ## 0.1.3
 
 ### Patch Changes

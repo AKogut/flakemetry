@@ -20,7 +20,7 @@ export const setTestQuarantine = async (formData: FormData): Promise<void> => {
     throw new Error('only owners and admins can change quarantine state')
   if (!isQuarantineDecision(decision)) throw new Error('unknown quarantine decision')
 
-  await setQuarantine(prisma, {
+  const outcome = await setQuarantine(prisma, {
     orgId: project.orgId,
     projectId,
     testIdentityId: testId,
@@ -28,14 +28,16 @@ export const setTestQuarantine = async (formData: FormData): Promise<void> => {
     reason: String(formData.get('reason') ?? ''),
     userId: user.id,
   })
-  await recordAudit(prisma, {
-    orgId: project.orgId,
-    projectId,
-    actorId: user.id,
-    action: 'test.quarantine_set',
-    target: testId,
-    details: { decision },
-  })
+  if (outcome.status === 'applied') {
+    await recordAudit(prisma, {
+      orgId: project.orgId,
+      projectId,
+      actorId: user.id,
+      action: 'test.quarantine_set',
+      target: testId,
+      details: { decision },
+    })
+  }
 
   revalidatePath(`/projects/${projectId}/tests/${testId}`)
   redirect(`/projects/${projectId}/tests/${testId}`)

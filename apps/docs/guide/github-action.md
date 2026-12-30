@@ -51,8 +51,18 @@ CODEOWNERS and notification routing are
 ::: warning Results from a fork
 A results file names the files to send. If a job that holds secrets uploads a results file made by a
 pull request from a fork, the pull request chooses which files of that workspace are sent to your
-Flakemetry. Hidden files and `.git` are never sent, but keep other secrets out of that workspace.
+Flakemetry. Hidden files and anything in a
+hidden folder are never sent, except from the folders test runners write to: `.playwright`, `.vitest`
+and `.vitest-attachments`. Keep other secrets out of that workspace.
 :::
+
+## Node.js on the runner
+
+The actions run on the Node.js of the runner, 18 or later. The runners of GitHub have it. In a job
+with a `container:` or on a runner of your own it may be missing, for example in an image for pytest.
+Add [`actions/setup-node`](https://github.com/actions/setup-node) before the first of them. Without
+Node.js the upload and the comment are skipped and the log says so, and with `fail-on-error: 'true'`
+the upload fails. The gate fails, because nothing was checked, unless `fail-on-gate` is `false`.
 
 ## Inputs
 
@@ -76,11 +86,11 @@ megabyte it sends, so a server that never answers does not hold the job.
 
 `v1` is a tag that moves to each [product release](https://github.com/AKogut/flakemetry/releases), so
 fixes reach your workflow without a change in it. To choose when the actions change, name a
-release, such as `@v2026.12.16.2`, in place of `@v1`. A full commit sha is the strictest pin, since
+release, such as `@v2026.12.29`, in place of `@v1`. A full commit sha is the strictest pin, since
 a tag can be moved and a commit cannot:
 
 ```yaml
-uses: AKogut/flakemetry/.github/actions/flakemetry@305f27e94a59a4db8ee383a60295fb72bc5805f9 # v2026.12.16.2
+uses: AKogut/flakemetry/.github/actions/flakemetry@a3bedc3122ee921d8a42ea683235e1b19ba35f70 # v2026.12.29
 ```
 
 Give all three actions the same version.

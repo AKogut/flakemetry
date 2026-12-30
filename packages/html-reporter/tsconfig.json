@@ -1,0 +1,5 @@
+{
+  "extends": "@flakemetry/tsconfig/library.json",
+  "include": ["src"],
+  "exclude": ["src/page"]
+}

@@ -141,8 +141,14 @@ export const conclusionOf = (rule, jobs, variant) => {
   return rule.passesWhenTestsFail && conclusion === 'success' ? undefined : conclusion
 }
 
-export const isCollectable = (artifact) =>
-  !artifact.expired && artifact.workflow_run?.head_branch === 'main'
+const isSameRepository = (id, headId) => id !== undefined && id === headId
+
+export const isCollectable = ({ expired, workflow_run: run }) =>
+  !expired &&
+  run?.head_branch === 'main' &&
+  isSameRepository(run.repository_id, run.head_repository_id)
+
+export const isOwnRun = (run) => isSameRepository(run.repository?.id, run.head_repository?.id)
 
 export const candidatesOf = (collectors, artifacts) =>
   collectors.flatMap((collector) =>

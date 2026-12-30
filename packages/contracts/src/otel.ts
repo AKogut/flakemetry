@@ -12,9 +12,9 @@ import {
   type TestStatus,
 } from './common'
 import {
-  acceptedRunBatchSchema,
   type ArtifactRef,
   artifactRefSchema,
+  assembledRunSchema,
   type IngestExecution,
   ingestExecutionSchema,
   ingestResourceSchema,
@@ -25,6 +25,8 @@ import {
   type IngestSpan,
   MAX_EXECUTIONS_PER_BATCH,
   MAX_SPANS_PER_EXECUTION,
+  MAX_STORED_INTEGER,
+  NUMBER_LIMIT,
   type SpanKind,
   type SpanStatus,
 } from './ingestion'
@@ -471,7 +473,8 @@ const linkAttemptsOfOneTest = (
 const repeatedAttempts = (startedInOrder: readonly CaseFields[]): Map<CaseFields, CaseFields> => {
   const repeated = new Map<CaseFields, CaseFields>()
   for (const attempts of groupBy(startedInOrder, ({ fingerprint }) => fingerprint).values()) {
-    linkAttemptsOfOneTest(attempts, repeated)
+    if (attempts.length <= MAX_EXECUTIONS_PER_BATCH) linkAttemptsOfOneTest(attempts, repeated)
+    else for (const retry of attempts.slice(1)) repeated.set(retry, attempts[0]!)
   }
   return repeated
 }
@@ -522,10 +525,7 @@ export const otlpToIngestBatch = (request: OtlpTraceRequest): IngestRunBatch => 
     else childrenByParent.set(span.parentSpanId, [span])
   }
 
-  const repeated =
-    cases.length <= MAX_EXECUTIONS_PER_BATCH
-      ? repeatedAttempts(cases)
-      : new Map<CaseFields, CaseFields>()
+  const repeated = repeatedAttempts(cases)
   const ordinalOf = new Map(cases.map((testCase, ordinal) => [testCase, ordinal]))
   const executions = cases.map((testCase) => {
     const target = repeated.get(testCase)
@@ -651,6 +651,9 @@ export const otlpTraceProblem = (group: OtlpTraceGroup): string | null => {
       if (!version.success) return firstIssue(version.error, 'contract version')
       const period = ingestRunSchema.safeParse(runOf(group.runSpan, []))
       if (!period.success) return firstIssue(period.error, `test.run span ${group.runSpan.spanId}`)
+      if ((declaredSpanCount(group.runSpan) ?? 0) > MAX_STORED_INTEGER) {
+        return `test.run span ${group.runSpan.spanId}: ${SPAN_ATTR.traceSpanCount}: ${NUMBER_LIMIT}`
+      }
     }
     return null
   } catch (error) {
@@ -686,7 +689,7 @@ export const assembleOtlpRun = (
   resources: Readonly<Record<string, unknown>>,
   parts: readonly { resource: string; span: unknown }[],
 ): IngestRunBatch =>
-  acceptedRunBatchSchema.parse(
+  assembledRunSchema.parse(
     otlpToIngestBatch(
       otlpTraceRequestSchema.parse(
         assembleOtlpTrace(

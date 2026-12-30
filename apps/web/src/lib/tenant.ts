@@ -29,7 +29,14 @@ export interface ProjectViewer {
   isMember: boolean
 }
 
-export const listAccessibleProjects = async (userId: string): Promise<AccessibleProject[]> => {
+export interface AccessibleWorkspace {
+  id: string
+  name: string
+  role: string
+  projects: AccessibleProject[]
+}
+
+export const listAccessibleWorkspaces = async (userId: string): Promise<AccessibleWorkspace[]> => {
   const memberships = await prisma.membership.findMany({
     where: { userId },
     orderBy: { createdAt: 'asc' },
@@ -56,8 +63,11 @@ export const listAccessibleProjects = async (userId: string): Promise<Accessible
     },
   })
 
-  return memberships.flatMap((membership) =>
-    membership.org.projects.flatMap((project) => {
+  return memberships.map((membership) => ({
+    id: membership.org.id,
+    name: membership.org.name,
+    role: membership.role,
+    projects: membership.org.projects.flatMap((project) => {
       const role = effectiveProjectRole({
         orgRole: membership.role,
         restricted: project.restricted,
@@ -79,8 +89,11 @@ export const listAccessibleProjects = async (userId: string): Promise<Accessible
         },
       ]
     }),
-  )
+  }))
 }
+
+export const listAccessibleProjects = async (userId: string): Promise<AccessibleProject[]> =>
+  (await listAccessibleWorkspaces(userId)).flatMap((workspace) => workspace.projects)
 
 export const findProjectAccess = async (
   userId: string,

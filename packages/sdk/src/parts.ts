@@ -153,3 +153,14 @@ export const splitBatch = (batch: IngestRunBatch, limits?: Partial<PartLimits>):
     cut,
   }
 }
+
+export const splitForStorage = (batch: IngestRunBatch): IngestRunBatch[] => {
+  const fits = ({ executions }: IngestRunBatch): boolean =>
+    executions.length <= MAX_EXECUTIONS_PER_BATCH
+  if (fits(batch)) return [batch]
+  const { parts } = splitBatch(batch, { maxExecutionBytes: Infinity })
+  if (parts.every(fits)) return parts
+  throw new RangeError(
+    `one test has more than ${MAX_EXECUTIONS_PER_BATCH} attempts, which is the most that can be stored`,
+  )
+}

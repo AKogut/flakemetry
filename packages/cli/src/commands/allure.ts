@@ -3,6 +3,7 @@ import { join } from 'node:path'
 
 import { type AllureResult, parseAllureResults } from '@flakemetry/contracts'
 
+import { printable } from '../printable'
 import type { CommandModule } from '../registry'
 import { uploadParsedRun } from './junit'
 import { describeUpload, type UploadOutcome } from './upload'
@@ -93,7 +94,9 @@ export const allureCommand: CommandModule = {
             return
           }
 
-          process.stderr.write(`flakemetry: allure ${outcome.status} — ${outcome.reason}\n`)
+          process.stderr.write(
+            `flakemetry: allure ${outcome.status} — ${printable(outcome.reason ?? '')}\n`,
+          )
           if (options.failOnError) process.exitCode = 1
         },
       )

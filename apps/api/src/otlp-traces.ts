@@ -12,6 +12,7 @@ import {
   SPAN_NAMES,
 } from '@flakemetry/contracts'
 import type { OtlpTraceSettledState, Prisma, ReceiveInput } from '@flakemetry/db'
+import { splitForStorage } from '@flakemetry/sdk'
 
 export interface TracePlan {
   input: Omit<ReceiveInput, 'orgId' | 'projectId'>
@@ -46,12 +47,15 @@ const planTrace = (trace: OtlpTraceGroup): TracePlan => {
   let whole: ReceiveInput['whole'] = null
   let executions = 0
   if (trace.runSpan && declaredSpans !== null && parts.length >= declaredSpans) {
-    const batch = assembleOtlpRun(resources, parts)
+    const run = assembleOtlpRun(resources, parts)
     whole = {
-      idempotencyKey: batch.idempotencyKey,
-      payload: JSON.parse(JSON.stringify(batch)) as Prisma.InputJsonValue,
+      idempotencyKey: run.idempotencyKey,
+      parts: splitForStorage(run).map((batch) => ({
+        idempotencyKey: batch.idempotencyKey,
+        payload: JSON.parse(JSON.stringify(batch)) as Prisma.InputJsonValue,
+      })),
     }
-    executions = batch.executions.length
+    executions = run.executions.length
   }
 
   return {

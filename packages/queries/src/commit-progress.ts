@@ -57,7 +57,7 @@ const findStagedRuns = async (
     WHERE t.project_id = ${projectId}::uuid
       AND t.state = 'staging'
       AND (t.run_span_at IS NOT NULL OR t.last_span_at > now() - ${QUIET_TRACE}::interval)
-      AND ${stagedText(RESOURCE_ATTR.commitSha)} = ${commitSha}
+      AND lower(${stagedText(RESOURCE_ATTR.commitSha)}) = ${commitSha}
   `
 
 const findUnprocessedJobs = async (

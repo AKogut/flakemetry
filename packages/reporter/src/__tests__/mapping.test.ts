@@ -1,7 +1,7 @@
 import type { TestStep } from '@playwright/test/reporter'
 import { describe, expect, it } from 'vitest'
 
-import { deriveSuite, mapSteps, statusFromResult } from '../mapping'
+import { deriveSuite, mapSteps, recordedError, statusFromResult } from '../mapping'
 
 const step = (over: Partial<TestStep> & { category: string; title: string }): TestStep =>
   ({
@@ -42,6 +42,101 @@ describe('mapSteps', () => {
     expect(mapped).toHaveLength(1)
     expect(mapped[0]?.status).toBe('error')
     expect(mapped[0]?.error?.message).toBe('locator not found')
+  })
+})
+
+const nameOf = (title: string, subtitle?: string, category = 'pw:api'): string | undefined =>
+  mapSteps([step({ category, title, subtitle })])[0]?.name
+
+describe('the name of a step that types', () => {
+  it.each([
+    ['Fill "s3cret"', "getByLabel('Password')", `Fill "[hidden]" getByLabel('Password')`],
+    ['Fill "say "hi" there"', "locator('#q')", `Fill "[hidden]" locator('#q')`],
+    ['Fill "two\nlines"', 'the "main" field', 'Fill "[hidden]" the "main" field'],
+    ['Type "123456"', "getByRole('textbox').nth(2)", `Type "[hidden]" getByRole('textbox').nth(2)`],
+    ['Type "s3cret"', undefined, 'Type "[hidden]"'],
+    ['Insert "s3cret"', undefined, 'Insert "[hidden]"'],
+  ])('leaves out what %s holds, and says where it went', (title, subtitle, name) => {
+    expect(nameOf(title, subtitle)).toBe(name)
+  })
+
+  it.each([
+    [`Fill "s3cret" locator('#q')`, `Fill "[hidden]" locator('#q')`],
+    [
+      `Fill "a "b" c" getByRole('textbox', { name: "Pass" })`,
+      `Fill "[hidden]" getByRole('textbox', { name: "Pass" })`,
+    ],
+    ['Fill "s3cret" the main field', 'Fill "[hidden]" the main field'],
+    ['locator.fill(s3cret)', 'locator.fill([hidden])'],
+    ['keyboard.type(s3cret.type(1))', 'keyboard.type([hidden])'],
+    ['keyboard.insertText(s3cret)', 'keyboard.insertText([hidden])'],
+    ['page.type(#q, s3cret)', 'page.type([hidden])'],
+    [
+      "locator.getByLabel('Password').pressSequentially(s3cret)",
+      "locator.getByLabel('Password').pressSequentially([hidden])",
+    ],
+  ])('leaves it out of %s, as earlier versions wrote it', (title, name) => {
+    expect(nameOf(title)).toBe(name)
+  })
+
+  it.each([
+    ['Fill ""', "locator('#q')"],
+    [`Fill "" getByRole('textbox', { name: "Pass" })`, undefined],
+    ['Clear', "locator('#q')"],
+    ['Click', "getByRole('button')"],
+    ['Press "Enter"', undefined],
+    ['Navigate to "/login"', undefined],
+    ["locator.getByLabel('Password').fill()", undefined],
+    ['page.fill(#q)', undefined],
+    ['keyboard.type()', undefined],
+  ])('keeps %s', (title, subtitle) => {
+    expect(nameOf(title, subtitle)).toBe(title)
+  })
+
+  it('keeps the name a test gave to a step', () => {
+    expect(nameOf('Fill "Kyiv" as the city', 'step 2', 'test.step')).toBe('Fill "Kyiv" as the city')
+  })
+})
+
+describe('recordedError', () => {
+  const [DIM, PLAIN] = ['\u001b[2m', '\u001b[22m']
+  const logOf = (...lines: string[]) =>
+    ['TimeoutError: locator.fill: Timeout 700ms exceeded.', 'Call log:', ...lines, ''].join('\n')
+  const coloured = (text: string) => `${DIM}${text}${PLAIN}`
+
+  it.each([
+    [
+      'the call log',
+      (typed: string) =>
+        logOf(
+          coloured("  - waiting for locator('#r')"),
+          coloured(`    - fill("${typed}")`),
+          coloured('  - attempting fill action'),
+          coloured('    2 × waiting for element to be visible, enabled and editable'),
+        ),
+    ],
+    [
+      'the call log of an earlier version',
+      (typed: string) => logOf(`  -   elementHandle.type("${typed}")`, '  -   attempting'),
+    ],
+    ['the end of a call log', (typed: string) => logOf(`    - fill("${typed}")`)],
+  ])('leaves what was typed out of %s', (_place, textOf) => {
+    for (const typed of ['s3cret', 'two\nlines', 'call("s3cret")\nagain']) {
+      const stack = (value: string) => `${textOf(value)}\n    at /repo/a.spec.ts:20:28`
+      expect(recordedError({ message: textOf(typed), stack: stack(typed) }, 'none')).toEqual({
+        type: undefined,
+        message: textOf('[hidden]'),
+        stack: stack('[hidden]'),
+      })
+    }
+  })
+
+  it('keeps an error that only looks like one', () => {
+    const message = `expect(code).toBe(expected)\n\n- fill("one")\n+ fill("two")`
+    const log = logOf('  - Expect "toHaveValue" with timeout 5000ms', '    - unexpected value "a"')
+    expect(recordedError({ message }, 'none').message).toBe(message)
+    expect(recordedError({ message: log }, 'none').message).toBe(log)
+    expect(recordedError({}, 'none')).toEqual({ message: 'none' })
   })
 })
 

@@ -35,7 +35,7 @@ x-self-telemetry: &self_telemetry
 x-policy: &policy
   FLAKEMETRY_PUBLIC_API_URL: https://${API_DOMAIN:?set API_DOMAIN}
   FLAKEMETRY_EXECUTION_RETENTION_DAYS: ${FLAKEMETRY_EXECUTION_RETENTION_DAYS:-90}
-  FLAKEMETRY_ARTIFACT_RETENTION_DAYS: ${FLAKEMETRY_ARTIFACT_RETENTION_DAYS:-30}
+  FLAKEMETRY_ARTIFACT_RETENTION_DAYS: ${FLAKEMETRY_ARTIFACT_RETENTION_DAYS:-90}
   FLAKEMETRY_FLAKY_THRESHOLD: ${FLAKEMETRY_FLAKY_THRESHOLD:-}
   FLAKEMETRY_FLAKY_MIN_SAMPLES: ${FLAKEMETRY_FLAKY_MIN_SAMPLES:-}
   FLAKEMETRY_QUARANTINE_ENABLED: ${FLAKEMETRY_QUARANTINE_ENABLED:-}
@@ -138,7 +138,7 @@ services:
     build:
       context: ../..
       target: migrate
-    command: ['sh', '-c', 'corepack pnpm exec prisma migrate deploy']
+    command: ['sh', '-c', 'node_modules/.bin/prisma migrate deploy']
     depends_on:
       postgres:
         condition: service_healthy

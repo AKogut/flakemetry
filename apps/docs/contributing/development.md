@@ -15,17 +15,18 @@ git clone https://github.com/AKogut/flakemetry.git
 cd flakemetry
 pnpm install
 pnpm build
+cp .env.example .env
+echo "AUTH_SECRET=$(openssl rand -base64 32)" >> .env
 docker compose up -d postgres
 ```
 
+Compose reads the whole file also for one service, so it asks for `AUTH_SECRET` here already.
+
 That is enough for every package's tests. To run the whole product (API, worker, dashboard,
-object store) the way a user does:
+object store) the way a user does, seeded with the demo dataset:
 
 ```bash
-cp .env.example .env
-echo "AUTH_SECRET=$(openssl rand -base64 32)" >> .env
 pnpm stack:up
-pnpm demo
 ```
 
 The dashboard signs in through GitHub, and through an OpenID Connect provider when one is set
@@ -52,7 +53,8 @@ else ships inside the Docker images.
 | `packages/vitest-reporter` | `@flakemetry/vitest-reporter` | yes |
 | `packages/jest-reporter` | `@flakemetry/jest-reporter` | yes |
 | `packages/wdio-reporter` | `@flakemetry/wdio-reporter` | yes |
-| `packages/cli` | `flakemetry` command: upload, run, junit, allure, xcresult, import, flaky, quarantine, gate, discord, doctor, config | yes |
+| `packages/html-reporter` | `@flakemetry/html-reporter`: the HTML report. Its page is built into it, and so are the Playwright, Vitest and Jest reporters: a changeset for one of them needs a line for this package too | yes |
+| `packages/cli` | `flakemetry` command: upload, run, junit, allure, xcresult, import, flaky, quarantine, gate, report, discord, doctor, config | yes |
 | `packages/pytest-flakemetry` | pytest plugin (Python, installed from this repository until it is on PyPI) | no |
 | `packages/db` | Prisma schema, migrations, seed, client | no |
 | `packages/queries` | Tenant-scoped reads and writes shared by the API and the dashboard | no |

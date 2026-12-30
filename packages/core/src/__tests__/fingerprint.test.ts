@@ -46,6 +46,12 @@ describe('hashParams', () => {
     expect([hashParams({}), hashParams(null), hashParams(undefined)]).toEqual([null, null, null])
   })
 
+  it('takes the hash that scrubbed parameters carry, and only when it is one', () => {
+    const hash = hashOf({ password: 'hunter2' })
+    expect(hashOf({ password: '[REDACTED]', 'test.params_hash': hash })).toBe(hash)
+    expect(hashOf({ 'test.params_hash': 'webkit' })).toMatch(/^[0-9a-f]{16}$/)
+  })
+
   it.each([
     ['an object', { user: { role: 'admin' } }, { user: { role: 'guest' } }],
     ['a deeper object', { a: { b: { c: 1 } } }, { a: { b: { c: 2 } } }],

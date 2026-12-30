@@ -1,11 +1,14 @@
 import {
-  analyzeFailure,
+  buildRcaRequest,
+  estimateTokens,
   isReadable,
+  isRefusedRequest,
   type LlmProvider,
   type PriorAnalysis,
   type RcaAnswer,
   type RcaInput,
   type RcaOutcome,
+  requestAnalysis,
   scrubText,
   type TestRecord,
 } from '@flakemetry/ai'
@@ -13,13 +16,20 @@ import { KNOWN_ISSUE_MODEL } from '@flakemetry/contracts'
 import { computeErrorSignature, type ErrorSignatureResult, errorTokens } from '@flakemetry/core'
 import type { PrismaClient } from '@flakemetry/db'
 import {
+  MOST_REFUSED_REQUESTS,
   startOfUtcDay,
   TEST_HISTORY_LIMIT,
   TEST_HISTORY_ORDER,
   tokensSpentSince,
 } from '@flakemetry/queries'
 
-import { assignCluster, recordClusterOccurrence, resolveClusterThreshold } from './clustering'
+import {
+  assignCluster,
+  lacksWordsOf,
+  recordClusterOccurrence,
+  refreshSignatureTokens,
+  resolveClusterThreshold,
+} from './clustering'
 import type { EventBus } from './events'
 import { createProviderPause, type ProviderPause } from './provider-pause'
 import { workerMetrics } from './telemetry'
@@ -325,23 +335,39 @@ export const waitAfterUnusedAnswers = (count: number): number =>
 export const waitAfterFailedRequests = (count: number): number =>
   count < 2 ? 0 : Math.min(5 * MINUTE_MS * 2 ** (count - 2), DAY_MS)
 
+export const MOST_REFUSALS_IN_A_ROW = 5
+
 interface Attempts {
   unusedAnswers: number
   failedRequests: number
+  refusedRequests: number
+  refusedBy: string | null
 }
 
 const dueForAnalysis = async (
   prisma: PrismaClient,
   signatureIds: string[],
   now: Date,
+  model: string,
 ): Promise<Map<string, Attempts>> => {
   const due = await prisma.errorSignature.findMany({
     where: {
       id: { in: signatureIds },
       rcaReports: { none: {} },
-      OR: [{ analysisAfter: null }, { analysisAfter: { lte: now } }],
+      AND: [
+        { OR: [{ analysisAfter: null }, { analysisAfter: { lte: now } }] },
+        {
+          OR: [{ refusedRequests: { lt: MOST_REFUSED_REQUESTS } }, { refusedBy: { not: model } }],
+        },
+      ],
     },
-    select: { id: true, unusedAnswers: true, failedRequests: true },
+    select: {
+      id: true,
+      unusedAnswers: true,
+      failedRequests: true,
+      refusedRequests: true,
+      refusedBy: true,
+    },
   })
   return new Map(due.map(({ id, ...attempts }) => [id, attempts]))
 }
@@ -353,7 +379,8 @@ const claimAnalysis = async (
   until: Date,
 ): Promise<boolean> => {
   const claimed = await prisma.$executeRaw`
-    UPDATE error_signature SET analysis_after = ${until}::timestamp(3)
+    UPDATE error_signature
+    SET analysis_after = ${until}::timestamp(3), oversized_request = NULL
     WHERE id = ${signatureId}::uuid
       AND (analysis_after IS NULL OR analysis_after <= ${now}::timestamp(3))
       AND NOT EXISTS (SELECT 1 FROM rca_report WHERE signature_id = ${signatureId}::uuid)
@@ -385,6 +412,8 @@ const recordUnusedAnswer = async (
       data: {
         unusedAnswers,
         failedRequests: 0,
+        refusedRequests: 0,
+        refusedBy: null,
         analysisAfter: new Date(ctx.now.getTime() + waitAfterUnusedAnswers(unusedAnswers)),
       },
     }),
@@ -407,20 +436,48 @@ const recordFailedRequest = async (
   })
 }
 
+const recordRefusedRequest = async (
+  prisma: PrismaClient,
+  ctx: RcaContext,
+  signatureId: string,
+  attempts: Attempts,
+  model: string,
+): Promise<void> => {
+  const refusedRequests = attempts.refusedBy === model ? attempts.refusedRequests + 1 : 1
+  await prisma.errorSignature.update({
+    where: { id: signatureId },
+    data: {
+      refusedRequests,
+      refusedBy: model,
+      failedRequests: 0,
+      analysisAfter: new Date(ctx.now.getTime() + waitAfterUnusedAnswers(refusedRequests)),
+    },
+  })
+}
+
 const isTaken = (error: unknown): boolean => (error as { code?: string }).code === 'P2002'
+
+interface StoredSignature {
+  id: string
+  clusterId: string | null
+  tokens: string[]
+}
 
 const findSignature = async (
   prisma: PrismaClient,
   projectId: string,
   { normalizedHash, formerHashes, stackTemplate }: ErrorSignatureResult,
   tokens: string[],
-): Promise<{ id: string; clusterId: string | null } | null> => {
+): Promise<StoredSignature | null> => {
   const stored = () =>
     prisma.errorSignature.findUnique({
       where: { projectId_normalizedHash: { projectId, normalizedHash } },
-      select: { id: true, clusterId: true },
+      select: { id: true, clusterId: true, tokens: true },
     })
   const current = await stored()
+  if (current && lacksWordsOf(current.tokens, tokens)) {
+    await refreshSignatureTokens(prisma, current)
+  }
   if (current || formerHashes.length === 0) return current
   try {
     for (const formerHash of formerHashes) {
@@ -469,6 +526,7 @@ const createSignature = async (
         stackTemplate,
         clusterId,
         tokens,
+        occurrenceCount: 0,
         firstSeenAt: now,
         lastSeenAt: now,
       },
@@ -477,6 +535,28 @@ const createSignature = async (
     await recordClusterOccurrence(tx, clusterId, now)
     return { id: created.id, clusterId, isNew: true }
   }, SIGNATURE_TRANSACTION_LIMITS)
+}
+
+const countOccurrence = async (
+  prisma: PrismaClient,
+  executionId: string,
+  signatureId: string,
+  now: Date,
+): Promise<boolean> => {
+  const [counted] = await prisma.$queryRaw<{ linked: number }[]>`
+    WITH linked AS (
+      UPDATE test_execution SET error_signature_id = ${signatureId}::uuid
+      WHERE id = ${executionId}::uuid
+        AND error_signature_id IS DISTINCT FROM ${signatureId}::uuid
+      RETURNING 1
+    )
+    UPDATE error_signature
+    SET occurrence_count = greatest(1, occurrence_count + (SELECT count(*) FROM linked)),
+        last_seen_at = ${now}::timestamp(3)
+    WHERE id = ${signatureId}::uuid
+    RETURNING (SELECT count(*)::int FROM linked) AS linked
+  `
+  return counted?.linked === 1
 }
 
 export const processFailures = async (
@@ -492,7 +572,7 @@ export const processFailures = async (
     const { message: scrubbedMessage, signature } = signFailure(failure)
     const execution = await prisma.testExecution.findUnique({
       where: { id: failure.executionId },
-      select: { errorSignatureId: true, testIdentityId: true, startedAt: true },
+      select: { testIdentityId: true, startedAt: true },
     })
     const tokens = [...errorTokens(scrubbedMessage, signature.stackTemplate)]
     const existing = await findSignature(prisma, ctx.projectId, signature, tokens)
@@ -504,24 +584,8 @@ export const processFailures = async (
       ? { ...existing, isNew: false }
       : await createSignature(prisma, ctx, signature, { tokens, sampleMessage: scrubbedMessage })
 
-    if (!isNew) {
-      const alreadyCounted = execution?.errorSignatureId === signatureId
-      await prisma.errorSignature.update({
-        where: { id: signatureId },
-        data: {
-          ...(alreadyCounted ? {} : { occurrenceCount: { increment: 1 } }),
-          lastSeenAt: ctx.now,
-        },
-      })
-      if (clusterId && !alreadyCounted) await recordClusterOccurrence(prisma, clusterId, ctx.now)
-    }
-
-    if (execution?.errorSignatureId !== signatureId) {
-      await prisma.testExecution.update({
-        where: { id: failure.executionId },
-        data: { errorSignatureId: signatureId },
-      })
-    }
+    const isCounted = await countOccurrence(prisma, failure.executionId, signatureId, ctx.now)
+    if (clusterId && !isNew && isCounted) await recordClusterOccurrence(prisma, clusterId, ctx.now)
 
     if (!groups.has(signature.normalizedHash))
       groups.set(signature.normalizedHash, {
@@ -550,6 +614,7 @@ export const processFailures = async (
     prisma,
     [...groups.values()].map((group) => group.signatureId),
     ctx.now,
+    provider.model,
   )
   const candidates = [...groups.values()]
     .filter((group) => due.has(group.signatureId))
@@ -562,6 +627,14 @@ export const processFailures = async (
       `worker: rca left ${count} signature(s) in project ${ctx.projectId} for later: ${reason}\n`,
     )
   }
+  const announceSpentBudget = (spent: number): void => {
+    workerMetrics.rcaBudgetExhausted.add(1)
+    // Said out loud, not only counted. A metric nobody self-hosting is scraping is the
+    // difference between "analysis is off today" and nobody ever finding out why the
+    // explanations stopped.
+    ctx.events?.emit('ai.budget.spent', { projectId: ctx.projectId, spent, budget })
+  }
+  let refusedInARow = 0
 
   for (const [index, group] of candidates.entries()) {
     const { signatureId } = group
@@ -574,37 +647,54 @@ export const processFailures = async (
       leave(candidates.length - index, 'the model provider does not answer')
       break
     }
+    if (refusedInARow >= MOST_REFUSALS_IN_A_ROW) {
+      leave(candidates.length - index, 'the model provider refuses one request after another')
+      break
+    }
     const spent = await tokensSpentSince(prisma, ctx.projectId, today)
     if (spent >= budget) {
-      workerMetrics.rcaBudgetExhausted.add(1)
-      // Said out loud, not only counted. A metric nobody self-hosting is scraping is the
-      // difference between "analysis is off today" and nobody ever finding out why the
-      // explanations stopped.
-      ctx.events?.emit('ai.budget.spent', { projectId: ctx.projectId, spent, budget })
+      announceSpentBudget(spent)
+      break
+    }
+
+    const evidence = await evidenceFor(prisma, ctx.projectId, group)
+    const request = buildRcaRequest(rcaInputFor(group.representative, evidence))
+    const tokens = estimateTokens(request)
+    if (tokens > budget) {
+      leave(1, `a request of about ${tokens} tokens is larger than the daily budget of ${budget}`)
+      await prisma.errorSignature.update({
+        where: { id: signatureId },
+        data: { oversizedRequest: tokens },
+      })
+      continue
+    }
+    if (spent + tokens > budget) {
+      announceSpentBudget(spent)
       break
     }
 
     const claimedUntil = ctx.deadline ?? new Date(ctx.now.getTime() + CLAIM_WITHOUT_A_DEADLINE_MS)
     if (!(await claimAnalysis(prisma, signatureId, ctx.now, claimedUntil))) continue
 
-    const evidence = await evidenceFor(prisma, ctx.projectId, group)
     const lease = ctx.deadline ? abortAt(ctx.deadline) : null
     let answer: RcaAnswer
     try {
-      answer = await analyzeFailure(
-        provider,
-        rcaInputFor(group.representative, evidence),
-        lease ? { signal: lease } : {},
-      )
+      answer = await requestAnalysis(provider, request, lease ? { signal: lease } : {})
     } catch (error) {
       workerMetrics.rcaSkipped.add(1)
       process.stderr.write(
         `worker: rca failed for signature ${signatureId}: ${error instanceof Error ? error.message : String(error)}\n`,
       )
+      if (isRefusedRequest(error)) {
+        refusedInARow += 1
+        await recordRefusedRequest(prisma, ctx, signatureId, attempts, provider.model)
+        continue
+      }
       if (!lease?.aborted) pause.failed()
       await recordFailedRequest(prisma, ctx, signatureId, attempts)
       continue
     }
+    refusedInARow = 0
     pause.answered()
     if (!isReadable(answer)) {
       workerMetrics.rcaSkipped.add(1)

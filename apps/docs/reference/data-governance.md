@@ -74,16 +74,36 @@ end, is recorded as `failed` with the reason.
 ## What is stored
 
 Credentials that a test prints in an error, such as tokens, keys, passwords and logins in URLs, are
-taken out before the message and the stack are stored. They are found by their shape, or by the name
-in front of them: one that ends in `SECRET`, `KEY`, `TOKEN` or `PASSWORD` and is followed by `=` or
-`:`. Names such as `primaryKey` and `cacheKey` do not count, unless they are in capitals. A secret
-that looks like an ordinary word and has no such name stays. Email addresses, IP addresses and user
-names in home paths are kept, because they often say why a test failed. Test titles and file paths
-are stored as they are. What a model is sent has all of these removed, as
-[AI root-cause analysis](/concepts/ai-rca#what-the-model-is-sent) describes.
+taken out before the type, the message and the stack are stored. The same goes for the names of
+steps and other spans, attributes, parameters and the names of attached files. Credentials are found
+by their shape, or by the name in front of them: one that ends in `SECRET`, `KEY`, `TOKEN` or
+`PASSWORD` and is followed by `=` or `:`. Names such as `primaryKey` and `cacheKey` do not count,
+unless they are in capitals. Such a name also counts as an option of a command, `--password value`,
+and as an XML element. The values of cookies, the password that `curl` is given with `-u`, the
+signature of a signed URL and the secret part of a Slack, Discord, Teams or Telegram URL are taken
+out as well. A secret that looks like an ordinary word and has no such name stays.
 
-This applies to what arrives from release `v2026.12.16.2` on. Errors stored by an earlier release
-stay as they were until retention or a deletion removes them.
+An attribute or a parameter that has such a name itself, or is named `authorization` or `cookie`,
+loses its whole value, whatever it looks like. Parameters that lose something keep a short hash of
+what they were, `test.params_hash`, so the test keeps its history and stays apart from its other
+variants. The label of the test ends with the start of that hash. Whoever sees the hash can
+check a guess against it, and a short or common password is guessed quickly. Give a test a name such
+as `admin` as its parameter, and let it read the password from the environment.
+
+A password that a test types into a page looks like any other text, so the Playwright reporter leaves
+out everything a test fills in or types, in the names of steps and in the call log of an error:
+`Fill "[hidden]" getByLabel('Password')`. Two things can still show it. An assertion that compares the
+value of a field prints it, and the files Playwright attaches, such as a screenshot, a trace or
+`error-context.md`, are sent as they are.
+
+Email addresses, IP addresses and user names in home paths are kept, because they often say why a
+test failed. Test titles, suites and file paths are stored as they are, because they are what a test
+is known by. What a model is sent has all of these removed, as [AI root-cause
+analysis](/concepts/ai-rca#what-the-model-is-sent) describes.
+
+This applies to messages and stacks that arrive from release `v2026.12.16.2` on, and to the other
+texts in the releases after `v2026.12.29`. What an earlier release stored stays as it was until
+retention or a deletion removes it.
 
 Postgres cannot store a NUL character or half of a surrogate pair. Each of them is stored as `�`,
 in an error and in every other text of a run.
@@ -167,7 +187,8 @@ What happens, in order:
    erasure racing an ingest would never converge.
 2. A request is queued and the worker picks it up. Deleting a large project outlives an
    HTTP timeout, so a request that gave up halfway would leave a tenant half erased with
-   nothing recording how far it got.
+   nothing recording how far it got. While it waits or runs, a second request for the same
+   project or workspace is refused.
 3. **Artifacts are removed first.** Once the rows are gone nothing is left that says which
    object keys belonged to the tenant, so a bucket failure after the delete would strand
    them permanently. The prefix is recorded on the request, so a crash before the delete is
@@ -183,6 +204,9 @@ What happens, in order:
 
 A verified erasure means something was checked, not that a delete statement returned
 without an error.
+
+Deleting the last project keeps the workspace and its members. The Projects page still shows it, and
+its owners and admins can add a project there.
 
 ### The audit record survives
 

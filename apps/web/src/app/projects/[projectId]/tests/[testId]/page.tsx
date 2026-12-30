@@ -8,10 +8,12 @@ import {
   getExecutionCluster,
   getExecutionRca,
   getFlakeBisect,
+  getMissingAnalysis,
   getParamBuckets,
   getRcaFeedback,
   getTest,
   listPluginSignals,
+  MERGE_CANDIDATE_LIMIT,
   teamsByHandle,
   TEST_HISTORY_LIMIT,
 } from '@flakemetry/queries'
@@ -22,6 +24,7 @@ import { AppLink } from '@/components/app-link'
 import { ChosenTry } from '@/components/chosen-try'
 import { HistoryStrip } from '@/components/history-strip'
 import { ParamsChip } from '@/components/params-chip'
+import { RcaMissing } from '@/components/rca-missing'
 import { RcaPanel } from '@/components/rca-panel'
 import { ReasonCodes, ScoreBadge } from '@/components/score'
 import { TestErrors } from '@/components/test-errors'
@@ -74,7 +77,7 @@ export default async function TestDetailPage({
         where: { testIdentityId: testId },
         select: { url: true, externalId: true, state: true },
       }),
-      teamsByHandle(prisma, access.orgId, owners),
+      teamsByHandle(prisma, access.orgId, isMember ? owners : []),
       canSplit ? findMergeCandidates(prisma, projectId, testId) : [],
       getParamBuckets(prisma, projectId, testId),
       listPluginSignals(prisma, projectId, testId),
@@ -96,6 +99,10 @@ export default async function TestDetailPage({
       ])
     : [null, null, null]
   const rcaReport = rca?.report ?? null
+  const missingAnalysis =
+    selected && !rcaReport
+      ? await getMissingAnalysis(prisma, projectId, selected.executionId)
+      : null
   const rcaFeedback =
     rcaReport && user && isMember && canContribute(access.role)
       ? await getRcaFeedback(prisma, rcaReport.id, user.id).then((existing) => ({
@@ -317,6 +324,7 @@ export default async function TestDetailPage({
               knownIssue={rca?.knownIssue ?? null}
             />
           ) : null}
+          {missingAnalysis ? <RcaMissing missing={missingAnalysis} /> : null}
 
           {errors.length > 1 || (errors[0]?.tries.length ?? 0) > 1 ? (
             <TestErrors
@@ -619,6 +627,9 @@ export default async function TestDetailPage({
                     If the engine missed a rename and split one test in two, fold the other
                     test&apos;s history into this one. The other identity is consumed; this page
                     keeps both histories.
+                    {mergeCandidates.length === MERGE_CANDIDATE_LIMIT
+                      ? ` The list has the ${MERGE_CANDIDATE_LIMIT} tests of this suite that fit best.`
+                      : ''}
                   </p>
                   <ActionForm
                     action={mergeTestIdentity}

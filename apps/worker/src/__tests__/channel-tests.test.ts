@@ -281,9 +281,9 @@ describe.skipIf(!hasDb)('testing a notification channel', () => {
 
   it('looks for tests by itself until it is stopped', async () => {
     const { received, fetchImpl } = receiver()
-    global.fetch = fetchImpl
     const { id } = await add()
-    const stop = startChannelTests(prisma, { FLAKEMETRY_DASHBOARD_URL: `${DASHBOARD}/` })
+    const env = { FLAKEMETRY_DASHBOARD_URL: `${DASHBOARD}/` }
+    const stop = startChannelTests(prisma, env, fetchImpl)
     try {
       await ask(id)
       await vi.waitFor(() => expect(received).toHaveLength(1), { timeout: 5_000 })
@@ -324,7 +324,14 @@ describe.skipIf(!hasDb)('the state a real event leaves on a channel', () => {
     env: Record<string, string> = {},
   ): void => {
     const events = createEventBus()
-    startNotifications(events, env, createProjectChannelLoader(prisma), undefined, recorder)
+    startNotifications(
+      events,
+      env,
+      createProjectChannelLoader(prisma),
+      undefined,
+      recorder,
+      (url, init) => global.fetch(url, init),
+    )
     events.emit('flaky.detected', {
       testIdentityId: 't1',
       projectId: tenant.projectId,

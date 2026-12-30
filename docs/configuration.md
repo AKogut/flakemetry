@@ -44,7 +44,7 @@ These are accepted and validated, and nothing reads them. Each setting lives on 
 | `quarantine.enabled` | Allow automatic quarantining of flaky tests | **Auto-quarantine**, or `FLAKEMETRY_QUARANTINE_ENABLED` |
 | `quarantine.cooldownRuns` | Clean runs required before automatic un-quarantine | **Quarantine cooldown (runs)**, or `FLAKEMETRY_QUARANTINE_COOLDOWN_RUNS` |
 | `ai.rca` | Enable AI root-cause analysis | **AI root-cause analysis**, or `FLAKEMETRY_AI_RCA` |
-| `ai.dailyTokenBudget` | Per-project daily LLM token cap, counted per UTC day, unreadable answers included; RCA pauses when it is spent, and `0` turns RCA off | **Daily LLM token budget**, or `FLAKEMETRY_AI_DAILY_TOKEN_BUDGET` |
+| `ai.dailyTokenBudget` | Per-project daily LLM token cap, counted per UTC day, unreadable answers included; RCA pauses when it is spent or when the next request needs more than what is left, and `0` turns RCA off | **Daily LLM token budget**, or `FLAKEMETRY_AI_DAILY_TOKEN_BUDGET` |
 | `ignore` | Glob patterns of test files excluded from analysis | No equivalent. Every test that reports is analysed |
 | `retention.rawDays` | Days raw executions are kept; rollups live longer | **Execution retention (days)**, or `FLAKEMETRY_EXECUTION_RETENTION_DAYS` |
 
@@ -55,7 +55,7 @@ Unknown keys are rejected with an error naming the offending path — typos fail
 | Variable | Overrides |
 |---|---|
 | `FLAKEMETRY_TOKEN` | Ingest token (never put tokens in the file) |
-| `FLAKEMETRY_PROJECT` | `project` |
+| `FLAKEMETRY_PROJECT` | `project`, so it has no effect either: a run belongs to the project its ingest token was created for |
 | `FLAKEMETRY_ENDPOINT` | `endpoint` |
 | `FLAKEMETRY_FLAKY_THRESHOLD` | `flaky.threshold` |
 | `FLAKEMETRY_FLAKY_MIN_SAMPLES` | `flaky.minSamples` |
@@ -63,14 +63,14 @@ Unknown keys are rejected with an error naming the offending path — typos fail
 | `FLAKEMETRY_QUARANTINE_COOLDOWN_RUNS` | `quarantine.cooldownRuns` |
 | `FLAKEMETRY_AI_RCA` | `ai.rca` |
 | `FLAKEMETRY_AI_DAILY_TOKEN_BUDGET` | `ai.dailyTokenBudget` |
-| `FLAKEMETRY_CI_MINUTE_COST` | `cost.ciMinute` |
-| `FLAKEMETRY_DEVELOPER_HOUR_COST` | `cost.developerHour` |
-| `FLAKEMETRY_INVESTIGATION_MINUTES` | `cost.investigationMinutes` |
+| `FLAKEMETRY_CI_MINUTE_COST` | **CI cost per minute** on the Policy page |
+| `FLAKEMETRY_DEVELOPER_HOUR_COST` | **Developer cost per hour** on the Policy page |
+| `FLAKEMETRY_INVESTIGATION_MINUTES` | **Minutes lost per interruption** on the Policy page |
 | `FLAKEMETRY_TRACKER_TOKEN` | Tracker credentials (no default — the feature is off without it) |
 | `FLAKEMETRY_TRACKER_GITLAB_URL` | Base URL of a self-managed GitLab (default `https://gitlab.com`) |
-| `FLAKEMETRY_TRACKER_ENABLED` | `tracker.enabled` |
-| `FLAKEMETRY_TRACKER_AFTER_DAYS` | `tracker.afterDays` |
-| `FLAKEMETRY_TRACKER_RECOVERY_DAYS` | `tracker.recoveryDays` |
+| `FLAKEMETRY_TRACKER_ENABLED` | **Open tracker issues for flakes** on the Policy page |
+| `FLAKEMETRY_TRACKER_AFTER_DAYS` | **Days flaky before opening an issue** on the Policy page |
+| `FLAKEMETRY_TRACKER_RECOVERY_DAYS` | **Days stable before closing it** on the Policy page |
 | `FLAKEMETRY_STORAGE_MAX_EXECUTIONS` | Most raw executions a project keeps; the worker removes the oldest beyond it (rollups keep the history). `0` means no cap |
 | `FLAKEMETRY_STORAGE_MAX_ARTIFACT_MB` | Most artifact storage a project keeps; the worker deletes the oldest artifacts beyond it. `0` means no cap |
 | `FLAKEMETRY_PUBLIC_API_URL` | Base URL of the API as readers of a badge reach it (default `http://localhost:4000`). It is printed in badge snippets, and the dashboard loads its badge previews from it. `deploy/compose` takes it from `API_DOMAIN` and the Helm chart from `ingress.api.host` |
@@ -98,7 +98,7 @@ applies. It does not become a number the policy never allows.
 | `FLAKEMETRY_VARIANT` | The browser, platform or target this run covers, such as `ios` or `live`. Each variant keeps its own identity and history. Combined with the project (Playwright, Vitest, Jest) or the capability (WebdriverIO) when the reporter records one |
 | `FLAKEMETRY_IDEMPOTENCY_KEY` | Explicit idempotency key for the run; makes re-delivery safe. It is used as given when it has 8 to 128 characters, and otherwise gets a digest that brings it within them, while a different batch under the same key is still stored as its own run. A run [too large to be stored as one](https://akogut.github.io/flakemetry/guide/reporters#large-runs) is sent in parts, with `-part<number>` after the key. Give each job of one CI run its own, because attachments are stored under the key. By default it is built from the CI provider, the run id and the attempt, then the shard and the variant if there are any, and the JavaScript reporters end it with a digest of the results, so jobs with different results never write over each other and the same results sent twice are stored once. Outside CI each run gets a random one |
 
-The reporter also syncs the repo's CODEOWNERS to the project on each run, so the flaky board and per-owner filters attribute each test to its owning team or user.
+The reporter also syncs the repo's CODEOWNERS to the project on each run, so the flaky board and per-owner filters attribute each test to its owning team or user. The [syntax](https://akogut.github.io/flakemetry/guide/team#code-owners) is that of GitHub, and GitLab sections work too.
 
 ### Database, for every service
 
@@ -111,7 +111,7 @@ The reporter also syncs the repo's CODEOWNERS to the project on each run, so the
 | Variable | Effect |
 |---|---|
 | `AUTH_SECRET` | Protects the cookies of the sign-in. Required, no default: without it nobody can sign in. Generate one with `openssl rand -base64 32`. The Helm chart takes it from `auth.secret` or the key `auth-secret` of `existingSecret` |
-| `AUTH_URL` | The address people open the dashboard at, such as `https://flakemetry.example.com`. Sign-in callbacks and, without `FLAKEMETRY_DASHBOARD_URL`, badge and invitation links use it. Unset, they follow the host of the request. Leave it out rather than empty, because an empty value also turns `AUTH_TRUST_HOST` off. `docker-compose.yml` defaults to `http://localhost:3000`, `deploy/compose` takes it from `WEB_DOMAIN` and the Helm chart from `auth.url` |
+| `AUTH_URL` | The address people open the dashboard at, such as `https://flakemetry.example.com`. Sign-in callbacks and, without `FLAKEMETRY_DASHBOARD_URL`, badge and invitation links use it. With an `https://` address the sign-in cookies belong to that host alone and no other host of the domain can set them, so set it in production. Unset, the callbacks and links follow the host of the request. Leave it out rather than empty, because an empty value also turns `AUTH_TRUST_HOST` off. `docker-compose.yml` defaults to `http://localhost:3000`, `deploy/compose` takes it from `WEB_DOMAIN` and the Helm chart from `auth.url` |
 | `AUTH_TRUST_HOST` | `true` lets sign-in follow the host and the `X-Forwarded-Host` of the request when `AUTH_URL` is unset. Setting `AUTH_URL` has the same effect. With neither, sign-in is refused with `UntrustedHost`. Any value counts as `true`, also `false`, so leave the variable out to turn it off. The compose files and the Helm chart set it to `true` |
 | `AUTH_GITHUB_ID` / `AUTH_GITHUB_SECRET` | The GitHub OAuth app people sign in with. Its callback URL is `<AUTH_URL>/api/auth/callback/github`. No default: without them the GitHub button leads to an error page of GitHub. `deploy/compose` does not start without them |
 | `AUTH_OIDC_ISSUER` | Issuer URL of an OpenID Connect provider, `https://`, or `http://` for `localhost`. Its callback URL is `<AUTH_URL>/api/auth/callback/oidc`. See [single sign-on](https://akogut.github.io/flakemetry/guide/team#single-sign-on) |
@@ -173,7 +173,7 @@ Rate-limit and backpressure state are held per API process (in-memory). Running 
 | `FLAKEMETRY_SELF_OTEL_ENDPOINT` | OTLP/HTTP endpoint for the worker's own metrics (time to processed, queue wait, throughput, failures, queue depth) |
 | `OTEL_METRIC_EXPORT_INTERVAL` | How often self-telemetry is exported, in milliseconds (default `30000`) |
 | `FLAKEMETRY_CLUSTER_THRESHOLD` | Jaccard similarity (0–1) above which a new error signature joins an existing cluster (default `0.5`) |
-| `FLAKEMETRY_QUEUE_VISIBILITY_MS` | How long a dequeued job stays invisible to other workers before it is redelivered (default `300000`). A worker takes up to five jobs at once and renews each one's lease when it starts on it. AI root-cause analysis inside a job stops once four fifths of the lease has passed, so a slow model cannot keep a job past it. Raise it if a single run legitimately takes longer than this to process, or to let a model without a GPU analyse more new failures from one run — lowering it below the slowest job causes the same run to be processed twice |
+| `FLAKEMETRY_QUEUE_VISIBILITY_MS` | How long a dequeued job stays invisible to other workers before it is redelivered (default `300000`). A worker takes one job at a time, goes round the projects that have some, and renews the job's lease every third of this time, for up to twelve leases. So a run that takes longer stays with its worker, and the run of a worker that stopped is taken over after this time. AI root-cause analysis inside a job stops once four fifths of the lease has passed, so a slow model cannot keep a job past it. Raise it to let a model without a GPU analyse more new failures from one run |
 | `FLAKEMETRY_EXECUTION_RETENTION_DAYS` / `FLAKEMETRY_ARTIFACT_RETENTION_DAYS` | Global retention floor for projects with no per-project policy; see [Trend rollups and retention](#trend-rollups-and-retention) |
 | `FLAKEMETRY_OTLP_GRACE_MS` | How long after a run's `test.run` span arrives the worker waits for the rest of an OpenTelemetry run sent in several exports before assembling it (default `15000`). The default covers an SDK's own retries, which stop after 10 seconds. Raise it behind an OpenTelemetry Collector to the collector's retry time, five minutes by default; spans that arrive after their run was assembled are refused |
 | `FLAKEMETRY_OTLP_EXPIRY_MS` | How long a trace whose `test.run` span has not arrived is held after its last span before it is expired and listed on the runs page (default `21600000`, six hours, the longest a job runs on GitHub's hosted runners). Raise it for CI whose jobs run longer |
@@ -224,6 +224,10 @@ none counts as spending nothing against the daily budget.
 
 Spend is bounded by `ai.dailyTokenBudget` per project, and only genuinely new error
 signatures reach the model at all; a failure whose signature already has an analysis shows that one.
+A long error is cut before it is sent, and a request that needs more tokens than are left of the
+budget is not sent. The longest request in English is about 14,000 tokens, and one in another
+script can be larger. A failure whose request is larger than the budget of a whole day stays
+without an analysis, and its test page says so.
 
 When the budget runs out, the worker emits `ai_budget_spent` — subscribe to it on any
 notification channel, including email, and the day analysis stops is a day someone hears
@@ -233,7 +237,7 @@ send it once more.
 
 ### Notifications
 
-The worker pushes intelligence to Slack, Discord, Microsoft Teams, email and [signed webhooks](https://akogut.github.io/flakemetry/guide/webhooks) of your own. Delivery is best-effort and de-duplicated per channel so a flapping test can't spam a channel. Channels come from two places, applied together: **global env channels** (below) and **per-project channels** configured in **Settings → Notifications** (add a Slack, Discord or [Microsoft Teams](https://akogut.github.io/flakemetry/guide/notifications#microsoft-teams) webhook, a signed webhook or an email address with an event filter). Teams has per-project channels only, no global variable. Events: `flaky_detected`, `quarantine_changed`, `rca_ready`, `suite_regressed` (a suite's fail-rate crossing its trailing baseline), `suite_slowed` (a suite's average duration rising well above its trailing baseline), and `ai_budget_spent` (the project's daily AI budget is used up and root-cause analysis has paused). Every event can also be listed under `events` in `flakemetry.yml`. The page shows for each per-project channel [whether the last message arrived](https://akogut.github.io/flakemetry/guide/notifications#does-it-arrive) and can send a test message, for which the worker looks every two seconds.
+The worker pushes intelligence to Slack, Discord, Microsoft Teams, email and [signed webhooks](https://akogut.github.io/flakemetry/guide/webhooks) of your own. Delivery is best-effort and de-duplicated per channel so a flapping test can't spam a channel, and more than ten events of one kind from a run arrive as one message. Channels come from two places, applied together: **global env channels** (below) and **per-project channels** configured in **Settings → Notifications** (add a Slack, Discord or [Microsoft Teams](https://akogut.github.io/flakemetry/guide/notifications#microsoft-teams) webhook, a signed webhook or an email address with an event filter). Teams has per-project channels only, no global variable. Events: `flaky_detected`, `quarantine_changed`, `rca_ready`, `suite_regressed` (a suite's fail-rate crossing its trailing baseline), `suite_slowed` (a suite's average duration rising well above its trailing baseline), and `ai_budget_spent` (the project's daily AI budget is used up and root-cause analysis has paused). Every event can also be listed under `events` in `flakemetry.yml`. The page shows for each per-project channel [whether the last message arrived](https://akogut.github.io/flakemetry/guide/notifications#does-it-arrive) and can send a test message, for which the worker looks every two seconds.
 
 | Variable | Effect |
 |---|---|
@@ -277,8 +281,8 @@ Daily aggregates are materialized on ingest — the worker updates `daily_test_s
 
 | Variable | Effect |
 |---|---|
-| `FLAKEMETRY_EXECUTION_RETENTION_DAYS` | Global default: worker prunes raw executions older than this on a periodic sweep; rollups are untouched. Unset keeps every execution |
-| `FLAKEMETRY_ARTIFACT_RETENTION_DAYS` | Global default for artifact pruning (also under Artifact storage above) |
+| `FLAKEMETRY_EXECUTION_RETENTION_DAYS` | Global default: worker prunes raw executions older than this on a periodic sweep; rollups are untouched. `0` keeps every execution, and so does an unset variable, except in `deploy/compose`, where unset means 90 |
+| `FLAKEMETRY_ARTIFACT_RETENTION_DAYS` | Global default for artifact pruning (also under Artifact storage above). While every execution is kept, every artifact is too |
 
 Retention is resolved **per project**: a project can set its own execution/artifact retention in **Settings → Policy**, which overrides the global env default (blank inherits it). The worker sweeps each project at its own window, and artifact retention is always clamped to at least the execution window so signed refs never outlive their objects. An error in one project is logged with the project's id and does not stop the others.
 

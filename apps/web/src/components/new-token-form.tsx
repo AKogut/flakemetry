@@ -8,7 +8,7 @@ import { SCOPE_MEANING, SCOPES } from '@/lib/token-scopes'
 import { FormCheckbox, FormInput, RefusableForm } from './action-form'
 
 export const NewTokenForm = ({ projectId }: { projectId: string }) => {
-  const [{ token, refusal }, createToken] = useActionState(createIngestToken, {
+  const [{ token, refusal }, createToken, isPending] = useActionState(createIngestToken, {
     token: null,
     refusal: null,
   })
@@ -26,7 +26,7 @@ export const NewTokenForm = ({ projectId }: { projectId: string }) => {
       ) : null}
 
       <div className="card" style={{ marginBottom: '1.25rem' }}>
-        <RefusableForm action={createToken} refusal={refusal}>
+        <RefusableForm action={createToken} refusal={refusal} isPending={isPending}>
           <input type="hidden" name="projectId" value={projectId} />
           <FormInput name="name" placeholder="Token name (e.g. github-actions)" />
           <fieldset className="scopes">

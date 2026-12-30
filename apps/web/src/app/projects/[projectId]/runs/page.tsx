@@ -167,10 +167,18 @@ export default async function RunsPage({
       ) : null}
 
       <div className="card">
-        {items.length === 0 && (status || branch) ? (
+        {items.length === 0 && (status || branch || cursor) ? (
           <div className="empty">
             <p>
-              No {status ?? ''} runs{branch ? ` on ${branch}` : ''}.
+              No {cursor ? 'older ' : ''}
+              {status ? `${status} ` : ''}runs
+              {branch ? (
+                <>
+                  {' '}
+                  of <span className="mono">{branch}</span>
+                </>
+              ) : null}
+              .
             </p>
             <p>
               <AppLink href={base} className="link">

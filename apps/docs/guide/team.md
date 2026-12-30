@@ -26,7 +26,8 @@ the link has it whichever address they arrive with. The controls that actually m
 the ones on the link itself:
 
 - **High entropy**, and stored only as a SHA-256 hash, so a database dump does not hand it over
-- **Single use**: the second person to open it is refused, not admitted alongside the first
+- **Single use**: the second person to join with it is refused, not admitted alongside the first.
+  Somebody who is already in the workspace does not use it up, so you can open it to check it
 - **Seven days**, then it is dead
 - **Cancellable** at any time from the same page
 
@@ -60,6 +61,9 @@ seeing it: it disappears from their project list, and its pages send them away. 
 never make someone more than a member, and owners and admins need no grant. They can already
 open everything.
 
+Someone who can open no project of a workspace still sees the workspace on the Projects page, with a
+note to ask an owner or an admin for access.
+
 Removing someone from the workspace removes their grants with them.
 
 ## Public projects
@@ -92,14 +96,44 @@ through a team as **through QA (member)**.
 
 A team can carry the handle it goes by in CODEOWNERS, such as `@acme/qa` or GitLab's
 `@group/subgroup`. Handles are case-insensitive, as they are on GitHub. Owners on a test page
-then read `@acme/qa (QA)`, naming the Flakemetry team behind the CODEOWNERS entry. A handle maps
-to one team per workspace.
+then read `@acme/qa (QA)`, naming the Flakemetry team behind the CODEOWNERS entry. A visitor
+of a public project sees only the handle. A handle maps to one team per workspace.
 
 The database holds these rules too, not only the forms: a team member must be a member of the
 team's workspace, and a grant names exactly one person or one team. Leaving the workspace
 drops someone from all its teams, and deleting a team drops its grants.
 
 Syncing teams from an identity provider (SCIM) is not supported yet.
+
+## Code owners
+
+A test gets its owners from the CODEOWNERS file of the repository, by the path of its file. The
+reporter sends that file with each run, and the flaky board, its owner filter, health by owner, the
+test page and tracker issues use it. The syntax is the one of
+[GitHub](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners):
+
+| Line | Whose tests |
+| --- | --- |
+| `*.spec.ts @acme/qa` | Every file with such a name, in any folder |
+| `/tests/checkout @acme/pay` | Everything in that folder of the repository, with or without a `/` at the end |
+| `checkout/ @acme/pay` | Everything in each folder called `checkout` |
+| `/tests/* @acme/qa` | The files directly in `tests`, not those in its folders |
+| `**/smoke @acme/qa` | Everything in each `smoke` folder, at any depth |
+| `/tests/legacy` | Nobody: a line without owners takes away the owners set above it |
+| `/my\ tests/ @acme/qa # note` | A folder with a space in its name. What follows `#` is a note |
+
+The last line that matches a file wins, and upper and lower case differ.
+
+A file with [GitLab sections](https://docs.gitlab.com/user/project/codeowners/reference/), such as
+`[Backend]`, `^[Docs]` or `[Backend][2] @acme/api`, follows the rules of GitLab:
+
+- Each section gives its owners apart from the others, so a test can have the owners of several.
+- A line without owners takes the default owners of its section.
+- A path that does not start with `/` is looked for in every folder.
+- A line that starts with `!` takes a file out of its section. This works without sections too.
+
+A folder pattern covers everything below it in both kinds of file, also where GitLab itself asks for
+a `/` at the end.
 
 ## Audit log
 

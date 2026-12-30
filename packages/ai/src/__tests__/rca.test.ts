@@ -6,10 +6,13 @@ import {
   analyzeFailure,
   buildRcaPrompt,
   buildRcaRequest,
+  estimateTokens,
   isReadable,
   MAX_PRIOR_ANALYSES,
   parseRcaAnalysis,
+  RCA_PROMPT_LIMITS,
   RCA_PROMPT_VERSIONS,
+  type RcaInput,
 } from '../rca'
 
 const fakeProvider = (text: string, usage = { input: 100, output: 40 }): LlmProvider => ({
@@ -67,6 +70,156 @@ describe('buildRcaPrompt', () => {
       expect(prompt).not.toContain('@example.com')
     },
   )
+})
+
+describe('keeping a request to a size', () => {
+  const withError = (error: Partial<RcaInput['error']>): RcaInput => ({
+    ...input,
+    error: { ...input.error, ...error },
+  })
+  const prior = (over: { summary?: string; resolution?: string }) => ({
+    ...input,
+    similarPast: [{ summary: 'a', resolution: 'b', ...over }],
+  })
+  const parts: [string, number, (text: string) => RcaInput][] = [
+    ['title', RCA_PROMPT_LIMITS.name, (text) => ({ ...input, testTitle: text })],
+    ['suite', RCA_PROMPT_LIMITS.name, (text) => ({ ...input, suite: text })],
+    ['file path', RCA_PROMPT_LIMITS.name, (text) => ({ ...input, filePath: text })],
+    ['error type', RCA_PROMPT_LIMITS.errorType, (type) => withError({ type })],
+    ['error message', RCA_PROMPT_LIMITS.errorMessage, (message) => withError({ message })],
+    ['stack', RCA_PROMPT_LIMITS.errorStack, (stack) => withError({ stack })],
+    ['earlier analysis', RCA_PROMPT_LIMITS.priorAnalysis, (summary) => prior({ summary })],
+    ['earlier advice', RCA_PROMPT_LIMITS.priorAnalysis, (resolution) => prior({ resolution })],
+  ]
+  const textOf = (length: number): string =>
+    `<start>${'. '.repeat(length)}`.slice(0, length - 5) + '<end>'
+
+  it.each(parts)('leaves a %s at its limit whole', (_part, limit, inputWith) => {
+    const text = textOf(limit)
+    expect(buildRcaPrompt(inputWith(text))).toContain(text)
+  })
+
+  it.each(parts)(
+    'keeps the start and the end of a longer %s and says what is missing',
+    (_part, limit, inputWith) => {
+      const text = textOf(limit * 100)
+      const around = buildRcaPrompt(inputWith('')).length
+      const prompt = buildRcaPrompt(inputWith(text))
+
+      expect(prompt.length).toBeLessThanOrEqual(around + limit + 'Stack:\n\n'.length)
+      expect(prompt).toContain('<start>')
+      expect(prompt).toContain('<end>')
+      const [note, count] = /\[\.\.\. (\d+) characters left out here \.\.\.\]/.exec(prompt) ?? []
+      expect(note).toBeDefined()
+      expect(Number(count)).toBeGreaterThan(limit * 98)
+    },
+  )
+
+  it('takes a secret out before it cuts, wherever the cut falls', () => {
+    const token = `ghp_${'Ab3'.repeat(12)}`
+    const half = RCA_PROMPT_LIMITS.errorMessage / 2
+    for (let shift = 0; shift < token.length + 40; shift += 1) {
+      const message = `${'. '.repeat(half)}`.slice(0, half - 60 + shift)
+      const prompt = buildRcaPrompt(
+        withError({ message: `${message} ${token} ${'. '.repeat(half * 4)}${token} ${message}` }),
+      )
+      expect(prompt).toContain('characters left out here')
+      expect(prompt).not.toMatch(/gh|Ab3/)
+    }
+  })
+
+  it('does not cut a character in two', () => {
+    for (const lead of ['', 'x']) {
+      const message = lead + '\u{1F9EA}'.repeat(RCA_PROMPT_LIMITS.errorMessage)
+      const prompt = buildRcaPrompt(withError({ message }))
+      expect(prompt).toContain('characters left out here')
+      expect(Buffer.from(prompt).toString()).toBe(prompt)
+    }
+  })
+
+  it('renders a prompt of ordinary length as it always was', () => {
+    const failure = {
+      testTitle: 'pays by card',
+      suite: 'checkout',
+      filePath: 'e2e/pay.spec.ts',
+      error: {
+        type: 'TimeoutError',
+        message: 'Timeout 30000ms exceeded\n  waiting for #pay',
+        stack: 'TimeoutError: Timeout 30000ms exceeded\n    at e2e/pay.spec.ts:12:3',
+      },
+      flakyScore: 0.4,
+      record: { passed: 5, flaky: 1, failed: 0, last: 'pass' as const },
+      similarPast: [
+        { summary: 'the pay API was slow', resolution: 'wait for the response', sameRun: true },
+        { summary: 'the button was covered', resolution: 'close the banner' },
+      ],
+    }
+    const error = [
+      'Test: checkout › pays by card',
+      'File: e2e/pay.spec.ts',
+      'Current flaky score: 0.40',
+      'Error type: TimeoutError',
+      'Error message: Timeout 30000ms exceeded',
+      '  waiting for #pay',
+      'Stack:',
+      'TimeoutError: Timeout 30000ms exceeded',
+      '    at e2e/pay.spec.ts:12:3',
+      '',
+    ]
+
+    expect(buildRcaPrompt(failure)).toBe(
+      [
+        ...error,
+        'Runs before this one (the last 6): passed 5, passed on a retry 1, failed 0. The latest of them passed.',
+        '',
+        'Other failures in the same run (1):',
+        '1. Analysis: the pay API was slow',
+        '   Advice: wait for the response',
+        '',
+        'Failures in other runs of this project (1):',
+        '1. Failed at an unknown time. Analysis: the button was covered',
+        '   Advice: close the banner',
+      ].join('\n'),
+    )
+    for (const promptVersion of ['v1', 'v2', 'v3']) {
+      expect(buildRcaPrompt({ ...failure, promptVersion })).toBe(
+        [
+          ...error,
+          'Earlier failures in this project (2), most recent first:',
+          '1. Cause: the pay API was slow',
+          '   Resolution: wait for the response',
+          '2. Cause: the button was covered',
+          '   Resolution: close the banner',
+        ].join('\n'),
+      )
+    }
+  })
+
+  it('estimates the tokens of the whole request, and more for letters that take more bytes', () => {
+    const request = {
+      system: 's'.repeat(300),
+      prompt: 'p'.repeat(600),
+      promptVersion: 'v4',
+      groundedIn: 0,
+    }
+
+    expect(estimateTokens(request)).toBe(300)
+    expect(estimateTokens({ ...request, prompt: 'п'.repeat(600) })).toBe(500)
+  })
+
+  it('never asks for more than a small share of the default daily budget', () => {
+    const long = 'x '.repeat(1_000_000)
+    const request = buildRcaRequest({
+      testTitle: long,
+      suite: long,
+      filePath: long,
+      error: { type: long, message: long, stack: long },
+      record: { passed: 5, flaky: 1, failed: 0, last: 'pass' },
+      similarPast: Array.from({ length: 9 }, () => ({ summary: long, resolution: long })),
+    })
+
+    expect(estimateTokens(request)).toBeLessThan(15_000)
+  })
 })
 
 describe('parseRcaAnalysis', () => {

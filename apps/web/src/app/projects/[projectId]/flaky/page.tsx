@@ -2,6 +2,7 @@ import { getPrismaClient } from '@flakemetry/db'
 import {
   countTestsWithoutSignal,
   flakyBoard,
+  type FlakyBoardFilter,
   getEffectiveProjectPolicy,
   RECENT_TRIES,
   recentOutcomes,
@@ -22,10 +23,10 @@ const prisma = getPrismaClient()
 
 const BOARD_LIMIT = 100
 
-const FILTERS = [
+const FILTERS: readonly { key: FlakyBoardFilter; label: string }[] = [
   { key: 'candidates', label: 'Quarantine candidates' },
   { key: 'rising', label: 'Getting worse' },
-] as const
+]
 
 const SORT_KEYS = Object.keys(SORTS) as SortKey[]
 
@@ -49,25 +50,20 @@ export default async function FlakyBoardPage({
   const sortText = textOf('sort')
   await requireProjectViewer(projectId)
 
-  const [board, policy, withoutSignal] = await Promise.all([
-    flakyBoard(prisma, projectId, {
-      limit: BOARD_LIMIT,
-      minScore: 0,
-      includeQuarantined: true,
-      withSignalOnly: true,
-      ...(owner ? { owner } : {}),
-    }),
+  const ranked = {
+    minScore: 0,
+    includeQuarantined: true,
+    withSignalOnly: true,
+    ...(owner ? { owner } : {}),
+  }
+  const [board, highest, policy, withoutSignal] = await Promise.all([
+    flakyBoard(prisma, projectId, { ...ranked, limit: BOARD_LIMIT }, filter),
+    flakyBoard(prisma, projectId, { ...ranked, limit: 1 }),
     getEffectiveProjectPolicy(prisma, projectId),
     countTestsWithoutSignal(prisma, projectId),
   ])
 
-  const filtered = board.items.filter((item) => {
-    if (filter === 'candidates') return item.quarantineCandidate
-    if (filter === 'rising') return item.trend === 'rising'
-    return true
-  })
-
-  const items = sortBoard(text ? findOnBoard(filtered, text) : filtered, sort)
+  const items = sortBoard(text ? findOnBoard(board.items, text) : board.items, sort)
 
   const listed = items.map((item) => item.testIdentityId)
   const [labels, outcomes] = await Promise.all([
@@ -79,7 +75,7 @@ export default async function FlakyBoardPage({
   const showStatus = items.some((item) => item.quarantined || item.quarantineCandidate)
 
   const bar = policy.effective.flakyThreshold.value
-  const highestScore = board.items[0]?.score ?? 0
+  const highestScore = highest.items[0]?.score ?? 0
   const emptyFilterMessage =
     filter === 'rising'
       ? 'No test is failing noticeably more often than it used to.'
@@ -168,9 +164,9 @@ export default async function FlakyBoardPage({
       <div className="card">
         {items.length === 0 ? (
           <div className="empty">
-            {board.items.length === 0
+            {highest.items.length === 0
               ? emptyBoardMessage
-              : filtered.length === 0
+              : board.items.length === 0
                 ? emptyFilterMessage
                 : 'No test here matches.'}
           </div>
@@ -261,12 +257,11 @@ export default async function FlakyBoardPage({
 
       {board.items.length === BOARD_LIMIT ? (
         <p className="muted" style={{ fontSize: '0.8rem', marginTop: '0.8rem' }}>
-          Showing the top {BOARD_LIMIT} scored tests. The filters, the search and the order apply to
-          these.
+          Showing the top {BOARD_LIMIT} scored tests. The search and the order apply to these.
         </p>
       ) : null}
 
-      {board.items.length > 0 && withoutSignal > 0 ? (
+      {highest.items.length > 0 && withoutSignal > 0 ? (
         <p className="muted" style={{ fontSize: '0.8rem', marginTop: '0.8rem' }}>
           {withoutSignal.toLocaleString()} {withoutSignal === 1 ? 'test is' : 'tests are'} not
           ranked: no retry and no failure outside a run where most of the suite failed.

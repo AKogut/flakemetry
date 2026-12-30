@@ -27,6 +27,8 @@ export interface QueuedJob {
   createdAt: Date
 }
 
+export type ClaimedJob = Pick<QueuedJob, 'id' | 'attempts'>
+
 export interface DeadLetteredJob {
   id: string
   attempts: number
@@ -51,6 +53,10 @@ const DEFAULTS = {
 
 const GAVE_UP =
   'the worker stopped before it finished this run, and the run has no attempts left. It may have run out of memory'
+
+const TAKEN = 'this worker no longer holds the run, so it leaves the rest to the worker that does'
+
+const PROJECTS_REMEMBERED = 100
 
 const MAX_IDEMPOTENCY_KEY_LENGTH = 128
 const SIBLING_SUFFIX_LENGTH = 12
@@ -122,6 +128,7 @@ export const clearDeadPayloads = (
 
 export class IngestionQueue {
   private readonly options: Required<IngestionQueueOptions>
+  private readonly servedProjects = new Set<string>()
 
   constructor(
     private readonly prisma: PrismaClient | Prisma.TransactionClient,
@@ -197,7 +204,8 @@ export class IngestionQueue {
         SELECT id, attempts >= ${maxAttempts} AS exhausted FROM ingestion_job
         WHERE status IN ('pending', 'processing')
           AND visible_at <= now() + '1 millisecond'::interval
-        ORDER BY visible_at ASC
+        ORDER BY array_position(${[...this.servedProjects]}::uuid[], project_id) ASC NULLS FIRST,
+          visible_at ASC
         LIMIT ${limit}
         FOR UPDATE SKIP LOCKED
       ),
@@ -229,6 +237,15 @@ export class IngestionQueue {
     `
   }
 
+  private remember(projectId: string): void {
+    this.servedProjects.delete(projectId)
+    this.servedProjects.add(projectId)
+    const [oldest] = this.servedProjects
+    if (oldest && this.servedProjects.size > PROJECTS_REMEMBERED) {
+      this.servedProjects.delete(oldest)
+    }
+  }
+
   async dequeue(
     limit = 1,
     onDeadLetter: (job: DeadLetteredJob) => void = () => {},
@@ -240,6 +257,7 @@ export class IngestionQueue {
       for (const { gaveUp, ...job } of await this.take(limit - jobs.length)) {
         if (gaveUp === null) {
           jobs.push(job)
+          this.remember(job.projectId)
           continue
         }
         onDeadLetter({ id: job.id, attempts: job.attempts, error: gaveUp })
@@ -249,27 +267,43 @@ export class IngestionQueue {
     return jobs
   }
 
-  async complete(jobId: string): Promise<void> {
-    await this.prisma.ingestionJob.update({
-      where: { id: jobId },
+  async renew({ id, attempts }: ClaimedJob): Promise<boolean> {
+    const lease = `${this.options.visibilityTimeoutMs} milliseconds`
+    const renewed = await this.prisma.$executeRaw`
+      UPDATE ingestion_job SET visible_at = now() + ${lease}::interval
+      WHERE id = ${id}::uuid AND attempts = ${attempts} AND status = 'processing'
+    `
+    return renewed === 1
+  }
+
+  async confirm(
+    { id, attempts }: ClaimedJob,
+    client: PrismaClient | Prisma.TransactionClient = this.prisma,
+  ): Promise<void> {
+    const held = await client.$queryRaw<unknown[]>`
+      SELECT 1 FROM ingestion_job
+      WHERE id = ${id}::uuid AND attempts = ${attempts} AND status <> 'done'
+      FOR SHARE
+    `
+    if (held.length === 0) throw new Error(TAKEN)
+  }
+
+  async complete({ id, attempts }: ClaimedJob): Promise<void> {
+    await this.prisma.ingestionJob.updateMany({
+      where: { id, attempts },
       data: { status: 'done', payload: Prisma.DbNull },
-      select: { id: true },
     })
   }
 
-  async fail(jobId: string, error: string): Promise<'retry' | 'dead' | 'done'> {
-    const job = await this.prisma.ingestionJob.findUniqueOrThrow({
-      where: { id: jobId },
-      select: { attempts: true },
-    })
-    if (job.attempts >= this.options.maxAttempts) {
+  async fail({ id, attempts }: ClaimedJob, error: string): Promise<'retry' | 'dead' | 'taken'> {
+    if (attempts >= this.options.maxAttempts) {
       const { count } = await this.prisma.ingestionJob.updateMany({
-        where: { id: jobId, status: { not: 'done' } },
+        where: { id, attempts, status: { not: 'done' } },
         data: { status: 'dead', lastError: error },
       })
-      return count === 1 ? 'dead' : 'done'
+      return count === 1 ? 'dead' : 'taken'
     }
-    const backoffMs = this.options.baseBackoffMs * 2 ** (job.attempts - 1)
+    const backoffMs = this.options.baseBackoffMs * 2 ** (attempts - 1)
     const backoff = `${backoffMs} milliseconds`
     const retried = await this.prisma.$executeRaw`
       UPDATE ingestion_job
@@ -277,9 +311,9 @@ export class IngestionQueue {
           last_error = ${error},
           visible_at = now() + ${backoff}::interval,
           updated_at = now()
-      WHERE id = ${jobId}::uuid AND status <> 'done'
+      WHERE id = ${id}::uuid AND attempts = ${attempts} AND status <> 'done'
     `
-    return retried === 1 ? 'retry' : 'done'
+    return retried === 1 ? 'retry' : 'taken'
   }
 
   async depth(): Promise<number> {

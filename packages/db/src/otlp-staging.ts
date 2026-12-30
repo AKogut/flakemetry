@@ -3,8 +3,8 @@ import { randomUUID } from 'node:crypto'
 import { MAX_SPANS_PER_TRACE } from '@flakemetry/contracts'
 import type { Prisma, PrismaClient } from '@prisma/client'
 
-import { IngestionQueue } from './queue'
-import { scrubStagedSpan, storable } from './scrub'
+import { type EnqueueResult, IngestionQueue } from './queue'
+import { scrubResources, scrubStagedSpan, storable } from './scrub'
 
 export const OTLP_TRANSACTION_LIMITS = { timeout: 120_000, maxWait: 15_000 }
 
@@ -17,9 +17,14 @@ export interface StagedSpanInput {
   run: boolean
 }
 
-export interface WholeRun {
+export interface RunPart {
   idempotencyKey: string
   payload: Prisma.InputJsonValue
+}
+
+export interface AssembledRun {
+  idempotencyKey: string
+  parts: RunPart[]
 }
 
 export interface ReceiveInput {
@@ -30,7 +35,7 @@ export interface ReceiveInput {
   spans: StagedSpanInput[]
   declaredSpans: number | null
   idempotencyKey: string | null
-  whole: WholeRun | null
+  whole: AssembledRun | null
 }
 
 export type ReceiveOutcome =
@@ -45,11 +50,6 @@ export interface StagedTrace {
   traceId: string
   resources: Record<string, unknown>
   spans: { resource: string; span: unknown }[]
-}
-
-export interface AssembledRun {
-  idempotencyKey: string
-  payload: Prisma.InputJsonValue
 }
 
 export type AssemblyResult =
@@ -70,6 +70,19 @@ interface TraceRow {
 }
 
 const interval = (ms: number): string => `${Math.max(0, Math.trunc(ms))} milliseconds`
+
+const enqueueParts = async (
+  tx: Prisma.TransactionClient,
+  { orgId, projectId }: { orgId: string; projectId: string },
+  parts: readonly RunPart[],
+): Promise<EnqueueResult> => {
+  const queue = new IngestionQueue(tx)
+  const receipts: EnqueueResult[] = []
+  for (const part of parts) receipts.push(await queue.enqueue({ orgId, projectId, ...part }))
+  const [first] = receipts
+  if (!first) throw new Error('a run has no part to store')
+  return { ...first, deduplicated: receipts.every(({ deduplicated }) => deduplicated) }
+}
 
 export class OtlpStaging {
   private readonly maxSpansPerTrace: number
@@ -93,12 +106,7 @@ export class OtlpStaging {
       if (!row) throw new Error(`trace ${input.traceId} could not be staged`)
 
       if (input.whole && (row.inserted || row.state !== 'staging')) {
-        const { jobId, deduplicated } = await new IngestionQueue(tx).enqueue({
-          orgId: input.orgId,
-          projectId: input.projectId,
-          idempotencyKey: input.whole.idempotencyKey,
-          payload: input.whole.payload,
-        })
+        const { jobId, deduplicated } = await enqueueParts(tx, input, input.whole.parts)
         await tx.$executeRaw`
           UPDATE otlp_trace
           SET state = 'assembled',
@@ -168,7 +176,7 @@ export class OtlpStaging {
             run_span_at = CASE WHEN ${carriesRun} THEN COALESCE(run_span_at, now()) ELSE run_span_at END,
             declared_spans = COALESCE(declared_spans, ${input.declaredSpans}),
             idempotency_key = COALESCE(${input.idempotencyKey}, idempotency_key),
-            resources = resources || ${JSON.stringify(input.resources)}::jsonb
+            resources = resources || ${JSON.stringify(scrubResources(input.resources))}::jsonb
         WHERE id = ${row.id}::uuid
       `
       return { kind: 'staged', staged, duplicates: accepted.length - staged, excess }
@@ -249,12 +257,7 @@ export class OtlpStaging {
         }
       }
 
-      const { jobId } = await new IngestionQueue(tx).enqueue({
-        orgId: trace.orgId,
-        projectId: trace.projectId,
-        idempotencyKey: run.idempotencyKey,
-        payload: run.payload,
-      })
+      const { jobId } = await enqueueParts(tx, trace, run.parts)
       await tx.$executeRaw`
         UPDATE otlp_trace
         SET state = 'assembled', job_id = ${jobId}::uuid, settled_at = now(),

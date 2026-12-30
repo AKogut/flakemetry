@@ -16,6 +16,13 @@ describe('testLabel', () => {
       { title: 'logs in', params: { user: { role: 'admin' }, variant: 'webkit' } },
       'logs in · user={"role":"admin"}, webkit',
     ],
+    [
+      {
+        title: 'logs in',
+        params: { 'test.params_hash': '4933f423e829ec80', password: '[REDACTED]' },
+      },
+      'logs in · password="[REDACTED]", 4933f423',
+    ],
   ])('names %j', (test, label) => {
     expect(testLabel(test)).toBe(label)
   })

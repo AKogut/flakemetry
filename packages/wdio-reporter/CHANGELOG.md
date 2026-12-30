@@ -1,5 +1,29 @@
 # @flakemetry/wdio-reporter
 
+## 1.2.8
+
+### Patch Changes
+
+- Updated dependencies [d108850]
+  - @flakemetry/contracts@1.6.2
+  - @flakemetry/sdk@1.4.5
+
+## 1.2.7
+
+### Patch Changes
+
+- 0c5b5dd: A dry run of Mocha, `mochaOpts.dryRun`, sends nothing. Before, every test was recorded as passed though none ran.
+- Updated dependencies [cc29e29]
+- Updated dependencies [ec6cdc7]
+  - @flakemetry/contracts@1.6.1
+  - @flakemetry/sdk@1.4.4
+
+## 1.2.6
+
+### Patch Changes
+
+- @flakemetry/sdk@1.4.3
+
 ## 1.2.5
 
 ### Patch Changes
