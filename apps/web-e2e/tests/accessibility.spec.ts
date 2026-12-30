@@ -68,6 +68,16 @@ const PAGES: AuditedPage[] = [
     },
   },
   {
+    name: 'search with results',
+    path: (seeded) => seeded.project,
+    heading: 'Overview',
+    prepare: async (page) => {
+      await page.getByRole('button', { name: 'Search' }).click()
+      await page.getByRole('combobox').fill('e')
+      await expect(page.getByRole('group', { name: 'Tests' })).toBeVisible()
+    },
+  },
+  {
     name: 'trace with shared setup',
     path: (seeded) => seeded.browserTrace.path,
     heading: 'Trace',

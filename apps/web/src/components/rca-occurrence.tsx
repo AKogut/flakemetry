@@ -2,6 +2,8 @@ import type { PrunedOccurrence, RcaOccurrence } from '@flakemetry/queries'
 
 import { formatWhen } from '@/lib/format'
 
+import { AppLink } from './app-link'
+
 export interface ShownFailure {
   testIdentityId: string
   startedAt: Date
@@ -58,7 +60,7 @@ export const RcaOccurrenceNote = ({
       {href ? (
         <>
           {lead}
-          <a href={href}>{when}</a>
+          <AppLink href={href}>{when}</AppLink>
           {rest}
         </>
       ) : (

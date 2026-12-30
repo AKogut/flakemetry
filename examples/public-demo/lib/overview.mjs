@@ -402,7 +402,7 @@ export const renderOverview = async (prisma, projects, analysed = []) => {
 <body>
 <div class="overview">
   <header class="overview-header">
-    <a class="brand" href="${DOCS_URL}"><b>flake<span>metry</span></b></a>
+    <a class="brand" href="${DOCS_URL}"><img src="assets/icon.svg" alt="" width="22" height="22"><b>flake<span>metry</span></b></a>
     <nav class="overview-links">
       <a href="${DOCS_URL}">Docs</a>
       <a href="${REPOSITORY_URL}">GitHub</a>
@@ -469,7 +469,7 @@ export const renderOverview = async (prisma, projects, analysed = []) => {
 
   <h2>What you are looking at</h2>
   <ul>
-    <li>This is a static snapshot, so it has no search or controls and the trace view does not expand. A running instance has them.</li>
+    <li>This is a static snapshot, so it has no search, filters or sorting, and the spans of a trace do not open. A running instance has them.</li>
     <li>Recent runs are the artifacts those suites uploaded. Older runs were reconstructed from their CI logs, where durations and error text can be missing.</li>
     <li>On a reconstructed green night, the pass of each test is inferred. The <code>live</code> runs of ${escapeHtml(restful.name)} and the Espresso runs of ${escapeHtml(mobile.name)} log how many tests passed and name only the failures, so the other tests are taken as passed. Failures, skips and the XCUITest and Appium attempts are named in the logs.</li>
     <li>Only the <code>main</code> branch is included.</li>

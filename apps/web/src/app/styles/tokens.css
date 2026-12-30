@@ -23,6 +23,10 @@
   --flaky-soft: light-dark(#fbf0d8, #2e2513);
   --skip: light-dark(#5f6b79, #8f9baa);
 
+  --kind-step: light-dark(#1b5cc8, #4a90e8);
+  --kind-http: light-dark(#00917f, #14a08c);
+  --kind-browser: light-dark(#9c3b8a, #c46ad2);
+
   --font-sans:
     ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;

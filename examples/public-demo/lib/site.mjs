@@ -77,6 +77,12 @@ export const withoutLiveControls = (page) => {
   for (const column of page.querySelectorAll('.column[tabindex]')) {
     column.setAttribute('tabindex', '0')
   }
+  for (const row of page.querySelectorAll('button.wf-row')) {
+    const text = page.createElement('div')
+    text.className = row.className
+    text.append(...row.childNodes)
+    row.replaceWith(text)
+  }
 }
 
 const KEPT_ON_A_COLUMN = ['class', 'style', 'aria-label', 'tabindex']

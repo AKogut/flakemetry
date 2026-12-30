@@ -1,9 +1,9 @@
 import { getPrismaClient } from '@flakemetry/db'
 import { getExecutionTrace, signArtifacts } from '@flakemetry/queries'
 import { projectArtifactPrefix, resolveObjectStore } from '@flakemetry/storage'
-import Link from 'next/link'
 import { notFound } from 'next/navigation'
 
+import { AppLink } from '@/components/app-link'
 import { ParamsChip } from '@/components/params-chip'
 import { SharedSetupNote, TraceDurations } from '@/components/trace-duration'
 import { TraceWaterfall } from '@/components/trace-waterfall'
@@ -23,10 +23,13 @@ const statusTone: Record<string, string> = {
 
 export default async function ExecutionTracePage({
   params,
+  searchParams,
 }: {
   params: Promise<{ projectId: string; testId: string; executionId: string }>
+  searchParams: Promise<{ span?: string | string[] }>
 }) {
   const { projectId, testId, executionId } = await params
+  const { span } = await searchParams
   await requireProjectViewer(projectId)
 
   const trace = isId(executionId) ? await getExecutionTrace(prisma, projectId, executionId) : null
@@ -44,9 +47,9 @@ export default async function ExecutionTracePage({
       <div className="row-between">
         <div>
           <p className="page-subtitle" style={{ marginBottom: '0.25rem' }}>
-            <Link href={testBase} style={{ color: 'var(--accent)' }}>
+            <AppLink href={testBase} className="link">
               ← {trace.title}
-            </Link>
+            </AppLink>
             <ParamsChip label={labels.get(testId)} />
           </p>
           <h1 className="page-title" style={{ marginBottom: 0 }}>
@@ -63,12 +66,9 @@ export default async function ExecutionTracePage({
           </div>
           <TraceDurations {...duration} />
           {trace.hasRca ? (
-            <Link
-              href={`${testBase}?execution=${trace.id}`}
-              style={{ color: 'var(--accent)', fontSize: '0.85rem' }}
-            >
+            <AppLink href={`${testBase}?execution=${trace.id}`} className="link">
               View RCA
-            </Link>
+            </AppLink>
           ) : null}
         </div>
       </div>
@@ -84,7 +84,11 @@ export default async function ExecutionTracePage({
           Span waterfall
         </div>
         <SharedSetupNote {...duration} />
-        <TraceWaterfall spans={trace.spans} rootSpanId={trace.rootSpanId} />
+        <TraceWaterfall
+          spans={trace.spans}
+          rootSpanId={trace.rootSpanId}
+          openSpan={trace.spans.find(({ spanId }) => spanId === span)?.spanId ?? null}
+        />
       </div>
 
       {signed.length > 0 ? (

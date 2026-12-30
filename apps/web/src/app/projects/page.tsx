@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation'
 
 import { ActionForm, FormInput } from '@/components/action-form'
+import { AppLink } from '@/components/app-link'
 import { TopBar } from '@/components/top-bar'
 import { createProject } from '@/lib/actions/projects'
 import { requireUser } from '@/lib/session'
@@ -19,9 +20,9 @@ export default async function ProjectsPage() {
       <div className="row-between">
         <h1 className="page-title">Projects</h1>
         {workspaces.some((workspace) => canManage(workspace.role)) ? (
-          <a className="mono muted" style={{ fontSize: '0.85rem' }} href="/usage">
+          <AppLink className="mono muted" style={{ fontSize: '0.85rem' }} href="/usage">
             usage and limits
-          </a>
+          </AppLink>
         ) : null}
       </div>
       <p className="page-subtitle">
@@ -49,19 +50,19 @@ export default async function ProjectsPage() {
           <ul className="reasons reasons-of-names">
             {workspace.projects.map((project) => (
               <li key={project.id}>
-                <a href={`/projects/${project.id}/runs`}>{project.name}</a>
+                <AppLink href={`/projects/${project.id}/runs`}>{project.name}</AppLink>
                 <span className="mono muted" style={{ fontSize: '0.8rem' }}>
                   {' '}
                   · {project.slug}
                 </span>
                 <span style={{ marginLeft: 'auto' }}>
-                  <a
+                  <AppLink
                     className="mono muted"
                     style={{ fontSize: '0.8rem' }}
                     href={`/projects/${project.id}/settings/tokens`}
                   >
                     tokens
-                  </a>
+                  </AppLink>
                 </span>
               </li>
             ))}
