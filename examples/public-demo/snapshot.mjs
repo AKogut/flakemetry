@@ -13,6 +13,7 @@ import {
   refusedElements,
   relativeLink,
   selectedExecutionOf,
+  withoutLiveControls,
   writePage,
 } from './lib/site.mjs'
 
@@ -125,6 +126,8 @@ const snapshotProject = async (project) => {
       `<link rel="stylesheet" href="${relativeLink(file, STYLESHEET)}"><link rel="icon" type="image/svg+xml" href="${relativeLink(file, ICON)}">`,
     )
 
+    withoutLiveControls(document)
+
     const unlink = (link) => {
       const text = document.createElement('span')
       text.append(...link.childNodes)
@@ -134,6 +137,7 @@ const snapshotProject = async (project) => {
     let olderRunsUnlinked = false
     for (const link of document.querySelectorAll('a[href]')) {
       const href = link.getAttribute('href')
+      if (href.startsWith('#')) continue
       if (/^https?:\/\//.test(href) && !href.startsWith(web)) continue
       const url = new URL(href, `${web}${path}`)
       if (isRunPage(file)) {

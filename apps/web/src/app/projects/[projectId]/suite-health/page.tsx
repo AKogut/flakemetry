@@ -11,8 +11,9 @@ import {
 
 import { MiniTrend } from '@/components/mini-trend'
 import { ParamsChip } from '@/components/params-chip'
+import { TrendChart } from '@/components/trend-chart'
 import { WindowTabs } from '@/components/window-tabs'
-import { formatPercent, formatTestDuration, suiteName, testLocation } from '@/lib/format'
+import { formatDay, formatPercent, formatTestDuration, suiteName, testLocation } from '@/lib/format'
 import { paramLabels } from '@/lib/param-labels'
 import { suitesToShow } from '@/lib/suites'
 import { requireProjectViewer } from '@/lib/viewer'
@@ -76,9 +77,7 @@ export default async function SuiteHealthPage({
           <div className="kpi-grid">
             <div className="card kpi">
               <div className="rca-label">Pass rate</div>
-              <div className="kpi-value" style={{ color: 'var(--pass)' }}>
-                {formatPercent(kpis.passRate)}
-              </div>
+              <div className="kpi-value">{formatPercent(kpis.passRate)}</div>
               {kpis.skipped > 0 ? (
                 <div className="muted" style={{ fontSize: '0.8rem' }}>
                   {kpis.skipped.toLocaleString()} skipped, not counted
@@ -87,9 +86,7 @@ export default async function SuiteHealthPage({
             </div>
             <div className="card kpi">
               <div className="rca-label">Flaky rate</div>
-              <div className="kpi-value" style={{ color: 'var(--flaky)' }}>
-                {formatPercent(kpis.flakyRate)}
-              </div>
+              <div className="kpi-value">{formatPercent(kpis.flakyRate)}</div>
             </div>
             <div className="card kpi">
               <div className="rca-label">Avg test duration</div>
@@ -106,8 +103,12 @@ export default async function SuiteHealthPage({
               <div className="rca-label" style={{ marginBottom: '0.5rem' }}>
                 Pass rate over time
               </div>
-              <MiniTrend
-                values={daily.map((point) => point.passRate)}
+              <TrendChart
+                points={daily.map((point) => ({
+                  label: formatDay(new Date(point.day)),
+                  value: point.passRate,
+                }))}
+                format={formatPercent}
                 max={1}
                 tone="var(--pass)"
                 label="pass rate per day"
@@ -117,8 +118,12 @@ export default async function SuiteHealthPage({
               <div className="rca-label" style={{ marginBottom: '0.5rem' }}>
                 Avg duration over time
               </div>
-              <MiniTrend
-                values={daily.map((point) => point.avgDurationMs)}
+              <TrendChart
+                points={daily.map((point) => ({
+                  label: formatDay(new Date(point.day)),
+                  value: point.avgDurationMs,
+                }))}
+                format={formatTestDuration}
                 label="avg duration per day"
               />
             </div>
@@ -126,8 +131,11 @@ export default async function SuiteHealthPage({
               <div className="rca-label" style={{ marginBottom: '0.5rem' }}>
                 Tests above the quarantine bar over time
               </div>
-              <MiniTrend
-                values={flakyTrend.map((point) => point.flakyCount)}
+              <TrendChart
+                points={flakyTrend.map((point) => ({
+                  label: formatDay(new Date(point.day)),
+                  value: point.flakyCount,
+                }))}
                 tone="var(--flaky)"
                 label="tests above the quarantine bar per day"
                 flatMessage="No test was above the quarantine bar in this window."

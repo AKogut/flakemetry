@@ -1,4 +1,5 @@
 import { ActionForm, FormInput } from '@/components/action-form'
+import { Brand } from '@/components/brand'
 import { createWorkspace } from '@/lib/actions/projects'
 import { requireUser } from '@/lib/session'
 
@@ -8,9 +9,7 @@ export default async function OnboardingPage() {
   return (
     <div className="center">
       <div className="card">
-        <div className="brand" style={{ marginBottom: '0.5rem' }}>
-          flake<span>metry</span>
-        </div>
+        <Brand />
         <p className="page-subtitle">
           Welcome{user.name ? `, ${user.name.split(' ')[0]}` : ''}. Create a workspace to start
           collecting test runs.

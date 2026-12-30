@@ -10,7 +10,12 @@ const KINDS = [
 export const RunCounts = ({ counts }: { counts: Counts }) => (
   <span className="counts">
     {KINDS.map(({ key, tone }) => (
-      <span key={key} className={tone} title={key}>
+      <span
+        key={key}
+        className={counts[key] === 0 ? undefined : tone}
+        data-none={counts[key] === 0}
+        title={key}
+      >
         {counts[key].toLocaleString('en')}
         <span className="visually-hidden"> {key} </span>
       </span>

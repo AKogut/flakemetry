@@ -7,19 +7,7 @@ export const SignOutButton = () => (
       await signOut({ redirectTo: '/sign-in' })
     }}
   >
-    <button
-      type="submit"
-      className="muted"
-      style={{
-        background: 'none',
-        border: 'none',
-        padding: 0,
-        cursor: 'pointer',
-        font: 'inherit',
-        fontSize: '0.8rem',
-        textDecoration: 'underline',
-      }}
-    >
+    <button type="submit" className="link-button">
       Sign out
     </button>
   </form>

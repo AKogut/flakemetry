@@ -402,7 +402,7 @@ export const renderOverview = async (prisma, projects, analysed = []) => {
 <body>
 <div class="overview">
   <header class="overview-header">
-    <a class="brand" href="${DOCS_URL}">flake<span>metry</span></a>
+    <a class="brand" href="${DOCS_URL}"><b>flake<span>metry</span></b></a>
     <nav class="overview-links">
       <a href="${DOCS_URL}">Docs</a>
       <a href="${REPOSITORY_URL}">GitHub</a>

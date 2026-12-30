@@ -5,9 +5,9 @@ import {
   getTestHealthMetrics,
 } from '@flakemetry/queries'
 
-import { MiniTrend } from '@/components/mini-trend'
+import { TrendChart } from '@/components/trend-chart'
 import { WindowTabs } from '@/components/window-tabs'
-import { formatDay } from '@/lib/format'
+import { formatDay, formatPercent } from '@/lib/format'
 import { requireProjectViewer } from '@/lib/viewer'
 
 const prisma = getPrismaClient()
@@ -58,6 +58,11 @@ export default async function TestHealthPage({
   const totalIntroduced = metrics.weekly.reduce((sum, week) => sum + week.introduced, 0)
   const totalResolved = metrics.weekly.reduce((sum, week) => sum + week.resolved, 0)
   const net = totalIntroduced - totalResolved
+  const byWeek = (count: (week: (typeof metrics.weekly)[number]) => number) =>
+    metrics.weekly.map((week) => ({
+      label: `week of ${formatDay(week.weekStart)}`,
+      value: count(week),
+    }))
   const crossedBar = totalIntroduced > 0 || totalResolved > 0
   const hasHistory =
     crossedBar || metrics.quarantine.currentBacklog > 0 || metrics.reliabilityTrend.length > 0
@@ -129,15 +134,11 @@ export default async function TestHealthPage({
           <div className="kpi-grid">
             <div className="card kpi">
               <div className="rca-label">Passed on a retry</div>
-              <div className="kpi-value" style={{ color: 'var(--flaky)' }}>
-                {metrics.passedOnRetry}
-              </div>
+              <div className="kpi-value">{metrics.passedOnRetry}</div>
             </div>
             <div className="card kpi">
               <div className="rca-label">Above the quarantine bar</div>
-              <div className="kpi-value" style={{ color: 'var(--flaky)' }}>
-                {metrics.mttr.openCount}
-              </div>
+              <div className="kpi-value">{metrics.mttr.openCount}</div>
             </div>
             <div className="card kpi">
               <div className="rca-label">Median time above the bar</div>
@@ -169,8 +170,8 @@ export default async function TestHealthPage({
                 <div className="rca-label" style={{ marginBottom: '0.5rem' }}>
                   Passed on a retry
                 </div>
-                <MiniTrend
-                  values={metrics.weekly.map((week) => week.passedOnRetry)}
+                <TrendChart
+                  points={byWeek((week) => week.passedOnRetry)}
                   tone="var(--flaky)"
                   label="tests that passed on a retry per week"
                   flatMessage="No test passed on a retry in this window."
@@ -180,8 +181,8 @@ export default async function TestHealthPage({
                 <div className="rca-label" style={{ marginBottom: '0.5rem' }}>
                   Crossed the bar
                 </div>
-                <MiniTrend
-                  values={metrics.weekly.map((week) => week.introduced)}
+                <TrendChart
+                  points={byWeek((week) => week.introduced)}
                   tone="var(--flaky)"
                   label="tests that crossed the quarantine bar per week"
                   flatMessage="No test crossed the quarantine bar in this window."
@@ -192,8 +193,8 @@ export default async function TestHealthPage({
                   <div className="rca-label" style={{ marginBottom: '0.5rem' }}>
                     Back under the bar
                   </div>
-                  <MiniTrend
-                    values={metrics.weekly.map((week) => week.resolved)}
+                  <TrendChart
+                    points={byWeek((week) => week.resolved)}
                     tone="var(--pass)"
                     label="tests that came back under the quarantine bar per week"
                   />
@@ -207,8 +208,12 @@ export default async function TestHealthPage({
               <div className="rca-label" style={{ marginBottom: '0.5rem' }}>
                 Pass rate over time
               </div>
-              <MiniTrend
-                values={metrics.reliabilityTrend.map((point) => point.passRate)}
+              <TrendChart
+                points={metrics.reliabilityTrend.map((point) => ({
+                  label: formatDay(new Date(point.day)),
+                  value: point.passRate,
+                }))}
+                format={formatPercent}
                 max={1}
                 tone="var(--pass)"
                 label="pass rate per day"
@@ -218,8 +223,11 @@ export default async function TestHealthPage({
               <div className="rca-label" style={{ marginBottom: '0.5rem' }}>
                 Quarantine backlog over time
               </div>
-              <MiniTrend
-                values={metrics.quarantine.trend.map((point) => point.count)}
+              <TrendChart
+                points={metrics.quarantine.trend.map((point) => ({
+                  label: formatDay(new Date(point.day)),
+                  value: point.count,
+                }))}
                 tone="var(--flaky)"
                 label="quarantined test count per day"
                 flatMessage="No test was quarantined in this window."

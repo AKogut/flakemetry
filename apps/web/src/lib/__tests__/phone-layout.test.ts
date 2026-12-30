@@ -4,7 +4,9 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 const APP = join(__dirname, '..', '..', 'app')
-const css = readFileSync(join(APP, 'globals.css'), 'utf8')
+const css = [join(APP, 'globals.css'), join(APP, 'styles', 'charts.css')]
+  .map((file) => readFileSync(file, 'utf8'))
+  .join('\n')
 
 const pagesUnder = (directory: string): string[] =>
   readdirSync(directory).flatMap((entry) => {
@@ -51,9 +53,9 @@ describe('the dashboard on a phone', () => {
       expect(css).toContain(name)
       expect(withoutPhoneRules).not.toContain(name)
     }
-    expect(withoutPhoneRules).toMatch(/\.sidebar \{\s+width: 232px;/)
+    expect(withoutPhoneRules).toMatch(/\.sidebar \{[^}]*width: 232px;[^}]*height: 100vh;/)
     expect(withoutPhoneRules).toMatch(
-      /\.main \{\s+flex: 1;\s+padding: 1\.75rem 2rem;\s+max-width: 1100px;/,
+      /\.main \{\s+flex: 1;\s+padding: 1\.75rem 2rem 3rem;\s+max-width: 1320px;/,
     )
   })
 

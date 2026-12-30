@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation'
 
+import { Brand } from '@/components/brand'
 import { auth, signIn } from '@/lib/auth'
 import { safeNextPath } from '@/lib/next-path'
 import { signInError } from '@/lib/sign-in-errors'
@@ -21,9 +22,7 @@ export default async function SignInPage({
   return (
     <main className="center">
       <div className="card">
-        <div className="brand" style={{ marginBottom: '0.5rem' }}>
-          flake<span>metry</span>
-        </div>
+        <Brand />
         <p className="page-subtitle">
           Test intelligence for teams that treat tests as telemetry, not reports.
         </p>

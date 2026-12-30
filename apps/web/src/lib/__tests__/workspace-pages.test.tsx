@@ -13,6 +13,8 @@ vi.mock('@/lib/session', () => ({
   requireUser: async () => ({ id: signedIn.id, name: null, email: null, image: null }),
 }))
 
+vi.mock('@/components/top-bar', () => ({ TopBar: () => null }))
+
 const hasDb = Boolean(process.env.DATABASE_URL)
 const prisma = createPrismaClient()
 

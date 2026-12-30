@@ -2,9 +2,12 @@ import { getPrismaClient } from '@flakemetry/db'
 import { canManage, hasTestCaseComparison } from '@flakemetry/queries'
 import type { ReactNode } from 'react'
 
+import { Brand } from '@/components/brand'
 import { ProjectNav, type ProjectSection } from '@/components/project-nav'
 import { SignInLink } from '@/components/sign-in-link'
 import { SignOutButton } from '@/components/sign-out-button'
+import { ThemeSwitch } from '@/components/theme-switch'
+import { storedTheme } from '@/lib/stored-theme'
 import { requireProjectViewer } from '@/lib/viewer'
 
 const prisma = getPrismaClient()
@@ -37,7 +40,10 @@ export default async function ProjectLayout({
 }) {
   const { projectId } = await params
   const { project, user, isMember } = await requireProjectViewer(projectId)
-  const showTestCases = await hasTestCaseComparison(prisma, projectId)
+  const [showTestCases, theme] = await Promise.all([
+    hasTestCaseComparison(prisma, projectId),
+    storedTheme(),
+  ])
   const sections = READ_SECTIONS.filter(({ path }) => path !== 'test-cases' || showTestCases)
   const settings = [
     ...(isMember ? MEMBER_SETTINGS : []),
@@ -48,16 +54,15 @@ export default async function ProjectLayout({
 
   return (
     <div className="shell">
+      <a className="skip-link" href="#content">
+        Skip to the page
+      </a>
       <aside className="sidebar">
-        <div className="brand">
-          flake<span>metry</span>
-        </div>
+        <Brand />
 
         <div className="sidebar-project">
-          <div className="muted" style={{ fontSize: '0.75rem', textTransform: 'uppercase' }}>
-            {project.orgName}
-          </div>
-          <div style={{ fontWeight: 600 }}>{project.name}</div>
+          <div className="sidebar-org">{project.orgName}</div>
+          <div className="sidebar-name">{project.name}</div>
         </div>
 
         <ProjectNav
@@ -70,17 +75,21 @@ export default async function ProjectLayout({
         {user ? (
           <div className="user">
             <div>{user.name ?? user.email}</div>
+            <ThemeSwitch stored={theme} />
             <SignOutButton />
           </div>
         ) : (
           <div className="user">
-            <div className="muted">Public project, read only</div>
+            <div>Public project, read only</div>
+            <ThemeSwitch stored={theme} />
             <SignInLink />
           </div>
         )}
       </aside>
 
-      <main className="main">{children}</main>
+      <main className="main" id="content" tabIndex={-1}>
+        {children}
+      </main>
     </div>
   )
 }

@@ -5,6 +5,8 @@ import { useEffect, useId, useRef } from 'react'
 
 import { openSection } from '@/lib/open-section'
 
+import { AppLink } from './app-link'
+
 export interface ProjectSection {
   path: string
   label: string
@@ -38,14 +40,18 @@ export const ProjectNav = ({
   }, [pathname])
 
   const linkTo = ({ path, label }: ProjectSection) => (
-    <a key={path} href={`${project}/${path}`} aria-current={openSection(pathname, project, path)}>
+    <AppLink
+      key={path}
+      href={`${project}/${path}`}
+      aria-current={openSection(pathname, project, path)}
+    >
       {label}
-    </a>
+    </AppLink>
   )
 
   return (
     <nav className="nav" ref={nav}>
-      {linksToProjects ? <a href="/projects">Projects</a> : null}
+      {linksToProjects ? <AppLink href="/projects">Projects</AppLink> : null}
       {sections.map(linkTo)}
       {settings.length > 0 ? (
         <div className="nav-group" role="group" aria-labelledby={settingsLabel}>

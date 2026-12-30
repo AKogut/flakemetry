@@ -1,0 +1,70 @@
+:root {
+  color-scheme: light dark;
+
+  --bg: light-dark(#f2f4f7, #0d1117);
+  --surface: light-dark(#ffffff, #141a22);
+  --surface-2: light-dark(#eef1f5, #1c242e);
+  --surface-3: light-dark(#dfe5ec, #2a3542);
+  --border: light-dark(#d9e0e8, #29333f);
+  --border-strong: light-dark(#778494, #66768a);
+  --text: light-dark(#17202b, #e6ebf1);
+  --muted: light-dark(#545f6e, #9ca8b7);
+
+  --accent: light-dark(#1b5cc8, #74b0ff);
+  --accent-strong: light-dark(#1b5cc8, #2a68d4);
+  --accent-soft: light-dark(#e3edfd, #1a2a42);
+  --on-accent: #ffffff;
+
+  --pass: light-dark(#19704a, #4cc38a);
+  --pass-soft: light-dark(#e2f3ea, #15291f);
+  --fail: light-dark(#bf2f29, #ff7f75);
+  --fail-soft: light-dark(#fcebe9, #331b1c);
+  --flaky: light-dark(#855300, #e3ae45);
+  --flaky-soft: light-dark(#fbf0d8, #2e2513);
+  --skip: light-dark(#5f6b79, #8f9baa);
+
+  --font-sans:
+    ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-base: 0.875rem;
+  --text-md: 1rem;
+  --text-lg: 1.375rem;
+  --text-xl: 1.75rem;
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.75rem;
+
+  --radius-1: 3px;
+  --radius-2: 6px;
+  --radius-3: 8px;
+
+  --shadow-1: 0 1px 2px light-dark(rgb(23 32 43 / 6%), rgb(0 0 0 / 25%));
+  --shadow-2: 0 12px 32px light-dark(rgb(23 32 43 / 18%), rgb(0 0 0 / 55%));
+
+  --motion: 120ms ease-out;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

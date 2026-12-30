@@ -11,6 +11,7 @@ import {
   relativeLink,
   selectedExecutionOf,
   testCaseIdOf,
+  withoutLiveControls,
   writePage,
 } from '../lib/site.mjs'
 
@@ -175,5 +176,16 @@ describe('pointsAtApp', () => {
     '<a href="https://github.com/o/r/blob/main/src/app/sign-in/page.tsx">Source</a>',
   ])('leaves the name of a test or a file alone in %s', (html) => {
     expect(points(html)).toBe(false)
+  })
+})
+
+describe('withoutLiveControls', () => {
+  it('takes out what needs a script and lets the keyboard reach every column', () => {
+    const page = parsePage(
+      '<div data-live="">Theme</div><a class="column" tabindex="-1" href="#a">1</a><td tabindex="-1">2</td>',
+    )
+    withoutLiveControls(page)
+
+    expect(page.body.innerHTML).toBe('<a class="column" tabindex="0" href="#a">1</a>2')
   })
 })

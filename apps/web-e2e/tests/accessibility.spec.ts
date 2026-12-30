@@ -96,16 +96,22 @@ const PAGES: AuditedPage[] = [
   { name: 'audit log', path: (seeded) => `${seeded.project}/settings/audit`, heading: 'Audit log' },
 ]
 
-for (const audited of PAGES) {
-  test(`the ${audited.name} page has no serious or critical accessibility violations`, async ({
-    page,
-    seeded,
-  }) => {
-    await page.goto(audited.path(seeded))
-    await expect(page.getByRole('heading', { level: 1, name: audited.heading })).toBeVisible()
-    await audited.prepare?.(page)
+for (const colorScheme of ['light', 'dark'] as const) {
+  test.describe(`in the ${colorScheme} theme`, () => {
+    test.use({ colorScheme })
 
-    await expectNoBlockingViolations(page, audited.name)
+    for (const audited of PAGES) {
+      test(`the ${audited.name} page has no serious or critical accessibility violations`, async ({
+        page,
+        seeded,
+      }) => {
+        await page.goto(audited.path(seeded))
+        await expect(page.getByRole('heading', { level: 1, name: audited.heading })).toBeVisible()
+        await audited.prepare?.(page)
+
+        await expectNoBlockingViolations(page, audited.name)
+      })
+    }
   })
 }
 
