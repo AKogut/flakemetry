@@ -217,6 +217,15 @@ describe.skipIf(!hasDb)('the progress of a commit in the queue', () => {
     expect(progress).toMatchObject({ complete: true, queuedBatches: 0 })
   })
 
+  it('counts a trace that names its commit in upper case', async () => {
+    const tenant = await seedProject()
+    await stage(tenant, COMMIT.toUpperCase())
+
+    const progress = await getProgressWithoutRun(prisma, tenant.projectId, COMMIT)
+
+    expect(progress).toMatchObject({ complete: false, queuedBatches: 1 })
+  })
+
   it('counts a trace that is still being put together, with its shard', async () => {
     const tenant = await seedProject()
     await store(tenant, 'shard-1', { ciRunId: '9001', shardIndex: 1, shardTotal: 3 })

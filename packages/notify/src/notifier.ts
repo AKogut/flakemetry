@@ -1,9 +1,12 @@
+import { digestOf, MAX_SEPARATE_MESSAGES } from './digest'
 import { formatDiscord } from './discord'
 import { type EmailSender, formatEmail } from './email'
+import { createLimit } from './limit'
 import type { NotificationEvent, NotificationType } from './message'
 import { deliverWebhook, type Lookup, postToPublicUrl, type WebhookDelivery } from './outbound'
 import { NO_SECRET_REASON, NO_SMTP_REASON, UNKNOWN_REASON } from './reason'
 import { formatSlack } from './slack'
+import { overLimit } from './target'
 import { formatTeams } from './teams'
 
 export type ChannelKind = 'slack' | 'discord' | 'teams' | 'email' | 'webhook'
@@ -34,6 +37,7 @@ export interface DispatcherOptions {
   channels: readonly Channel[]
   channelsFor?: (event: NotificationEvent) => Promise<readonly Channel[]>
   projectNameOf?: (projectId: string) => Promise<string | null>
+  projectUrlOf?: (projectId: string) => string | null
   send?: NotificationSender
   sendEmail?: EmailSender
   now?: () => number
@@ -46,6 +50,7 @@ export interface DispatcherOptions {
 
 export interface Dispatcher {
   dispatch: (event: NotificationEvent) => Promise<void>
+  dispatchAll: (events: readonly NotificationEvent[]) => Promise<void>
   sendTo: (channel: Channel, event: NotificationEvent) => Promise<Attempt>
 }
 
@@ -67,6 +72,9 @@ const format = (channel: Channel, event: NotificationEvent): unknown => {
   return formatDiscord(event)
 }
 
+const MAX_DELIVERIES_AT_ONCE = 20
+const MAX_DELIVERIES_OF_A_PROJECT = 5
+
 const defaultEmailSender: EmailSender = async () => ({
   ok: false,
   status: 0,
@@ -87,6 +95,7 @@ export const createDispatcher = (options: DispatcherOptions): Dispatcher => {
   const window = options.dedupeWindowMs ?? 6 * 60 * 60 * 1000
   const onError = options.onError ?? (() => undefined)
   const suppressedUntil = new Map<string, number>()
+  const limited = createLimit(MAX_DELIVERIES_AT_ONCE, MAX_DELIVERIES_OF_A_PROJECT)
 
   const prune = (at: number): void => {
     for (const [key, until] of suppressedUntil) {
@@ -94,19 +103,22 @@ export const createDispatcher = (options: DispatcherOptions): Dispatcher => {
     }
   }
 
+  const dispatchAll: Dispatcher['dispatchAll'] = async (events) => {
+    // Callers fire this without awaiting, so a rejection here would surface as an
+    // unhandled rejection and take the process down. Loading channels can fail —
+    // it reads the database — so nothing in here is allowed to escape.
+    try {
+      await dispatchOrThrow(events)
+    } catch (error) {
+      onError(error)
+    }
+  }
+
   return {
-    async dispatch(event) {
-      // Callers fire this without awaiting, so a rejection here would surface as an
-      // unhandled rejection and take the process down. Loading channels can fail —
-      // it reads the database — so nothing in here is allowed to escape.
-      try {
-        await dispatchOrThrow(event)
-      } catch (error) {
-        onError(error)
-      }
-    },
+    dispatchAll,
+    dispatch: (event) => dispatchAll([event]),
     async sendTo(channel, event) {
-      return attempt(channel, await named(event))
+      return attempt(channel, await named(event, () => nameOf(event.projectId)))
     },
   }
 
@@ -116,6 +128,9 @@ export const createDispatcher = (options: DispatcherOptions): Dispatcher => {
    * path of DNS verification and no redirects.
    */
   async function deliver(channel: Channel, event: NotificationEvent): Promise<SendResult> {
+    const refusal = overLimit(channel.kind, channel.webhookUrl)
+    if (refusal) return { ok: false, status: 0, error: refusal, reason: refusal }
+
     if (channel.kind === 'email') return sendEmail(channel.webhookUrl, formatEmail(event))
     if (channel.kind !== 'webhook') return send(channel.webhookUrl, format(channel, event))
 
@@ -138,7 +153,7 @@ export const createDispatcher = (options: DispatcherOptions): Dispatcher => {
 
   async function attempt(channel: Channel, event: NotificationEvent): Promise<Attempt> {
     try {
-      const result = await deliver(channel, event)
+      const result = await limited(event.projectId, () => deliver(channel, event))
       if (result.ok) return { failure: null }
       onError(new Error(failureOf(channel, result)))
       return { failure: result.reason ?? UNKNOWN_REASON }
@@ -156,34 +171,67 @@ export const createDispatcher = (options: DispatcherOptions): Dispatcher => {
     }
   }
 
-  async function named(event: NotificationEvent): Promise<NotificationEvent> {
-    if (event.projectName || !options.projectNameOf) return event
+  async function named(
+    event: NotificationEvent,
+    name: () => Promise<string | undefined>,
+  ): Promise<NotificationEvent> {
+    const projectName = event.projectName ?? (await name())
+    return projectName ? { ...event, projectName } : event
+  }
+
+  async function nameOf(projectId: string): Promise<string | undefined> {
     try {
-      const projectName = await options.projectNameOf(event.projectId)
-      return projectName ? { ...event, projectName } : event
+      return (await options.projectNameOf?.(projectId)) ?? undefined
     } catch (error) {
       onError(error)
-      return event
+      return undefined
     }
   }
 
-  async function dispatchOrThrow(event: NotificationEvent): Promise<void> {
+  function claim(channel: Channel, event: NotificationEvent): boolean {
+    const key = `${channel.id}:${event.dedupeKey}`
+    const until = suppressedUntil.get(key)
+    if (until != null && now() < until) return false
+    suppressedUntil.set(key, now() + (event.dedupeWindowMs ?? window))
+    return true
+  }
+
+  async function sendCovering(
+    channel: Channel,
+    event: NotificationEvent,
+    covered: readonly NotificationEvent[],
+  ): Promise<void> {
+    const made = await attempt(channel, event)
+    if (made.failure !== null) {
+      for (const { dedupeKey } of covered) suppressedUntil.delete(`${channel.id}:${dedupeKey}`)
+    }
+    void report(channel, made)
+  }
+
+  async function dispatchOrThrow(events: readonly NotificationEvent[]): Promise<void> {
+    const [first] = events
+    if (!first) return
     prune(now())
-    const dynamic = options.channelsFor ? await options.channelsFor(event) : []
+    const dynamic = options.channelsFor ? await options.channelsFor(first) : []
     const targets = [...options.channels, ...dynamic].filter((channel) =>
-      (channel.types as readonly string[]).includes(event.type),
+      (channel.types as readonly string[]).includes(first.type),
     )
-    let message: Promise<NotificationEvent> | undefined
+    let read: Promise<string | undefined> | undefined
+    const name = () => (read ??= nameOf(first.projectId))
     await Promise.all(
       targets.map(async (channel) => {
-        const key = `${channel.id}:${event.dedupeKey}`
-        const until = suppressedUntil.get(key)
-        if (until != null && now() < until) return
-        suppressedUntil.set(key, now() + (event.dedupeWindowMs ?? window))
-        message ??= named(event)
-        const made = await attempt(channel, await message)
-        if (made.failure !== null) suppressedUntil.delete(key)
-        void report(channel, made)
+        const fresh = events.filter((event) => claim(channel, event))
+        if (fresh.length <= MAX_SEPARATE_MESSAGES) {
+          await Promise.all(
+            fresh.map(async (event) => sendCovering(channel, await named(event, name), [event])),
+          )
+          return
+        }
+        const digest = digestOf(
+          fresh as [NotificationEvent, ...NotificationEvent[]],
+          options.projectUrlOf?.(first.projectId) ?? null,
+        )
+        await sendCovering(channel, await named(digest, name), fresh)
       }),
     )
   }

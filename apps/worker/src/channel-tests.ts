@@ -84,9 +84,11 @@ export const createChannelTests = (
 export const startChannelTests = (
   prisma: PrismaClient,
   env: Record<string, string | undefined> = process.env,
+  fetchImpl?: typeof fetch,
 ): (() => Promise<void>) => {
   const { sendTo } = createDispatcher({
     channels: [],
+    fetchImpl,
     sendEmail: emailSenderFrom(env),
     onError: logNotifyError,
   })

@@ -7,9 +7,12 @@ export const NO_SMTP_REASON = 'no SMTP settings on the worker'
 export const NO_SECRET_REASON = 'the channel has no signing secret'
 
 export const PRIVATE_URL_REASON =
-  'the address must start with https:// and must not name a private host or hold a password'
+  'the address must start with https:// and must not name a private or reserved host or hold a password'
 
-export const PRIVATE_HOST_REASON = 'the host does not resolve, or resolves to a private address'
+export const PRIVATE_HOST_REASON =
+  'the host does not resolve, or resolves to a private or reserved address'
+
+export const CONNECTION_REASON = 'the connection failed'
 
 export const timeoutReason = (ms: number): string => `no answer within ${ms / 1000} seconds`
 
@@ -25,8 +28,6 @@ const withCode = (text: string, error: unknown): string => {
   )
   return known === undefined ? text : `${text} (${String(known)})`
 }
-
-export const connectionReason = (error: unknown): string => withCode('the connection failed', error)
 
 const NO_MAIL_SERVER = ['ECONNECTION', 'EDNS', 'ESOCKET', 'ETLS']
 

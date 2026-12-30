@@ -1,4 +1,4 @@
-import type { PrismaClient } from '@flakemetry/db'
+import type { Prisma, PrismaClient } from '@flakemetry/db'
 
 import { fromOneSnapshot } from './snapshot'
 
@@ -10,6 +10,7 @@ export const isMemberRole = (value: string): value is MemberRole =>
   (MEMBER_ROLES as readonly string[]).includes(value)
 
 export type MemberRefusal = 'not-a-manager' | 'owner-only' | 'last-owner' | 'unknown-role'
+export type MembershipRefusal = MemberRefusal | 'not-a-member'
 
 const manages = (role: string): boolean => role === 'owner' || role === 'admin'
 
@@ -104,47 +105,24 @@ export const listMembers = async (prisma: PrismaClient, orgId: string): Promise<
   }))
 }
 
-export const countOwners = async (prisma: PrismaClient, orgId: string): Promise<number> =>
-  prisma.membership.count({ where: { orgId, role: 'owner' } })
-
 export interface InvitationRow {
   id: string
   email: string
   role: MemberRole
-  state: InvitationState
   expiresAt: Date
   createdAt: Date
 }
 
-export const listInvitations = async (
+export const listPendingInvitations = async (
   prisma: PrismaClient,
   orgId: string,
   now: Date = new Date(),
-): Promise<InvitationRow[]> => {
-  const rows = await prisma.invitation.findMany({
-    where: { orgId },
+): Promise<InvitationRow[]> =>
+  prisma.invitation.findMany({
+    where: { orgId, acceptedAt: null, revokedAt: null, expiresAt: { gt: now } },
     orderBy: { createdAt: 'desc' },
-    take: 50,
-    select: {
-      id: true,
-      email: true,
-      role: true,
-      acceptedAt: true,
-      revokedAt: true,
-      expiresAt: true,
-      createdAt: true,
-    },
+    select: { id: true, email: true, role: true, expiresAt: true, createdAt: true },
   })
-
-  return rows.map((row) => ({
-    id: row.id,
-    email: row.email,
-    role: row.role,
-    state: invitationState(row, now),
-    expiresAt: row.expiresAt,
-    createdAt: row.createdAt,
-  }))
-}
 
 export interface CreateInvitationParams {
   orgId: string
@@ -260,45 +238,84 @@ export const acceptInvitation = async (
   })
   if (!invitation) return { status: 'rejected', reason: 'unknown' }
 
-  const state = invitationState(invitation, now)
-  if (state !== 'pending') return { status: 'rejected', reason: state }
-
-  // Conditional, so two people opening the same link race for one winner rather than both
-  // being let in. A single-use invitation that is usable twice is not single-use.
-  const { count } = await prisma.invitation.updateMany({
-    where: { id: invitation.id, acceptedAt: null, revokedAt: null },
-    data: { acceptedAt: now, acceptedBy: params.userId },
-  })
-  if (count === 0) return { status: 'rejected', reason: 'accepted' }
-
   const existing = await prisma.membership.findFirst({
     where: { orgId: invitation.orgId, userId: params.userId },
     select: { id: true },
   })
   if (existing) return { status: 'already-a-member', orgId: invitation.orgId }
 
-  await prisma.membership.create({
-    data: { orgId: invitation.orgId, userId: params.userId, role: invitation.role },
+  const state = invitationState(invitation, now)
+  if (state !== 'pending') return { status: 'rejected', reason: state }
+
+  return prisma.$transaction(async (tx) => {
+    const { count } = await tx.invitation.updateMany({
+      where: { id: invitation.id, acceptedAt: null, revokedAt: null },
+      data: { acceptedAt: now, acceptedBy: params.userId },
+    })
+    if (count === 0) return { status: 'rejected', reason: 'accepted' }
+
+    await tx.membership.create({
+      data: { orgId: invitation.orgId, userId: params.userId, role: invitation.role },
+    })
+
+    return { status: 'joined', orgId: invitation.orgId, role: invitation.role }
+  })
+}
+
+export type MembershipOutcome =
+  { status: 'changed'; from: MemberRole } | { status: 'refused'; reason: MembershipRefusal }
+
+interface MembershipTarget {
+  orgId: string
+  userId: string
+  actorRole: string
+}
+
+const changeMembership = (
+  prisma: PrismaClient,
+  { orgId, userId }: MembershipTarget,
+  check: (target: { targetRole: string; ownerCount: number }) => MemberRefusal | null,
+  write: (tx: Prisma.TransactionClient) => Promise<unknown>,
+): Promise<MembershipOutcome> =>
+  prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT id FROM org WHERE id = ${orgId}::uuid FOR NO KEY UPDATE`
+
+    const target = await tx.membership.findFirst({
+      where: { orgId, userId },
+      select: { role: true },
+    })
+    if (!target) return { status: 'refused', reason: 'not-a-member' }
+
+    const ownerCount = await tx.membership.count({ where: { orgId, role: 'owner' } })
+    const reason = check({ targetRole: target.role, ownerCount })
+    if (reason) return { status: 'refused', reason }
+
+    await write(tx)
+    return { status: 'changed', from: target.role }
   })
 
-  return { status: 'joined', orgId: invitation.orgId, role: invitation.role }
-}
-
-export const changeMemberRole = async (
+export const changeMemberRole = (
   prisma: PrismaClient,
-  orgId: string,
-  userId: string,
-  role: MemberRole,
-): Promise<boolean> => {
-  const { count } = await prisma.membership.updateMany({ where: { orgId, userId }, data: { role } })
-  return count > 0
-}
+  { newRole, ...target }: MembershipTarget & { newRole: string },
+): Promise<MembershipOutcome> =>
+  changeMembership(
+    prisma,
+    target,
+    (current) => checkRoleChange({ actorRole: target.actorRole, newRole, ...current }),
+    (tx) =>
+      tx.membership.updateMany({
+        where: { orgId: target.orgId, userId: target.userId },
+        data: { role: newRole as MemberRole },
+      }),
+  )
 
-export const removeMember = async (
+export const removeMember = (
   prisma: PrismaClient,
-  orgId: string,
-  userId: string,
-): Promise<boolean> => {
-  const { count } = await prisma.membership.deleteMany({ where: { orgId, userId } })
-  return count > 0
-}
+  target: MembershipTarget,
+): Promise<MembershipOutcome> =>
+  changeMembership(
+    prisma,
+    target,
+    (current) => checkRemoval({ actorRole: target.actorRole, ...current }),
+    (tx) => tx.membership.deleteMany({ where: { orgId: target.orgId, userId: target.userId } }),
+  )

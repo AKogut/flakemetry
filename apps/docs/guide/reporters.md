@@ -3,7 +3,8 @@
 Flakemetry ships native reporters for **Playwright**, **Vitest**, **Jest**, **WebdriverIO**, and **pytest**. They share
 one OpenTelemetry model, so runs from any of them land with the same test identity and
 flaky scoring. No native reporter for your runner?
-[Upload JUnit XML instead](/guide/junit).
+[Upload JUnit XML instead](/guide/junit). To read one run in a browser with no server, write an
+[HTML report](/guide/html-report).
 
 Every reporter reads two environment variables:
 
@@ -46,6 +47,10 @@ export default defineConfig({
 })
 ```
 
+Playwright still prints the results in the terminal. With version 1.2.6 of the reporter or an older
+one it does not, so name a reporter for the terminal as well:
+`reporter: [['list'], ['@flakemetry/playwright-reporter']]`.
+
 A test marked `test.fail()` is recorded as Playwright counts it: a failure it expected is a pass,
 and a pass it did not expect is a failure, with Playwright's message `Expected to fail, but passed.`
 So a known defect covered by such a test does not read as flaky. A test that `maxFailures` or Ctrl+C
@@ -69,6 +74,7 @@ failed the first time.
 ## Jest
 
 ```js
+// jest.config.mjs
 export default {
   reporters: ['default', '@flakemetry/jest-reporter'],
 }
@@ -121,21 +127,14 @@ worker, so each try arrives as a batch of its own.
 
 ## pytest
 
-::: warning Not on PyPI yet
-`pytest-flakemetry` is not published, so `pip install pytest-flakemetry` will not resolve.
-Install it from the repository until it is:
+`pytest-flakemetry` is not on PyPI yet, so install it from the repository and not by its name:
 
 ```bash
 pip install "git+https://github.com/AKogut/flakemetry@main#subdirectory=packages/pytest-flakemetry"
 ```
 
-Everything below works the same either way. If you would rather not install from git, a
-pytest suite can also report through [JUnit XML](/guide/junit).
-:::
-
-```bash
-pip install pytest-flakemetry
-```
+If you would rather not install from git, a pytest suite can also report through
+[JUnit XML](/guide/junit).
 
 The plugin registers itself — there is nothing to add to `conftest.py`.
 
@@ -264,6 +263,10 @@ name the runner gave it.
 Some failures no reporter can see. A Jest `globalSetup` that throws ends the run before the reporter
 starts, so no run is stored. A Jest or Vitest global teardown and the coverage thresholds of both
 fail after the reporter has finished, so the run is stored without them.
+
+Listing the tests is not a run. `playwright test --list`, `pytest --collect-only` and the dry run of
+Mocha in WebdriverIO, `mochaOpts.dryRun`, send nothing and leave the last results file as it was. In
+Playwright and WebdriverIO a file that does not load is still recorded.
 
 ## Variants
 
@@ -396,7 +399,7 @@ which framework produced it. See [OTel test conventions](/concepts/otel-conventi
 the span and attribute model.
 
 Beyond the run itself, the JavaScript reporters also sync project context best-effort: test
-artifacts (screenshots, video, traces), CODEOWNERS for [code ownership](/concepts/architecture),
+artifacts (screenshots, video, traces), CODEOWNERS for [code ownership](/guide/team#code-owners),
 and notification routing from `flakemetry.yml`. Uploading a results file later, with the GitHub
 Action or `flakemetry upload`, sends the results and the artifacts. CODEOWNERS and the routing are
 sent only by the reporter itself, so for those the step that runs the tests needs

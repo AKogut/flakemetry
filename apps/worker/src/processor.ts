@@ -17,10 +17,11 @@ import {
   scrubBatch,
 } from '@flakemetry/db'
 import { DEFAULT_PLUGIN_TIMEOUT_MS } from '@flakemetry/plugin-host'
-import { countRun, readRunDays, scoreInChunks } from '@flakemetry/queries'
+import { countRun, holdTests, readRunDays, scoreInChunks } from '@flakemetry/queries'
 
 import type { EventBus } from './events'
-import { refreshParamsHashes } from './params-hash'
+import { loadKnownTests } from './known-tests'
+import { storeNewSignatures } from './new-signatures'
 import { runAnalyzers } from './plugins'
 import type { ProviderPause } from './provider-pause'
 import { type FailureRecord, processFailures } from './rca'
@@ -45,6 +46,7 @@ export interface ProcessContext {
   plugins?: readonly FlakemetryPlugin[]
   pluginTimeoutMs?: number
   rcaDeadline?: Date
+  confirmLease?: (client: PrismaClient | Prisma.TransactionClient) => Promise<void>
 }
 
 export interface ProcessResult {
@@ -94,6 +96,16 @@ const writeSightings = async (
   `
 }
 
+const lockRun = async (
+  tx: Prisma.TransactionClient,
+  projectId: string,
+  idempotencyKey: string,
+): Promise<void> => {
+  await tx.$executeRaw`
+    SELECT pg_advisory_xact_lock(hashtextextended(${`run:${projectId}:${idempotencyKey}`}, 0))
+  `
+}
+
 export const processJob = async (
   prisma: PrismaClient,
   received: IngestRunBatch,
@@ -128,6 +140,8 @@ export const processJob = async (
   }
 
   const runId = await prisma.$transaction(async (tx) => {
+    await holdTests(tx, ctx.projectId)
+    await lockRun(tx, ctx.projectId, batch.idempotencyKey)
     const reported = await tx.run.findUnique({
       where: runKey,
       select: { passedCount: true, failedCount: true, skippedCount: true, flakyCount: true },
@@ -183,36 +197,6 @@ export const processJob = async (
       return { execution: stored, paramsHash, fingerprint }
     })
 
-    const fingerprints = [...new Set(prepared.map((item) => item.fingerprint))]
-    const suites = [...new Set(prepared.map((item) => item.execution.suite))]
-    const titles = [...new Set(prepared.map((item) => item.execution.title))]
-    const filePaths = [...new Set(prepared.map((item) => item.execution.filePath))]
-
-    const storedIdentities =
-      prepared.length === 0
-        ? []
-        : await tx.testIdentity.findMany({
-            where: {
-              projectId: ctx.projectId,
-              OR: [
-                { fingerprint: { in: fingerprints } },
-                { aliases: { hasSome: fingerprints } },
-                { suite: { in: suites }, title: { in: titles } },
-                { filePath: { in: filePaths } },
-              ],
-            },
-            select: {
-              id: true,
-              fingerprint: true,
-              suite: true,
-              title: true,
-              paramsHash: true,
-              params: true,
-              aliases: true,
-              filePath: true,
-            },
-          })
-    const identities = await refreshParamsHashes(tx, storedIdentities)
     const candidates = prepared.map(({ execution, paramsHash, fingerprint }) => ({
       fingerprint,
       suite: execution.suite,
@@ -220,6 +204,7 @@ export const processJob = async (
       paramsHash,
       filePath: execution.filePath,
     }))
+    const identities = await loadKnownTests(tx, ctx.projectId, candidates)
     const { existing, seenIdentityIds, separated, rescoredIdentityIds, movedDays } =
       await separateSameNameTests(tx, tenant, { id: run.id, resource }, candidates, identities)
     newIdentities += separated.length
@@ -228,6 +213,11 @@ export const processJob = async (
     const resolutions = resolveIdentities(candidates, existing, {
       presentTitleKeys: collectPresentTitleKeys(candidates),
       seenIdentityIds,
+      onRenamesSkipped: (titles) =>
+        process.stderr.write(
+          `worker: ${titles} new title(s) of project ${ctx.projectId} start as new tests: ` +
+            'the run has too many to look for a renamed test for each\n',
+        ),
     })
     const knownById = new Map(existing.map((entry) => [entry.id, entry]))
 
@@ -416,6 +406,7 @@ export const processJob = async (
       after: await readRunDays(tx, run.id),
       moved: movedDays,
     })
+    await ctx.confirmLease?.(tx)
 
     return run.id
   }, TRANSACTION_LIMITS)
@@ -447,6 +438,7 @@ export const processJob = async (
     }
   }
 
+  const newErrorsFirst = await storeNewSignatures(prisma, ctx, failures)
   await processFailures(
     prisma,
     {
@@ -460,10 +452,11 @@ export const processJob = async (
       events: ctx.events,
       deadline: ctx.rcaDeadline,
     },
-    failures,
+    newErrorsFirst,
   )
 
   if (ctx.plugins && ctx.plugins.length > 0) {
+    await ctx.confirmLease?.(prisma)
     await runAnalyzers(
       prisma,
       ctx.plugins,
@@ -472,6 +465,7 @@ export const processJob = async (
     )
   }
 
+  await ctx.confirmLease?.(prisma)
   ctx.events?.emit('run.processed', {
     runId,
     projectId: ctx.projectId,

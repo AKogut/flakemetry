@@ -1,7 +1,7 @@
-import type Anthropic from '@anthropic-ai/sdk'
+import Anthropic from '@anthropic-ai/sdk'
 import { describe, expect, it, vi } from 'vitest'
 
-import type { LlmProvider } from '../provider'
+import { isRefusedRequest, type LlmProvider } from '../provider'
 import {
   createClaudeProvider,
   createOllamaProvider,
@@ -29,6 +29,55 @@ const answering = (status: number, body: unknown) =>
 
 const callOf = (fetchImpl: typeof fetch): FetchCall =>
   (fetchImpl as unknown as ReturnType<typeof vi.fn>).mock.calls[0] as FetchCall
+
+describe('the status of a request that failed', () => {
+  const providers: [string, (fetchImpl: typeof fetch) => LlmProvider][] = [
+    ['ollama', (fetchImpl) => createOllamaProvider({ fetchImpl })],
+    ['openai', (fetchImpl) => createOpenAiCompatibleProvider({ model: 'm', fetchImpl })],
+    [
+      'claude',
+      (fetchImpl) =>
+        createClaudeProvider({
+          client: new Anthropic({ apiKey: 'test', fetch: fetchImpl, maxRetries: 0 }),
+        }),
+    ],
+  ]
+  const errorOf = (provider: LlmProvider): Promise<unknown> =>
+    provider.complete({ system: 's', prompt: 'p' }).then(
+      () => null,
+      (error: unknown) => error,
+    )
+
+  it.each(providers)(
+    '%s tells a refused request from a provider that is down',
+    async (_name, create) => {
+      const refusedWith = async (status: number): Promise<boolean> => {
+        const body = JSON.stringify({ error: { message: 'no' } })
+        const error = await errorOf(
+          create((async () => new Response(body, { status })) as typeof fetch),
+        )
+        expect(error).toMatchObject({ status })
+        return isRefusedRequest(error)
+      }
+
+      for (const status of [400, 413, 422]) expect(await refusedWith(status)).toBe(true)
+      for (const status of [401, 403, 404, 408, 429, 500, 503, 529]) {
+        expect(await refusedWith(status)).toBe(false)
+      }
+    },
+  )
+
+  it.each(providers)('%s does not take a lost connection for a refusal', async (_name, create) => {
+    const error = await errorOf(
+      create((async () => {
+        throw new TypeError('fetch failed')
+      }) as typeof fetch),
+    )
+
+    expect(error).toBeInstanceOf(Error)
+    expect(isRefusedRequest(error)).toBe(false)
+  })
+})
 
 describe('createOllamaProvider', () => {
   it('posts a chat request and maps content and token counts', async () => {

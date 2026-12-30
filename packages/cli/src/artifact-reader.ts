@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
-import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
+import { dirname, isAbsolute, join, relative, sep } from 'node:path'
 
 const workspaceOf = (directory: string): string => {
   let candidate = directory
@@ -11,22 +11,31 @@ const workspaceOf = (directory: string): string => {
   return candidate
 }
 
-const isArtifactPath = (path: string): boolean => {
+export const OUTSIDE_WORKSPACE = 'it is outside the workspace'
+
+const RUNNER_FOLDERS: readonly string[] = ['.playwright', '.vitest', '.vitest-attachments']
+
+const isHidden = (segments: readonly string[]): boolean =>
+  segments.at(-1)!.startsWith('.') ||
+  segments.some((segment) => segment.startsWith('.') && !RUNNER_FOLDERS.includes(segment))
+
+const whyNotAnArtifact = (path: string): string | null => {
   const segments = path.toLowerCase().split(sep)
-  return (
-    !isAbsolute(path) &&
-    segments[0] !== '..' &&
-    !segments.includes('.git') &&
-    !basename(path).startsWith('.')
-  )
+  if (isAbsolute(path) || segments[0] === '..') return OUTSIDE_WORKSPACE
+  return isHidden(segments) ? 'it is a hidden file' : null
 }
 
-export const createArtifactReader = (cwd: string): ((path: string) => Uint8Array) => {
+export const createArtifactFinder = (cwd: string): ((path: string) => string) => {
   const workspace = realpathSync(workspaceOf(cwd))
   return (path) => {
     const file = realpathSync(path)
-    if (!isArtifactPath(relative(workspace, file)))
-      throw new Error(`${path} is not an artifact of this workspace`)
-    return new Uint8Array(readFileSync(file))
+    const refusal = whyNotAnArtifact(relative(workspace, file))
+    if (refusal) throw new Error(refusal)
+    return file
   }
+}
+
+export const createArtifactReader = (cwd: string): ((path: string) => Uint8Array) => {
+  const find = createArtifactFinder(cwd)
+  return (path) => new Uint8Array(readFileSync(find(path)))
 }

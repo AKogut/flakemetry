@@ -23,6 +23,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Configure the environment the way the README says to
         run: |
@@ -49,6 +51,14 @@ jobs:
               sleep 5
             done
           done
+
+      - name: No process of ours runs as root, and none was refused a file it writes
+        run: |
+          for service in api worker web; do
+            test "$(docker compose exec -T "$service" id -u)" -eq 1000
+          done
+          curl -s -o /dev/null 'http://localhost:3000/_next/image?url=%2Ficon.svg&w=64&q=75'
+          if docker compose logs --no-color api worker web | grep -E 'EACCES|EROFS'; then exit 1; fi
 
       - name: The API takes OTLP over gRPC on the published port
         run: |

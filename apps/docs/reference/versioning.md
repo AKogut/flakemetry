@@ -20,7 +20,7 @@ This page says what each promises, and which of those promises a test checks.
 ## Packages
 
 The published packages are `contracts`, `core`, `sdk`, `cli`, `playwright-reporter`,
-`vitest-reporter`, `jest-reporter` and `wdio-reporter`. From 1.0 they follow
+`vitest-reporter`, `jest-reporter`, `wdio-reporter` and `html-reporter`. From 1.0 they follow
 [semantic versioning](https://semver.org/):
 
 - **Major**: something you use stops working until you change it.
@@ -30,7 +30,7 @@ The published packages are `contracts`, `core`, `sdk`, `cli`, `playwright-report
 What counts is what a package documents: what its entry point exports, the options and
 environment variables it reads, and for the CLI its commands, flags and exit codes. Anything
 under `dist/` that the entry point does not export can change in any version: the `exports` of
-each package admit only the entry point and `package.json`.
+each package admit only its entry points and `package.json`.
 
 Each package has a number of its own, so the same number on two packages means nothing. A
 package names the exact version of every other Flakemetry package it needs, so installing a

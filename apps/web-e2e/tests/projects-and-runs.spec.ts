@@ -88,7 +88,7 @@ test('a status filters the runs, keeps the branch and has a page of its own', as
   await expect(table.getByRole('cell', { name: 'passed', exact: true })).toHaveCount(0)
 
   await statuses.getByRole('link', { name: 'Running' }).click()
-  await expect(page.getByText('No running runs on main.')).toBeVisible()
+  await expect(page.getByText('No running runs of main.')).toBeVisible()
   await page.getByRole('link', { name: 'Show every run' }).click()
   await expect(page).toHaveURL(`${seeded.project}/runs`)
 })
@@ -127,6 +127,18 @@ for (const query of [
     await expect(page.getByText('Filtered to')).toHaveCount(0)
   })
 }
+
+test('a branch without runs is named and does not read as an empty project', async ({
+  page,
+  seeded,
+}) => {
+  await page.goto(`${seeded.project}/runs?branch=never-ran`)
+
+  await expect(page.getByText('No runs of never-ran.')).toBeVisible()
+  await expect(page.getByText('No runs yet.')).toHaveCount(0)
+  await page.getByRole('link', { name: 'clear' }).click()
+  await expect(page.getByRole('row').nth(1)).toBeVisible()
+})
 
 test('older runs are a page away', async ({ page, seeded }) => {
   await page.goto(`${seeded.project}/runs`)

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { safeNextPath } from '../next-path'
+import { safeNextPath, signInPath } from '../next-path'
 
 describe('safeNextPath', () => {
   it('keeps a plain path on this origin', () => {
@@ -37,5 +37,24 @@ describe('safeNextPath', () => {
 
   it('uses the caller fallback rather than assuming the root', () => {
     expect(safeNextPath('https://evil.example', '/projects')).toBe('/projects')
+  })
+})
+
+describe('signInPath', () => {
+  it('names the page to come back to, with its filters', () => {
+    expect(signInPath('/projects/1/runs?branch=feat%2Fa&limit=10')).toBe(
+      '/sign-in?next=%2Fprojects%2F1%2Fruns%3Fbranch%3Dfeat%252Fa%26limit%3D10',
+    )
+  })
+
+  it('names nothing when there is no page to name', () => {
+    expect(signInPath('/')).toBe('/sign-in')
+    expect(signInPath(null)).toBe('/sign-in')
+  })
+
+  it('never names another origin', () => {
+    for (const address of ['//evil.example', '/\\evil.example', 'https://evil.example']) {
+      expect(signInPath(address)).toBe('/sign-in')
+    }
   })
 })

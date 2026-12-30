@@ -39,9 +39,16 @@ describe('isSafeWebhookUrl', () => {
     'https://fe80.example.com/hook',
     'https://10.example.com/hook',
     'https://[2606:4700:4700::1111]/hook',
-    'https://[fc::1]/hook',
+    'https://[2001:4860:4860::8888]/hook',
+    'https://[2a00:1450:4001::1]/hook',
     'https://[::ffff:8.8.8.8]/hook',
+    'https://[64:ff9b::8.8.8.8]/hook',
     'https://8.8.8.8/hook',
+    'https://192.0.1.1/hook',
+    'https://192.88.98.1/hook',
+    'https://198.17.255.255/hook',
+    'https://198.20.0.1/hook',
+    'https://223.255.255.255/hook',
   ])('accepts %s', (url) => {
     expect(isSafeWebhookUrl(url)).toBe(true)
   })
@@ -76,6 +83,35 @@ describe('isSafeWebhookUrl', () => {
     'https://printer.local./hook',
   ])('rejects %s', (url) => {
     expect(isSafeWebhookUrl(url)).toBe(false)
+  })
+
+  it.each([
+    ['documentation', '192.0.2.1'],
+    ['documentation', '198.51.100.7'],
+    ['documentation', '203.0.113.255'],
+    ['documentation', '[2001:db8::1]'],
+    ['documentation', '[3fff:fff::1]'],
+    ['benchmarks', '198.18.0.1'],
+    ['benchmarks', '198.19.255.255'],
+    ['benchmarks', '[2001:2::1]'],
+    ['multicast', '224.0.0.1'],
+    ['multicast', '239.255.255.250'],
+    ['multicast', '[ff02::1]'],
+    ['future use', '240.0.0.1'],
+    ['broadcast', '255.255.255.255'],
+    ['a 6to4 relay', '192.88.99.1'],
+    ['6to4', '[2002:808:808::1]'],
+    ['Teredo', '[2001:0:808:808::1]'],
+    ['a local translator', '[64:ff9b:1::808:808]'],
+    ['an IPv4-compatible address', '[::8.8.8.8]'],
+    ['discarded traffic', '[100::1]'],
+    ['segment routing', '[5f00::1]'],
+    ['no use yet', '[fc::1]'],
+    ['no use yet', '[4000::1]'],
+    ['a mapped reserved address', '[::ffff:198.18.0.1]'],
+    ['a translated reserved address', '[64:ff9b::224.0.0.1]'],
+  ])('rejects an address set aside for %s, %s', (_use, host) => {
+    expect(isSafeWebhookUrl(`https://${host}/hook`)).toBe(false)
   })
 
   it('rejects malformed input', () => {

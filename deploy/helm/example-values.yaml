@@ -10,7 +10,7 @@
 image:
   registry: ghcr.io
   repository: akogut
-  tag: v2026.12.16.2
+  tag: v2026.12.29
 
 database:
   url: postgresql://flakemetry:CHANGE_ME@db.internal:5432/flakemetry?schema=public
@@ -23,11 +23,12 @@ storage:
   accessKeyId: CHANGE_ME
   secretAccessKey: CHANGE_ME
 # Another S3-compatible store, in place of the block above. publicEndpoint is the address
-# CI runners and browsers reach it by.
+# CI runners and browsers reach it by. Give it a host of its own, never that of the dashboard:
+# an HTML report runs its scripts there.
 # storage:
 #   bucket: flakemetry-artifacts
 #   endpoint: http://object-store.storage.svc:9000
-#   publicEndpoint: https://artifacts.flakemetry.example.com
+#   publicEndpoint: https://flakemetry-artifacts.example.net
 #   region: us-east-1
 #   accessKeyId: CHANGE_ME
 #   secretAccessKey: CHANGE_ME

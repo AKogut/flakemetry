@@ -42,8 +42,11 @@ npx @flakemetry/cli gate --base main                              # exit 1 when 
 ## Reporting to Discord, with no server
 
 ```bash
+npx @flakemetry/cli report results/ --history earlier-results/
 npx @flakemetry/cli discord --suite "Web=results/web" --suite "iOS=results/ios/*.json" --title "Nightly regression"
 ```
+
+`flakemetry report` reads the files of one run and writes an interactive HTML report that opens with no server: failures grouped by error, every try of a flaky test, and with `--history` how each test did in earlier runs. The [HTML report guide](https://akogut.github.io/flakemetry/guide/html-report) describes it.
 
 `flakemetry discord` reads the files one run left behind (reporter output, JUnit XML or `xcresulttool` JSON) and posts one message: a line per suite, the failed tests grouped by error, and the flaky ones. The webhook comes only from `FLAKEMETRY_DISCORD_WEBHOOK`, and without it the command does nothing. `--dry-run` prints the message instead.
 

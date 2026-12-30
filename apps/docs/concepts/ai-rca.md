@@ -14,9 +14,10 @@ per-failure bill.
 
 A signature can be left without an analysis: the provider was down, the budget of the day was spent,
 the job ran out of time, or AI analysis was still off. It is analysed the next time the failure
-comes back, after the signatures that are new in that run.
+comes back, after the signatures that are new in that run. When the request itself was
+[too large or refused](#when-there-is-no-answer-or-an-unreadable-one), the test page says so.
 
-A cluster is wider than a signature: it groups signatures with similar wording. A new signature in
+A cluster is wider than a signature: it groups signatures with similar wording, in any language. A new signature in
 a known cluster is still analysed, with the cluster's earlier analyses shown to the model, unless
 the cluster is marked as a [known issue](#known-issues-cost-nothing).
 
@@ -41,6 +42,12 @@ cost is bounded and predictable. The day is a UTC day. The tokens of every answe
 the answer is not a readable analysis. A request that fails or is cut off returns no token count,
 so it cannot be counted.
 
+The size of a request is estimated from its length before it is sent. One that needs more than what
+is left of the budget is not sent, and analysis stops for the day. The length of an answer is not
+known beforehand, so the last answer of a day can pass the budget by its own tokens. A request
+larger than the budget of a whole day is never sent: the test page says how many tokens it needs,
+and the other failures are analysed as usual.
+
 The provider is pluggable — hosted **Claude**, a local
 **Ollama** model, or any server that speaks the **OpenAI** chat completions API, such as vLLM or
 LM Studio — so you can keep failure data entirely on your own infrastructure.
@@ -51,9 +58,13 @@ LM Studio — so you can keep failure data entirely on your own infrastructure.
   day, then after two, four and seven days.
 - **A request that fails** is tried again the next time the failure comes back. After a second
   failure it waits 5 minutes, and then twice as long each time, up to a day.
+- **A request that the provider refuses**, with the status `400`, `413` or `422`, says nothing about
+  other failures. It is sent again when the failure comes back after one day, and after two more.
+  After the third refusal it is not sent until another model is set, and the test page says so.
+  After five refusals in a row the worker leaves the other failures of that run for later.
 - **A provider that is down** is not asked for every failure. After two failed requests in a row a
   worker makes none for a minute. The pause doubles while the provider stays down, up to an hour,
-  and ends with the first answer.
+  and ends with the first answer. A refused request does not count as a failed one here.
 
 Runs are processed as usual in all of these cases.
 
@@ -70,6 +81,12 @@ Credentials, email addresses, IP addresses and user names in home paths are take
 first. Credentials are found by their shape or by the name in front of them, as
 [What is stored](/reference/data-governance#what-is-stored) describes, so a secret that looks like an
 ordinary word and has no such name stays.
+
+A long text is cut after that. The message and the stack of the error keep 12,000 characters each,
+an earlier analysis and its advice 1,500 each, and the names and the type of the error 1,000 each.
+What is kept is the start and the end, with a note in between that says how many characters are
+missing.
+
 Screenshots, traces and files of your repository are not sent. Some runners quote a few lines of the
 test in the error itself, and those lines are part of it.
 

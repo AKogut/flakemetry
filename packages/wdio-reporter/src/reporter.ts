@@ -190,7 +190,8 @@ export default class FlakemetryWdioReporter extends WDIOReporter {
     })
     const tests = this.collector.finish({ rootDir, variant })
     const { failed, unexplained } = verdictOf(tests, runner.failures)
-    if (tests.length === 0 && !failed) return
+    const isDryRun = Boolean(asRecord(config.mochaOpts)?.dryRun)
+    if ((tests.length === 0 || isDryRun) && !failed) return
     const startedAt = this.startedAt ?? tests[0]?.startedAt ?? new Date()
     if (unexplained) {
       const spec = toFilePath(runner.specs?.[0])

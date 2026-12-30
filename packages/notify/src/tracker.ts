@@ -1,4 +1,4 @@
-import { errorExcerpt } from './excerpt'
+import { dropBody, errorExcerpt } from './excerpt'
 
 export interface TrackerTicket {
   externalId: string
@@ -45,6 +45,39 @@ export class TrackerRequestError extends Error {
 
 export const isIssueGone = (error: unknown): boolean =>
   error instanceof TrackerRequestError && error.status === GONE
+
+const REDIRECTS = [301, 302, 307, 308]
+const MAX_REDIRECTS = 3
+
+const requestOnOneServer = async (
+  fetchImpl: typeof fetch,
+  subject: string,
+  url: string,
+  init: RequestInit,
+): Promise<Response> => {
+  const { origin } = new URL(url)
+  let address = url
+  for (let redirects = 0; ; redirects += 1) {
+    const response = await fetchImpl(address, { ...init, redirect: 'manual' })
+    const location = REDIRECTS.includes(response.status) ? response.headers.get('location') : null
+    if (!location) return response
+    dropBody(response)
+    const next = new URL(location, address)
+    if (next.origin !== origin) {
+      throw new TrackerRequestError(
+        `${subject} failed: ${response.status}, the server sends to ${next.origin}, and the token is not sent to another server`,
+        response.status,
+      )
+    }
+    if (redirects === MAX_REDIRECTS) {
+      throw new TrackerRequestError(
+        `${subject} failed: ${response.status}, more than ${MAX_REDIRECTS} redirects`,
+        response.status,
+      )
+    }
+    address = next.href
+  }
+}
 
 const nullWhenMissing = (error: unknown): null => {
   if (isIssueGone(error)) return null
@@ -108,7 +141,9 @@ class GithubTracker implements TrackerProvider {
   }
 
   private async request(path: string, method: string, body?: unknown): Promise<unknown> {
-    const response = await this.fetchImpl(
+    const response = await requestOnOneServer(
+      this.fetchImpl,
+      `github ${method} ${path}`,
       `${this.apiBase}/repos/${this.options.repository}${path}`,
       {
         method,
@@ -222,15 +257,20 @@ class GitlabTracker implements TrackerProvider {
   }
 
   private async request(path: string, method: string, body?: unknown): Promise<unknown> {
-    const response = await this.fetchImpl(`${this.projectUrl}${path}`, {
-      method,
-      headers: {
-        'private-token': this.options.token,
-        'content-type': 'application/json',
+    const response = await requestOnOneServer(
+      this.fetchImpl,
+      `gitlab ${method} ${path}`,
+      `${this.projectUrl}${path}`,
+      {
+        method,
+        headers: {
+          'private-token': this.options.token,
+          'content-type': 'application/json',
+        },
+        signal: AbortSignal.timeout(TRACKER_REQUEST_TIMEOUT_MS),
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       },
-      signal: AbortSignal.timeout(TRACKER_REQUEST_TIMEOUT_MS),
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    })
+    )
     if (!response.ok) {
       throw new TrackerRequestError(
         `gitlab ${method} ${path} failed: ${response.status} ${await errorExcerpt(response)}`,

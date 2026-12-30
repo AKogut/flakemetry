@@ -1,7 +1,9 @@
 import { type ConfigKeyWithoutEffect, TOKEN_SCOPES } from '@flakemetry/contracts'
 
 import { describeKeysWithoutEffect, redactToken } from '../config-loader'
+import { printableJson, printableLines } from '../printable'
 import type { CommandModule } from '../registry'
+import { addressOf, WRONG_ENDPOINT } from '../server-request'
 
 export type CheckStatus = 'ok' | 'warn' | 'fail'
 
@@ -70,11 +72,11 @@ const scopesIn = (text: string): unknown => {
 
 const tokenScopes = async (
   fetchImpl: typeof fetch,
-  endpoint: string,
+  address: string,
   token: string,
 ): Promise<TokenScopes> => {
   try {
-    const response = await fetchImpl(new URL('/v1/token', endpoint).toString(), {
+    const response = await fetchImpl(address, {
       headers: { authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     })
@@ -104,10 +106,20 @@ export const runDoctor = async (params: DoctorParams): Promise<Check[]> => {
     checks.push({ name: 'endpoint', status: 'fail', detail: 'not set (FLAKEMETRY_ENDPOINT)' })
     return checks
   }
+  const [healthAddress, tokenAddress, flakyAddress] = [
+    addressOf(params.endpoint, '/health'),
+    addressOf(params.endpoint, '/v1/token'),
+    addressOf(params.endpoint, '/v1/flaky', { limit: '1' }),
+  ]
+  if (!healthAddress || !tokenAddress || !flakyAddress) {
+    const detail = `${params.endpoint} is not an http or https address, ${WRONG_ENDPOINT.hint}`
+    checks.push({ name: 'endpoint', status: 'fail', detail })
+    return checks
+  }
   checks.push({ name: 'endpoint', status: 'ok', detail: params.endpoint })
 
   try {
-    const health = await fetchImpl(new URL('/health', params.endpoint).toString(), {
+    const health = await fetchImpl(healthAddress, {
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     })
     checks.push(
@@ -130,7 +142,7 @@ export const runDoctor = async (params: DoctorParams): Promise<Check[]> => {
   }
   checks.push({ name: 'token', status: 'ok', detail: `present (${redactToken(params.token)})` })
 
-  const scopes = await tokenScopes(fetchImpl, params.endpoint, params.token)
+  const scopes = await tokenScopes(fetchImpl, tokenAddress, params.token)
   if (scopes === 'rejected') {
     checks.push({ name: 'token scopes', status: 'fail', detail: 'the token was rejected' })
     return checks
@@ -157,7 +169,7 @@ export const runDoctor = async (params: DoctorParams): Promise<Check[]> => {
   }
 
   try {
-    const probe = await fetchImpl(new URL('/v1/flaky?limit=1', params.endpoint).toString(), {
+    const probe = await fetchImpl(flakyAddress, {
       headers: { authorization: `Bearer ${params.token}` },
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     })
@@ -191,7 +203,9 @@ export const runDoctor = async (params: DoctorParams): Promise<Check[]> => {
 const SYMBOL: Record<CheckStatus, string> = { ok: '✓', warn: '!', fail: '✗' }
 
 export const renderChecks = (checks: readonly Check[]): string =>
-  checks.map((check) => `${SYMBOL[check.status]} ${check.name}: ${check.detail}`).join('\n')
+  checks
+    .map((check) => `${SYMBOL[check.status]} ${check.name}: ${printableLines(check.detail)}`)
+    .join('\n')
 
 export const worstStatus = (checks: readonly Check[]): CheckStatus =>
   checks.some((check) => check.status === 'fail')
@@ -219,7 +233,7 @@ export const doctorCommand: CommandModule = {
         })
 
         process.stdout.write(
-          options.json ? `${JSON.stringify(checks, null, 2)}\n` : `${renderChecks(checks)}\n`,
+          options.json ? `${printableJson(checks, 2)}\n` : `${renderChecks(checks)}\n`,
         )
 
         // A warning is not a failure: a token that can upload but not query is a perfectly

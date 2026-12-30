@@ -1,6 +1,6 @@
 import { isIP } from 'node:net'
 
-import type { LlmProvider, LlmRequest, LlmResult } from '../provider'
+import { type LlmProvider, type LlmRequest, LlmRequestError, type LlmResult } from '../provider'
 import { DEFAULT_TEMPERATURE, requestSignal } from './request'
 
 export const DEFAULT_OLLAMA_MODEL = 'llama3.1'
@@ -136,7 +136,12 @@ export const createOllamaProvider = (options: OllamaProviderOptions = {}): LlmPr
         }),
       })
 
-      if (!response.ok) throw new Error(`ollama request failed with status ${response.status}`)
+      if (!response.ok) {
+        throw new LlmRequestError(
+          `ollama request failed with status ${response.status}`,
+          response.status,
+        )
+      }
 
       const body = (await response.json()) as OllamaChatResponse
       return {

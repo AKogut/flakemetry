@@ -1,5 +1,6 @@
 import { assembleOtlpRun } from '@flakemetry/contracts'
 import type { AssembledRun, OtlpStaging, Prisma, StagedTrace } from '@flakemetry/db'
+import { splitForStorage } from '@flakemetry/sdk'
 
 import { workerMetrics } from './telemetry'
 
@@ -31,10 +32,13 @@ export const parseAssemblyOptions = (
 })
 
 export const buildStagedRun = (trace: StagedTrace): AssembledRun => {
-  const batch = assembleOtlpRun(trace.resources, trace.spans)
+  const run = assembleOtlpRun(trace.resources, trace.spans)
   return {
-    idempotencyKey: batch.idempotencyKey,
-    payload: JSON.parse(JSON.stringify(batch)) as Prisma.InputJsonValue,
+    idempotencyKey: run.idempotencyKey,
+    parts: splitForStorage(run).map((batch) => ({
+      idempotencyKey: batch.idempotencyKey,
+      payload: JSON.parse(JSON.stringify(batch)) as Prisma.InputJsonValue,
+    })),
   }
 }
 

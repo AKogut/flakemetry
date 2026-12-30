@@ -30,6 +30,9 @@ const refuseErasure = (
     : null
 }
 
+const refuseSecondErasure = (formData: FormData, subject: string): Refusal =>
+  refuse(formData, `A deletion is already queued for this ${subject}.`)
+
 export const requestProjectErasure = async (
   _previous: FormState,
   formData: FormData,
@@ -45,7 +48,7 @@ export const requestProjectErasure = async (
   })
   if (refusal) return refusal
 
-  await requestErasure(prisma, {
+  const { isAlreadyQueued } = await requestErasure(prisma, {
     target: {
       kind: 'project',
       id: project.id,
@@ -56,6 +59,8 @@ export const requestProjectErasure = async (
     actor: user.email ?? user.id,
     actorUserId: user.id,
   })
+  if (isAlreadyQueued) return refuseSecondErasure(formData, 'project')
+
   await recordAudit(prisma, {
     orgId: project.orgId,
     projectId: project.id,
@@ -83,7 +88,7 @@ export const requestWorkspaceErasure = async (
   })
   if (refusal) return refusal
 
-  await requestErasure(prisma, {
+  const { isAlreadyQueued } = await requestErasure(prisma, {
     target: {
       kind: 'org',
       id: project.orgId,
@@ -94,6 +99,8 @@ export const requestWorkspaceErasure = async (
     actor: user.email ?? user.id,
     actorUserId: user.id,
   })
+  if (isAlreadyQueued) return refuseSecondErasure(formData, 'workspace')
+
   await recordAudit(prisma, {
     orgId: project.orgId,
     actorId: user.id,

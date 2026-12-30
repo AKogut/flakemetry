@@ -7,6 +7,7 @@
 # mirrored too when object storage is configured, but they are the recoverable half — losing
 # them costs screenshots, not intelligence.
 set -eu
+umask 077
 
 DEST="${1:-./backups}"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"

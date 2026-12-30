@@ -60,7 +60,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          run_id=$(gh run list --workflow demo.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          newest() {
+            gh run list --workflow demo.yml --branch main --event "$1" --status success --limit 1 --json createdAt,databaseId --jq '.[] | "\(.createdAt) \(.databaseId)"'
+          }
+          scheduled=$(newest schedule)
+          started_by_hand=$(newest workflow_dispatch)
+          run_id=$(printf '%s\n' "$scheduled" "$started_by_hand" | sort | tail -n 1 | cut -d ' ' -f 2)
           if [ -n "$run_id" ]; then
             gh run download "$run_id" --name demo-site --dir apps/docs/.vitepress/dist/demo
           fi

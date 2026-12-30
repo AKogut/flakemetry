@@ -10,7 +10,9 @@ development passwords. Use this directory when a domain points at the machine.
 
 - **A VPS.** 2 vCPU / 4 GB is a comfortable start: Postgres, three Node services, the object store
   and Caddy. Disk follows retention — a suite of a few thousand executions a day fits in tens of
-  gigabytes at 90-day retention, and artifacts dominate if you keep video.
+  gigabytes at 90-day retention, and artifacts dominate if you keep video. 90 days is the default
+  here for executions and artifacts, also when the variables are not set. To keep everything, set
+  `FLAKEMETRY_EXECUTION_RETENTION_DAYS=0`: artifacts then stay as well.
 - **Three DNS A records**, all pointing at the machine, all resolving *before* you start.
   Caddy orders certificates on first boot and a record that is not live yet fails the order.
 
@@ -23,6 +25,11 @@ development passwords. Use this directory when a domain points at the machine.
   Three names rather than one with path routing because the dashboard and the API both answer
   on `/health`, and `flakemetry doctor` probes exactly that to tell an unreachable endpoint
   from a rejected token.
+
+  The store needs a host of its own because an HTML report runs its scripts there. The sign-in
+  cookies of the dashboard belong to the dashboard's host alone, so any three names will do. If
+  other applications of yours use cookies for all of `example.com`, give the store a name under
+  another domain, such as `flakemetry-artifacts.example.net`.
 
 - **A GitHub OAuth app** (Settings → Developer settings → OAuth Apps):
   - Homepage `https://flakemetry.example.com`
@@ -191,6 +198,9 @@ docker compose -f deploy/compose/docker-compose.yml --env-file deploy/compose/.e
 Migrations run as a one-shot `migrate` service before the apps start, and are additive, so an
 upgrade is `git pull`, to keep this compose file in step with the images, then the last two
 commands above.
+
+An upgrade from `v2026.12.29` or an earlier release signs everyone out of the dashboard once,
+because the sign-in cookies have new names. Nothing else changes: accounts, roles and tokens stay.
 
 **Logs are bounded.** Each container keeps up to five files of 20 MB, and Docker deletes the oldest
 one after that. The api writes two lines for each request, health checks included, so its 100 MB hold

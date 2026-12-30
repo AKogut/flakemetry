@@ -8,10 +8,12 @@ import {
   getExecutionCluster,
   getExecutionRca,
   getFlakeBisect,
+  getMissingAnalysis,
   getParamBuckets,
   getRcaFeedback,
   getTest,
   listPluginSignals,
+  MERGE_CANDIDATE_LIMIT,
   teamsByHandle,
   TEST_HISTORY_LIMIT,
 } from '@flakemetry/queries'
@@ -20,6 +22,7 @@ import { notFound } from 'next/navigation'
 import { ActionForm, FormSelect } from '@/components/action-form'
 import { FailurePanel } from '@/components/failure-panel'
 import { ParamsChip } from '@/components/params-chip'
+import { RcaMissing } from '@/components/rca-missing'
 import { RcaPanel } from '@/components/rca-panel'
 import { ReasonCodes, ScoreBadge } from '@/components/score'
 import { Sparkline } from '@/components/sparkline'
@@ -69,7 +72,7 @@ export default async function TestDetailPage({
   const owners = project?.codeowners
     ? matchCodeowners(parseCodeowners(project.codeowners), test.filePath)
     : []
-  const ownerTeams = await teamsByHandle(prisma, access.orgId, owners)
+  const ownerTeams = await teamsByHandle(prisma, access.orgId, isMember ? owners : [])
 
   const mergeCandidates = canSplit ? await findMergeCandidates(prisma, projectId, testId) : []
   const paramBuckets = await getParamBuckets(prisma, projectId, testId)
@@ -88,6 +91,10 @@ export default async function TestDetailPage({
     ? await getExecutionRca(prisma, projectId, selected.executionId, TEST_HISTORY_LIMIT)
     : null
   const rcaReport = rca?.report ?? null
+  const missingAnalysis =
+    selected && !rcaReport
+      ? await getMissingAnalysis(prisma, projectId, selected.executionId)
+      : null
   const rcaFeedback =
     rcaReport && user && isMember && canContribute(access.role)
       ? await getRcaFeedback(prisma, rcaReport.id, user.id).then((existing) => ({
@@ -540,6 +547,9 @@ export default async function TestDetailPage({
                 If the engine missed a rename and split one test in two, fold the other test&apos;s
                 history into this one. The other identity is consumed; this page keeps both
                 histories.
+                {mergeCandidates.length === MERGE_CANDIDATE_LIMIT
+                  ? ` The list has the ${MERGE_CANDIDATE_LIMIT} tests of this suite that fit best.`
+                  : ''}
               </p>
               <ActionForm
                 action={mergeTestIdentity}
@@ -585,6 +595,12 @@ export default async function TestDetailPage({
             occurrence={rcaOccurrence}
             knownIssue={rca?.knownIssue ?? null}
           />
+        </div>
+      ) : null}
+
+      {missingAnalysis ? (
+        <div style={{ marginBottom: '1.25rem' }}>
+          <RcaMissing missing={missingAnalysis} />
         </div>
       ) : null}
 

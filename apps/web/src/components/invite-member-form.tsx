@@ -15,7 +15,10 @@ export const InviteMemberForm = ({
   roles: readonly string[]
   isOwner: boolean
 }) => {
-  const [{ link, refusal }, invite] = useActionState(inviteMember, { link: null, refusal: null })
+  const [{ link, refusal }, invite, isPending] = useActionState(inviteMember, {
+    link: null,
+    refusal: null,
+  })
 
   return (
     <>
@@ -34,6 +37,7 @@ export const InviteMemberForm = ({
         <RefusableForm
           action={invite}
           refusal={refusal}
+          isPending={isPending}
           style={{ display: 'flex', gap: '0.75rem' }}
         >
           <input type="hidden" name="projectId" value={projectId} />

@@ -101,7 +101,7 @@ const FORBIDDEN_TO_MEMBERS: Record<string, [Refusable, Record<string, string>]> 
       (await inviteMember({ link: null, refusal: null }, formData)).refusal,
     { email: 'a@example.com', role: 'viewer' },
   ],
-  cancelInvitation: [asRefusable(cancelInvitation), { invitationId: NOBODY }],
+  cancelInvitation: [cancelInvitation, { invitationId: NOBODY }],
   createNotificationChannel: [
     createNotificationChannel,
     { kind: 'slack', target: 'https://hooks.example.com/x' },
@@ -214,6 +214,10 @@ describe.skipIf(!hasDb)('what the actions refuse', () => {
     [{ kind: 'teams', target: 'http://hooks.example.com/x' }, /https/],
     [{ kind: 'webhook', target: 'hooks.example.com/x' }, /https/],
     [{ kind: 'email', target: 'https://hooks.example.com/x' }, /email channel needs an address/],
+    [
+      { kind: 'slack', target: `https://hooks.example.com/${'x'.repeat(4_096)}` },
+      /longer than 4096/,
+    ],
     [{ kind: 'pager', target: 'https://hooks.example.com/x' }, /what kind of channel/],
   ] as [Record<string, string>, RegExp][])('hands the channel %j back', async (fields, error) => {
     await expectRefusal(createNotificationChannel, fields, error)
@@ -354,6 +358,18 @@ describe.skipIf(!hasDb)('what the actions refuse', () => {
     expect(await prisma.org.count()).toBe(1)
   })
 
+  it.each([
+    ['project', requestProjectErasure, 'web'],
+    ['workspace', requestWorkspaceErasure, 'refusals'],
+  ] as const)('asks to delete a %s once', async (subject, action, confirm) => {
+    await expect(action(null, form({ confirm }))).rejects.toThrow('NEXT_REDIRECT')
+
+    await expectRefusal(action, { confirm }, `A deletion is already queued for this ${subject}.`)
+
+    expect(await prisma.dataRequest.count({ where: { orgId } })).toBe(1)
+    expect(await prisma.auditEvent.count({ where: { orgId } })).toBe(1)
+  })
+
   it('asks for another name when every address made from it is taken', async () => {
     await prisma.project.createMany({
       data: Array.from({ length: 49 }, (_, index) => ({
@@ -388,6 +404,59 @@ describe.skipIf(!hasDb)('what the actions refuse', () => {
       values: { email: ['a@localhost'], role: ['viewer'] },
     })
     expect(await prisma.invitation.count({ where: { orgId } })).toBe(1)
+  })
+
+  it('says that an invitation was used meanwhile, and records no cancelling', async () => {
+    const invitation = await prisma.invitation.create({
+      data: {
+        orgId,
+        email: 'a@example.com',
+        role: 'viewer',
+        tokenHash: 'used',
+        invitedBy: people.owner,
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+    })
+    const cancel = { invitationId: invitation.id }
+    await prisma.invitation.update({
+      where: { id: invitation.id },
+      data: { acceptedAt: new Date() },
+    })
+
+    await expectRefusal(cancelInvitation, cancel, /no longer pending/)
+    expect(await prisma.auditEvent.count({ where: { orgId } })).toBe(0)
+
+    await prisma.invitation.update({ where: { id: invitation.id }, data: { acceptedAt: null } })
+    expect(await cancelInvitation(null, form(cancel))).toBeNull()
+    expect(await prisma.auditEvent.count({ where: { orgId } })).toBe(1)
+  })
+
+  it('records nothing about a test or a failure that is not in the project', async () => {
+    await expect(
+      setTestQuarantine(form({ testId: NOBODY, decision: 'quarantined' })),
+    ).rejects.toThrow('NEXT_REDIRECT')
+    await updateClusterKnownIssue(form({ clusterId: NOBODY, knownIssueRef: 'JIRA-1' }))
+
+    expect(await prisma.auditEvent.count({ where: { orgId } })).toBe(0)
+  })
+
+  it('records a quarantine and a known issue that were saved', async () => {
+    const tenant = { orgId, projectId }
+    const test = await prisma.testIdentity.create({
+      data: { ...tenant, fingerprint: 'x', filePath: 'a.spec.ts', suite: 'a', title: 'x' },
+    })
+    const cluster = await prisma.errorCluster.create({ data: { ...tenant, label: 'x' } })
+
+    await expect(
+      setTestQuarantine(form({ testId: test.id, decision: 'quarantined' })),
+    ).rejects.toThrow('NEXT_REDIRECT')
+    await updateClusterKnownIssue(form({ clusterId: cluster.id, knownIssueRef: 'JIRA-1' }))
+
+    const events = await prisma.auditEvent.findMany({ where: { orgId }, select: { action: true } })
+    expect(events.map(({ action }) => action).sort()).toEqual([
+      'cluster.known_issue_set',
+      'test.quarantine_set',
+    ])
   })
 
   it('hands back an access that cannot be granted', async () => {

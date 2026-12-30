@@ -1,4 +1,4 @@
-import type { PrismaClient } from '@flakemetry/db'
+import type { Prisma, PrismaClient } from '@flakemetry/db'
 
 export type ErasureScope = 'project' | 'org'
 
@@ -167,7 +167,7 @@ export const eraseTarget = async (
  * erasure racing an ingest never converges.
  */
 export const haltIngestion = async (
-  prisma: PrismaClient,
+  prisma: Prisma.TransactionClient,
   target: Pick<ErasureTarget, 'kind' | 'id'>,
   now: Date = new Date(),
 ): Promise<number> => {

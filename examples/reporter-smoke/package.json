@@ -8,7 +8,9 @@
     "provision": "node provision.mjs",
     "verify": "node verify.mjs",
     "exit-codes": "node exit-codes.mjs",
+    "html-report": "node html-report.mjs",
     "verdicts": "node verdicts.mjs",
+    "terminal": "node terminal.mjs",
     "smoke:playwright": "playwright test",
     "smoke:playwright-projects": "playwright test --config playwright.projects.config.ts",
     "smoke:vitest": "vitest run",
@@ -17,8 +19,11 @@
     "smoke:vitest-shards": "vitest run --config vitest.shards.config.ts"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@flakemetry/cli": "workspace:*",
     "@flakemetry/contracts": "workspace:*",
     "@flakemetry/db": "workspace:*",
+    "@flakemetry/html-reporter": "workspace:*",
     "@flakemetry/jest-reporter": "workspace:*",
     "@flakemetry/playwright-reporter": "workspace:*",
     "@flakemetry/vitest-reporter": "workspace:*",

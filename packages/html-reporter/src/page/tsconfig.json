@@ -1,0 +1,8 @@
+{
+  "extends": "@flakemetry/tsconfig/library.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": []
+  },
+  "include": ["."]
+}

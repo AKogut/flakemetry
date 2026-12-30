@@ -50,7 +50,7 @@ const gatherEvidence = async (
   dashboardUrl: string | null,
 ): Promise<TrackerEvidence> => {
   const { testIdentityId, latestFailureId } = candidate
-  const [score, history, failure, rca, owner] = await Promise.all([
+  const [score, history, failure, rca, project] = await Promise.all([
     prisma.flakyScore.findFirst({
       where: { projectId, testIdentityId },
       select: { reasonCodes: true },
@@ -71,8 +71,8 @@ const gatherEvidence = async (
     prisma.project.findUnique({ where: { id: projectId }, select: { codeowners: true } }),
   ])
 
-  const owners = owner?.codeowners
-    ? matchCodeowners(parseCodeowners(owner.codeowners), candidate.filePath)
+  const owners = project?.codeowners
+    ? matchCodeowners(parseCodeowners(project.codeowners), candidate.filePath)
     : []
 
   const reasonCodes = Array.isArray(score?.reasonCodes)
@@ -81,7 +81,7 @@ const gatherEvidence = async (
 
   return {
     reasonCodes,
-    owner: owners.length > 0 ? owners.join(', ') : null,
+    owners,
     topError: failure?.errorMessage ?? null,
     cause:
       rca && failure

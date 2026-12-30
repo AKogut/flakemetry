@@ -1,5 +1,49 @@
 # @flakemetry/api
 
+## 0.7.0
+
+### Minor Changes
+
+- 6ba4293: The Helm chart, now 0.1.9, runs its pods with a read-only root file system and the seccomp profile `RuntimeDefault`, so they fit a namespace that enforces the `restricted` Pod Security Standard. `/tmp` and the caches of the dashboard are `emptyDir` volumes. If a plugin of yours writes somewhere else, set `securityContext.readOnlyRootFilesystem: false`. An upgrade with `--reuse-values` keeps the old security settings.
+  
+  `api`, `worker` and `web` no longer get the token of their service account, because Flakemetry does not call the Kubernetes API. An IAM role on the service account works as before. If a sidecar in these pods logs in with that token, as the one of Vault does, set `serviceAccount.automount: true` before you upgrade.
+  
+  The dashboard can write its image cache in the cluster. Before, that failed with `EACCES` in its log.
+- 6ba4293: The api, the worker, the dashboard and the migrations run as user 1000 in their containers. Before, `docker compose` ran them as root. Nothing has to change in a stack without mounts of its own. If you mount plugins or a CA certificate, make them readable for that user, for example with `chmod -R a+rX plugins`.
+  
+  The images hold no npm, pnpm, yarn or corepack, and each is smaller, the one with the migrations by 34 MB. An older compose file or chart that migrates with `corepack pnpm exec prisma migrate deploy` still works with the new image, and the new files work with the older images. In a command of your own, run `node_modules/.bin/prisma` in place of `corepack pnpm exec prisma`.
+
+### Patch Changes
+
+- Updated dependencies [d108850]
+  - @flakemetry/contracts@1.6.2
+  - @flakemetry/db@0.0.11
+  - @flakemetry/queries@0.1.6
+  - @flakemetry/sdk@1.4.5
+  - @flakemetry/plugin-host@0.0.16
+  - @flakemetry/storage@0.0.20
+
+## 0.6.2
+
+### Patch Changes
+
+- Updated dependencies [cc29e29]
+- Updated dependencies [ec6cdc7]
+  - @flakemetry/contracts@1.6.1
+  - @flakemetry/sdk@1.4.4
+  - @flakemetry/db@0.0.10
+  - @flakemetry/queries@0.1.5
+  - @flakemetry/plugin-host@0.0.15
+  - @flakemetry/storage@0.0.19
+
+## 0.6.1
+
+### Patch Changes
+
+- @flakemetry/db@0.0.9
+  - @flakemetry/queries@0.1.4
+  - @flakemetry/sdk@1.4.3
+
 ## 0.6.0
 
 ### Minor Changes

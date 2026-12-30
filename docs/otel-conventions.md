@@ -51,7 +51,7 @@ Required: `test.identity.fingerprint`, `test.title`, `test.file_path` and `test.
 | `test.title` | `logs in` | display name |
 | `test.file_path` | `e2e/auth/login.spec.ts` | source location |
 | `test.params` | `{"variant":"webkit"}` | parameters and variant as a JSON object, omitted when absent. Identity is computed from it on the server |
-| `test.params_hash` | `9f2c…` | parameterized bucket, omitted when absent |
+| `test.params_hash` | `9f2c…` | parameterized bucket, omitted when absent. A key of this name inside `test.params` with a 16-character hash is taken as the hash of the parameters |
 | `test.status` | `pass \| fail \| skip \| flaky` | verdict |
 | `test.attempt` | `2` | retry index (1-based) |
 | `test.index` | `3` | place of this execution in the run, counted from 0 in the order the reporter recorded it. Optional. `test.retry_of` refers to it |
@@ -77,7 +77,7 @@ The `test.run` span carries the verdict of the runner: `OK` when it passed and `
 
 ## Fingerprint (L1)
 
-`sha256(normalized_file_path + ' ' + suite + ' ' + title + ' ' + params_hash)` where the path is workspace-relative, POSIX-separated and lowercased. This is the exact-match layer (L1). The server-side identity engine stitches history on top of it: **L2** re-links a test whose file moved (same suite + title + params, and the known test is gone from its old place), and **L3** re-links a renamed test when — within the same file, suite and params bucket — a prior test's title has a token-Jaccard similarity of at least 0.5 and no other candidate comes within 0.2 of it (`RENAME_CONFIDENCE_THRESHOLD` and `RENAME_AMBIGUITY_MARGIN` in `packages/core/src/identity.ts`); anything less certain is left as a new identity rather than collapsing two tests into one. Parameterized cases stay distinct by `params_hash`.
+`sha256(normalized_file_path + ' ' + suite + ' ' + title + ' ' + params_hash)` where the path is workspace-relative, POSIX-separated and lowercased. This is the exact-match layer (L1). The server-side identity engine stitches history on top of it: **L2** re-links a test whose file moved (same suite + title + params, and the known test is gone from its old place), and **L3** re-links a renamed test when — within the same file, suite and params bucket — a prior test's title has a token-Jaccard similarity of at least 0.5 and no other candidate comes within 0.2 of it (`RENAME_CONFIDENCE_THRESHOLD` and `RENAME_AMBIGUITY_MARGIN` in `packages/core/src/identity.ts`; a token is a run of Unicode letters, marks and numbers after NFC, or one symbol such as an emoji, and only the `RENAME_CANDIDATE_LIMIT` tests of the bucket seen last are compared); anything less certain is left as a new identity rather than collapsing two tests into one. Parameterized cases stay distinct by `params_hash`.
 
 A known test is not gone, and L2 does not apply, when one of its fingerprints is in the same batch or was reported by another run of the same code. Runs are of the same code when they share `vcs.commit_sha` and neither has the `ci.provider` `local`. Without a known commit (`0000000`, or any other SHA of only zeros), and for local runs, they also have to share `ci.run_id`, `ci.provider` and the branch, as the parts of one large run do. When several known tests or several new paths are left, they are paired by file name, and those without exactly one counterpart become new identities. A move that a later run of the same code proves wrong is taken back: the path gets its own identity with the executions that were matched through it.
 
@@ -110,6 +110,7 @@ An SDK's batch span processor exports at most 512 spans at a time by default, so
 
 - **Held.** Every span is kept under the token's project and its trace id. A trace id sent to two projects is two runs. A span id the trace already holds is a duplicate, so a retried export adds nothing.
 - **Assembled.** A trace is assembled into one batch when its `test.run` span has arrived and either it holds the `flakemetry.trace.span_count` it declared or 15 seconds have passed since the run span arrived, long enough for an SDK's own retries of the exports before it. The spans are put in the order a batch processor exports them, by end time, start time and span id, so the batch is the same whichever way they were split or ordered on the wire. A request that carries every span its run span declares is enqueued at once without being held.
+- **In parts.** A run with more than 5,000 `test.case` spans is stored as several runs of one CI run, with `-part1`, `-part2` and so on at the end of its key. All the attempts of one test stay in the same part, and one test may have at most 5,000 attempts.
 - **Late.** A span that arrives after its run was assembled is answered with a partial success that counts it in `rejectedSpans` and says why, and the runs page counts it against the run. A retry of a span the trace already held is still a duplicate for 15 minutes after assembly.
 - **Expired.** A trace whose `test.run` span has not arrived 6 hours after its last span is expired: its spans are deleted, it is listed on the runs page with the number of spans it held, and anything sent for it afterwards is refused as late.
 - **Limits.** One trace holds at most 100,000 spans, and the API refuses with `503` once 2,000,000 spans are held for runs not yet assembled. Each request keeps its body limit, so a run larger than one body can be sent in several.
@@ -122,7 +123,7 @@ A span without a trace id or a span id cannot be held, and is refused in the par
 - a `test.case` or `test.run` span that starts before the year 2000 or more than one day ahead of the server's clock. A clock that is a few hours wrong is accepted
 - a trace id or a span id longer than 128 characters
 - an attribute with more than 200 levels of arrays and maps inside each other
-- `test.attempt`, `vcs.pr_number`, `test.shard.index` or `test.shard.total` over 2,147,483,647
+- `test.attempt`, `vcs.pr_number`, `test.shard.index`, `test.shard.total` or `flakemetry.trace.span_count` over 2,147,483,647
 - a `flakemetry.contract_version` that is not a version such as `1.0.0`
 - a time or an integer that is not a number, in any span
 

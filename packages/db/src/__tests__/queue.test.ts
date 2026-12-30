@@ -253,11 +253,85 @@ describe.skipIf(!hasDb)('IngestionQueue', () => {
     expect(processed).toEqual(keys)
   })
 
-  describe('a job whose worker died every time', () => {
-    const endLeases = () => prisma.$executeRaw`
-      UPDATE ingestion_job SET visible_at = now() - interval '1 second' WHERE status = 'processing'
-    `
+  it('goes round the projects, so a long queue of one does not hold up the others', async () => {
+    const queue = new IngestionQueue(prisma)
+    const enqueue = async (tenant: { orgId: string; projectId: string }, key: string) => {
+      await queue.enqueue({ ...tenant, idempotencyKey: key, payload: payload(key) })
+      await new Promise((resolve) => setTimeout(resolve, 3))
+    }
+    const [busy, quiet, late] = [await seedProject(), await seedProject(), await seedProject()]
+    for (const key of ['busy-1', 'busy-2', 'busy-3', 'busy-4']) await enqueue(busy, key)
+    for (const key of ['quiet-1', 'quiet-2']) await enqueue(quiet, key)
 
+    const taken: string[] = []
+    const takeOne = async () => {
+      const [job] = await queue.dequeue(1)
+      taken.push(job!.idempotencyKey)
+    }
+    for (let turn = 0; turn < 3; turn += 1) await takeOne()
+    await enqueue(late, 'late-1')
+    for (let turn = 0; turn < 4; turn += 1) await takeOne()
+
+    expect(taken).toEqual(['busy-1', 'quiet-1', 'busy-2', 'late-1', 'quiet-2', 'busy-3', 'busy-4'])
+  })
+
+  const endLeases = () => prisma.$executeRaw`
+    UPDATE ingestion_job SET visible_at = now() - interval '1 second' WHERE status = 'processing'
+  `
+
+  describe('the lease of a job', () => {
+    const claimed = async (queue: IngestionQueue) => {
+      const tenant = await seedProject()
+      await queue.enqueue({ ...tenant, idempotencyKey: 'run', payload: payload('run') })
+      const [job] = await queue.dequeue(1)
+      return job!
+    }
+    const stored = (id: string) => prisma.ingestionJob.findUniqueOrThrow({ where: { id } })
+
+    it('lasts longer when the worker renews it', async () => {
+      const queue = new IngestionQueue(prisma)
+      const job = await claimed(queue)
+      await endLeases()
+
+      expect(await queue.renew(job)).toBe(true)
+
+      expect(await new IngestionQueue(prisma).dequeue(1)).toEqual([])
+      await expect(queue.confirm(job)).resolves.toBeUndefined()
+      await queue.complete(job)
+      expect(await stored(job.id)).toMatchObject({ status: 'done', attempts: 1 })
+    })
+
+    it('is not renewed once the job waits for its next try', async () => {
+      const queue = new IngestionQueue(prisma, { baseBackoffMs: 0 })
+      const job = await claimed(queue)
+      expect(await queue.fail(job, 'boom')).toBe('retry')
+
+      expect(await queue.renew(job)).toBe(false)
+      expect(await queue.dequeue(1)).toMatchObject([{ id: job.id, attempts: 2 }])
+    })
+
+    it('belongs to the worker that took the job last', async () => {
+      const queue = new IngestionQueue(prisma)
+      const first = await claimed(queue)
+      await endLeases()
+      const [second] = await new IngestionQueue(prisma).dequeue(1)
+
+      expect(await queue.renew(first)).toBe(false)
+      await expect(queue.confirm(first)).rejects.toThrow('no longer holds the run')
+      await queue.complete(first)
+      expect(await queue.fail(first, 'late')).toBe('taken')
+
+      expect(await stored(first.id)).toMatchObject({
+        status: 'processing',
+        attempts: 2,
+        lastError: null,
+      })
+      await queue.complete(second!)
+      expect(await stored(first.id)).toMatchObject({ status: 'done' })
+    })
+  })
+
+  describe('a job whose worker died every time', () => {
     const enqueued = async (queue: IngestionQueue, key: string): Promise<string> => {
       const { orgId, projectId } = await seedProject()
       const { jobId } = await queue.enqueue({
@@ -330,7 +404,7 @@ describe.skipIf(!hasDb)('IngestionQueue', () => {
     })
 
     expect(await queue.depth()).toBe(1)
-    await queue.complete(jobId)
+    await queue.complete({ id: jobId, attempts: 0 })
     expect(await queue.depth()).toBe(0)
   })
 
@@ -347,7 +421,7 @@ describe.skipIf(!hasDb)('IngestionQueue', () => {
       })
       const batch = await queue.dequeue(1)
       expect(batch).toHaveLength(1)
-      await queue.complete(batch[0]!.id)
+      await queue.complete(batch[0]!)
     }
   })
 
@@ -361,10 +435,11 @@ describe.skipIf(!hasDb)('IngestionQueue', () => {
       payload: payload('inflight'),
     })
 
-    await queue.dequeue(1)
+    const [job] = await queue.dequeue(1)
+    expect(job?.id).toBe(jobId)
     expect(await queue.depth()).toBe(1)
 
-    await queue.complete(jobId)
+    await queue.complete(job!)
     expect(await queue.depth()).toBe(0)
   })
 
@@ -380,13 +455,13 @@ describe.skipIf(!hasDb)('IngestionQueue', () => {
 
     await prisma.ingestionJob.update({ where: { id: jobId }, data: { attempts: 1 } })
     const beforeFail = Date.now()
-    expect(await queue.fail(jobId, 'boom')).toBe('retry')
+    expect(await queue.fail({ id: jobId, attempts: 1 }, 'boom')).toBe('retry')
     const retried = await prisma.ingestionJob.findUniqueOrThrow({ where: { id: jobId } })
     expect(retried.status).toBe('pending')
     expect(retried.visibleAt.getTime()).toBeGreaterThanOrEqual(beforeFail)
 
     await prisma.ingestionJob.update({ where: { id: jobId }, data: { attempts: 2 } })
-    expect(await queue.fail(jobId, 'boom again')).toBe('dead')
+    expect(await queue.fail({ id: jobId, attempts: 2 }, 'boom again')).toBe('dead')
 
     const dead = await prisma.ingestionJob.findUniqueOrThrow({ where: { id: jobId } })
     expect(dead.status).toBe('dead')
@@ -415,9 +490,9 @@ describe.skipIf(!hasDb)('IngestionQueue', () => {
       const input = { orgId, projectId, idempotencyKey: 'run-1' }
       const { jobId } = await queue.enqueue({ ...input, payload: report('logs in') })
       const queued = await prisma.ingestionJob.findUniqueOrThrow({ where: { id: jobId } })
-      await queue.dequeue(1)
+      const [job] = await queue.dequeue(1)
 
-      await queue.complete(jobId)
+      await queue.complete(job!)
 
       expect(await prisma.ingestionJob.findUniqueOrThrow({ where: { id: jobId } })).toMatchObject({
         status: 'done',
@@ -448,10 +523,10 @@ describe.skipIf(!hasDb)('IngestionQueue', () => {
         idempotencyKey: 'run-1',
         payload: report('logs in'),
       })
-      await queue.dequeue(1)
-      await queue.complete(jobId)
+      const [job] = await queue.dequeue(1)
+      await queue.complete(job!)
 
-      expect(await queue.fail(jobId, 'too late')).toBe('done')
+      expect(await queue.fail(job!, 'too late')).toBe('taken')
 
       expect(await prisma.ingestionJob.findUniqueOrThrow({ where: { id: jobId } })).toMatchObject({
         status: 'done',

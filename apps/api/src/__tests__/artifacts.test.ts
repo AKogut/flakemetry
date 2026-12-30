@@ -91,6 +91,35 @@ describe.skipIf(!hasDb)('POST /v1/artifacts/presign', () => {
     for (const item of items) expect(item.uploadUrl).toContain(`/${item.key}?`)
   })
 
+  it('names an object without the credential in the name of an attachment', async () => {
+    const { raw } = await seedToken()
+    app = buildApp({ prisma, store: createMemoryObjectStore() })
+    const names = ['answer token=hunter2.txt', 'answer token=letmein.txt']
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/v1/artifacts/presign',
+      headers: { authorization: `Bearer ${raw}` },
+      payload: {
+        idempotencyKey: 'gh-990001-1',
+        artifacts: names.map((name) => ({
+          executionIndex: 0,
+          name,
+          contentType: 'text/plain',
+          sizeBytes: 1,
+        })),
+      },
+    })
+
+    const { items } = artifactPresignResponseSchema.parse(res.json())
+    expect(items.map((item) => item.name)).toEqual(names)
+    expect(new Set(items.map((item) => item.key)).size).toBe(2)
+    for (const item of items) {
+      expect(`${item.key} ${item.uploadUrl}`).toContain('REDACTED')
+      expect(`${item.key} ${item.uploadUrl}`).not.toMatch(/hunter2|letmein/)
+    }
+  })
+
   it('rate-limits presign requests per project', async () => {
     const { raw } = await seedToken()
     app = buildApp({

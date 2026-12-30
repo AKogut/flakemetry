@@ -1,6 +1,7 @@
 import { type JsonRecord, testLabel } from '@flakemetry/contracts'
 import { describeAnswer } from '@flakemetry/sdk'
 
+import { printable, printableJson } from '../printable'
 import type { CommandModule } from '../registry'
 import { askServer, NOT_FROM_FLAKEMETRY, readAnswer } from '../server-request'
 
@@ -86,14 +87,14 @@ export const fetchFlaky = async (query: FlakyQuery): Promise<FlakyOutcome> => {
 
 export const renderFlakyTable = (rows: readonly FlakyRow[], quarantinedOnly = false): string => {
   if (rows.length === 0) return quarantinedOnly ? 'No quarantined tests.' : 'No flaky tests.'
-  const labels = rows.map((row) => testLabel({ ...row, title: row.title.slice(0, 60) }))
+  const labels = rows.map((row) => printable(testLabel({ ...row, title: row.title.slice(0, 60) })))
   const width = Math.max(...labels.map((label) => label.length))
   return rows
     .map((row, index) => {
       const score = row.score.toFixed(2)
       const mark = row.quarantined ? ' [quarantined]' : ''
       const title = labels[index]!.padEnd(width)
-      return `${score}  ${title}  ${row.filePath}${mark}  ${row.testIdentityId}`
+      return `${score}  ${title}  ${printable(row.filePath)}${mark}  ${row.testIdentityId}`
     })
     .join('\n')
 }
@@ -150,9 +151,9 @@ export const flakyCommand: CommandModule = {
 
           if (!outcome.ok) {
             if (options.json) {
-              process.stdout.write(`${JSON.stringify({ error: outcome.reason })}\n`)
+              process.stdout.write(`${printableJson({ error: outcome.reason })}\n`)
             } else {
-              process.stderr.write(`flakemetry: ${outcome.reason}\n`)
+              process.stderr.write(`flakemetry: ${printable(outcome.reason)}\n`)
               if (outcome.hint) process.stderr.write(`  ${outcome.hint}\n`)
             }
             process.exitCode = 1
@@ -161,7 +162,7 @@ export const flakyCommand: CommandModule = {
 
           process.stdout.write(
             options.json
-              ? `${JSON.stringify(outcome.rows, null, 2)}\n`
+              ? `${printableJson(outcome.rows, 2)}\n`
               : `${renderFlakyTable(outcome.rows, Boolean(options.quarantined))}\n`,
           )
         },

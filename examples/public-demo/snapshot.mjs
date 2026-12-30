@@ -1,5 +1,6 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { setImmediate as releaseParsedPages } from 'node:timers/promises'
 
 import { getPrismaClient } from '@flakemetry/db'
 
@@ -248,6 +249,7 @@ for (const page of pages) {
 }
 
 for (const page of pages) {
+  await releaseParsedPages()
   const html = readFileSync(join(output, page), 'utf8')
   if (/fmk_[a-z0-9]{8,}/i.test(html)) problems.push(`${page}: has something like an ingest token`)
   if (/bdg_[a-z0-9]{8,}/i.test(html)) problems.push(`${page}: has a badge token`)

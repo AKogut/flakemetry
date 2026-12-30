@@ -1,7 +1,8 @@
 import {
   RENAME_AMBIGUITY_MARGIN,
   RENAME_CONFIDENCE_THRESHOLD,
-  titleSimilarity,
+  titleWords,
+  wordOverlap,
 } from '@flakemetry/core'
 import type { PrismaClient } from '@flakemetry/db'
 
@@ -51,6 +52,7 @@ export const pairRestitchCandidates = (
 
   for (const bucket of buckets.values()) {
     if (bucket.length < 2) continue
+    const words = new Map(bucket.map(({ id, title }) => [id, titleWords(title)]))
 
     for (const target of bucket) {
       const predecessors = bucket
@@ -58,7 +60,10 @@ export const pairRestitchCandidates = (
           (entry) =>
             entry.id !== target.id && entry.lastSeenAt.getTime() <= target.firstSeenAt.getTime(),
         )
-        .map((entry) => ({ entry, confidence: titleSimilarity(entry.title, target.title) }))
+        .map((entry) => ({
+          entry,
+          confidence: wordOverlap(words.get(entry.id)!, words.get(target.id)!),
+        }))
         .filter((match) => match.confidence >= minConfidence)
         .sort((a, b) => b.confidence - a.confidence)
 
