@@ -69,7 +69,7 @@ Removing someone from the workspace removes their grants with them.
 ## Public projects
 
 An open-source project can share the health of its tests: **Members → Access to this project →
-Public**. Anyone with the link can then read its runs, flaky board, suite health, test health,
+Public**. Anyone with the link can then read its overview, runs, flaky board, suite health, test health,
 test cases, cost, test pages and traces without signing in.
 
 That includes error messages, stack traces, commit ids, screenshots and anything else your tests

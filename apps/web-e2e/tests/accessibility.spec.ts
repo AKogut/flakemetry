@@ -14,6 +14,7 @@ interface AuditedPage {
 
 const PAGES: AuditedPage[] = [
   { name: 'projects', path: () => '/projects', heading: 'Projects' },
+  { name: 'overview', path: (seeded) => seeded.project, heading: 'Overview' },
   { name: 'runs', path: (seeded) => `${seeded.project}/runs`, heading: 'Runs' },
   {
     name: 'run rescued by retries',

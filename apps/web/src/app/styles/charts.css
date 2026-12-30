@@ -81,3 +81,62 @@
 .columns:has(.column:hover, .column:focus) > .readout {
   visibility: hidden;
 }
+.columns-track[data-marks='true'] {
+  border-bottom: none;
+  background: linear-gradient(var(--border-strong) 0 0) 0 calc(100% - 9px) / 100% 1px no-repeat;
+}
+
+.columns-track[data-marks='true'] > .column {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) 9px;
+}
+
+.columns-track[data-marks='true'] .column-bar {
+  align-self: end;
+  width: 100%;
+}
+
+.column-mark {
+  grid-row: 2;
+  place-self: end center;
+  width: 5px;
+  height: 5px;
+  background: var(--fail);
+  transform: rotate(45deg);
+}
+
+.outcome-bar {
+  display: flex;
+  gap: 1px;
+  height: 5px;
+  margin-bottom: 0.3rem;
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.outcome-bar > span {
+  min-width: 3px;
+}
+
+.outcomes {
+  display: block;
+  height: 20px;
+  max-width: 100%;
+}
+
+.outcomes .pass {
+  fill: var(--pass);
+  opacity: 0.75;
+}
+
+.outcomes .fail {
+  fill: var(--fail);
+}
+
+.outcomes .flaky {
+  fill: var(--flaky);
+}
+
+.outcomes .skip {
+  fill: var(--skip);
+}

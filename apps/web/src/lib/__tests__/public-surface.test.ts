@@ -17,6 +17,7 @@ const filesUnder = (directory: string): string[] =>
   })
 
 const PUBLIC_PAGES = [
+  'page.tsx',
   'runs/page.tsx',
   'runs/[runId]/page.tsx',
   'flaky/page.tsx',

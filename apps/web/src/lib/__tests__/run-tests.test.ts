@@ -2,13 +2,17 @@ import type { ExecutionListItem, RunCounts, TestStatus } from '@flakemetry/contr
 import { describe, expect, it } from 'vitest'
 
 import {
+  clusterFailures,
   describeCounts,
   ERROR_HEAD,
   errorHead,
   explainVerdict,
+  findTests,
+  firstOfClusters,
   groupRunTests,
   missingExecutions,
   outcomeOf,
+  wholeError,
 } from '../run-tests'
 
 const START = new Date('2026-11-30T15:52:21Z')
@@ -271,5 +275,89 @@ describe('errorHead', () => {
 
     expect(head).toHaveLength(ERROR_HEAD.chars + 2)
     expect(head?.endsWith(' …')).toBe(true)
+  })
+})
+
+describe('wholeError', () => {
+  it('keeps every line and the spaces that align them', () => {
+    expect(wholeError('\nExpected  \n  - 1\n  + 2\n\n    at a.ts\n')).toBe(
+      'Expected\n  - 1\n  + 2\n\n    at a.ts',
+    )
+  })
+
+  it('has nothing to say about an empty error', () => {
+    expect(wholeError(null)).toBeNull()
+    expect(wholeError(' \n ')).toBeNull()
+  })
+
+  it('stops at a length a page can hold', () => {
+    const whole = wholeError('x'.repeat(100_000)) ?? ''
+    expect(whole.length).toBeLessThan(4100)
+    expect(whole.endsWith(' …')).toBe(true)
+  })
+})
+
+describe('clusterFailures', () => {
+  const failing = (test: string, errorMessage: string | null): ExecutionListItem =>
+    attempt(test, 1, 'fail', { errorMessage })
+  const clustersOf = (executions: ExecutionListItem[]) =>
+    clusterFailures(groupRunTests(executions).failed)
+  const shape = (clusters: ReturnType<typeof clusterFailures>) =>
+    clusters.map(({ tests, total }) => [tests.map((test) => test.testIdentityId), total])
+
+  it('puts tests with the same error together, the most common error first', () => {
+    const clusters = clustersOf([
+      failing('a', 'Not found'),
+      failing('b', 'Timeout of 5000ms exceeded'),
+      failing('c', 'Server is down'),
+      failing('d', 'Timeout of 7000ms exceeded'),
+      failing('e', 'Server is down'),
+      failing('f', 'Server is down'),
+    ])
+
+    expect(shape(clusters)).toEqual([
+      [['c', 'e', 'f'], 3],
+      [['b', 'd'], 2],
+      [['a'], 1],
+    ])
+  })
+
+  it('does not call two missing errors the same', () => {
+    expect(shape(clustersOf([failing('a', null), failing('b', ' ')]))).toEqual([
+      [['a'], 1],
+      [['b'], 1],
+    ])
+  })
+
+  it('stops at the limit and remembers how many there are', () => {
+    const clusters = clustersOf([
+      failing('a', 'Server is down'),
+      failing('b', 'Server is down'),
+      failing('c', 'Server is down'),
+      failing('d', 'Not found'),
+    ])
+
+    expect(shape(firstOfClusters(clusters, 2))).toEqual([[['a', 'b'], 3]])
+    expect(shape(firstOfClusters(clusters, 4))).toEqual([
+      [['a', 'b', 'c'], 3],
+      [['d'], 1],
+    ])
+  })
+})
+
+describe('findTests', () => {
+  const run = groupRunTests(rescuedRun())
+
+  it('finds a test by every word, in its title, its place or one of its errors', () => {
+    expect(findTests(run, 'LOGIN title').flaky.map((test) => test.testIdentityId)).toEqual([
+      'login',
+    ])
+    expect(findTests(run, 'logout.spec').flaky).toHaveLength(1)
+    expect(findTests(run, 'expected text').flaky).toHaveLength(2)
+    expect(findTests(run, 'login nothing').flaky).toHaveLength(0)
+  })
+
+  it('keeps the whole run when there is nothing to find', () => {
+    expect(findTests(run, '  ')).toBe(run)
   })
 })

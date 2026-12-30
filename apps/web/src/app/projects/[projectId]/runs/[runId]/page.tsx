@@ -5,7 +5,12 @@ import { getRun, inTestHistory, TEST_HISTORY_LIMIT } from '@flakemetry/queries'
 import { notFound } from 'next/navigation'
 import type { ReactNode } from 'react'
 
+import { AppLink } from '@/components/app-link'
+import { ErrorText } from '@/components/error-text'
+import { type FilterTab, FilterTabs } from '@/components/filter-tabs'
+import { OutcomeBar } from '@/components/outcome-bar'
 import { ParamsChip } from '@/components/params-chip'
+import { SearchField } from '@/components/search-field'
 import {
   ESTIMATED_DURATION_HINT,
   formatExecutionDuration,
@@ -17,13 +22,18 @@ import {
 import { isId } from '@/lib/ids'
 import { paramLabels } from '@/lib/param-labels'
 import {
+  clusterFailures,
   type CountMeaning,
   describeCounts,
   errorHead,
   explainVerdict,
+  type FailureCluster,
+  findTests,
+  firstOfClusters,
   groupRunTests,
   missingExecutions,
   type RunTest,
+  type RunTestOutcome,
   TESTS_SHOWN_PER_GROUP,
 } from '@/lib/run-tests'
 import { requireProjectViewer } from '@/lib/viewer'
@@ -60,6 +70,13 @@ const COUNT_TONE: Record<CountMeaning['key'], string> = {
   skipped: 'count-skip',
 }
 
+const KINDS: { key: RunTestOutcome; label: string }[] = [
+  { key: 'failed', label: 'Failed' },
+  { key: 'flaky', label: 'Flaky' },
+  { key: 'skipped', label: 'Skipped' },
+  { key: 'passed', label: 'Passed' },
+]
+
 interface View {
   labels: Map<string, string>
   testHref: (execution: ExecutionListItem) => string
@@ -79,9 +96,9 @@ const Fact = ({ label, children }: { label: string; children: ReactNode }) => (
 
 const TraceLink = ({ execution, view }: { execution: ExecutionListItem; view: View }) =>
   execution.hasSpans || execution.artifacts.length > 0 ? (
-    <a href={view.traceHref(execution)} className="run-action">
+    <AppLink href={view.traceHref(execution)} className="run-action">
       {execution.hasSpans ? 'Trace' : 'Artifacts'}
-    </a>
+    </AppLink>
   ) : null
 
 const SetAsideNote = ({ kind }: { kind: SetAsideKind }) => (
@@ -91,37 +108,43 @@ const SetAsideNote = ({ kind }: { kind: SetAsideKind }) => (
   </p>
 )
 
-const Attempt = ({ execution, view }: { execution: ExecutionListItem; view: View }) => {
-  const error = execution.status === 'fail' ? errorHead(execution.errorMessage) : null
-  return (
-    <li className="run-attempt">
-      <div className="run-attempt-line">
-        <a href={view.testHref(execution)}>attempt #{execution.attempt}</a>
-        <span style={{ color: STATUS_TONE[execution.status], fontWeight: 600 }}>
-          {STATUS_WORD[execution.status] ?? execution.status}
-        </span>
-        {execution.status !== 'skip' ? (
-          <span className="muted">{durationOf(execution, view)}</span>
-        ) : null}
-        <TraceLink execution={execution} view={view} />
-      </div>
-      {error ? <div className="error-box mono run-error">{error}</div> : null}
-      {execution.setAside === 'shared' ? <SetAsideNote kind="shared" /> : null}
-    </li>
-  )
-}
+const Attempt = ({ execution, view }: { execution: ExecutionListItem; view: View }) => (
+  <li className="run-attempt">
+    <div className="run-attempt-line">
+      <AppLink href={view.testHref(execution)}>attempt #{execution.attempt}</AppLink>
+      <span style={{ color: STATUS_TONE[execution.status], fontWeight: 600 }}>
+        {STATUS_WORD[execution.status] ?? execution.status}
+      </span>
+      {execution.status !== 'skip' ? (
+        <span className="muted">{durationOf(execution, view)}</span>
+      ) : null}
+      <TraceLink execution={execution} view={view} />
+    </div>
+    {execution.status === 'fail' ? <ErrorText message={execution.errorMessage} /> : null}
+    {execution.setAside === 'shared' ? <SetAsideNote kind="shared" /> : null}
+  </li>
+)
 
-const TestRow = ({ test, view }: { test: RunTest; view: View }) => {
+const TestRow = ({
+  test,
+  view,
+  saidAlready = { error: null, setAside: false },
+}: {
+  test: RunTest
+  view: View
+  saidAlready?: { error: string | null; setAside: boolean }
+}) => {
   const label = view.labels.get(test.testIdentityId)
-  const error = test.outcome === 'failed' ? errorHead(test.shown.errorMessage) : null
+  const showError =
+    test.outcome === 'failed' && errorHead(test.shown.errorMessage) !== saidAlready.error
   const failedAttempts = test.attempts.filter((attempt) => attempt.status === 'fail').length
   return (
     <li className="run-test">
       <div className="run-test-line">
-        <a href={view.testHref(test.shown)} className="run-test-title">
+        <AppLink href={view.testHref(test.shown)} className="run-test-title">
           {test.title}
           <ParamsChip label={label} />
-        </a>
+        </AppLink>
         <span className="mono muted run-test-where">{testLocation(test.suite, test.filePath)}</span>
       </div>
       {test.outcome === 'flaky' ? (
@@ -144,18 +167,28 @@ const TestRow = ({ test, view }: { test: RunTest; view: View }) => {
           <TraceLink execution={test.shown} view={view} />
         </div>
       )}
-      {error ? <div className="error-box mono run-error">{error}</div> : null}
-      {test.outcome === 'failed' && test.shown.setAside === 'shared' ? (
+      {showError ? <ErrorText message={test.shown.errorMessage} /> : null}
+      {test.outcome === 'failed' && test.shown.setAside === 'shared' && !saidAlready.setAside ? (
         <SetAsideNote kind="shared" />
       ) : null}
     </li>
   )
 }
 
-const Bound = ({ shown, total, runId }: { shown: number; total: number; runId: string }) =>
+const Bound = ({
+  shown,
+  total,
+  order = 'in file order',
+  runId,
+}: {
+  shown: number
+  total: number
+  order?: string
+  runId: string
+}) =>
   total > shown ? (
     <p className="muted run-bound">
-      Showing the first {shown.toLocaleString('en')} of {total.toLocaleString('en')}, in file order.{' '}
+      Showing the first {shown.toLocaleString('en')} of {total.toLocaleString('en')}, {order}.{' '}
       <span className="mono">GET /v1/runs/{runId}</span> returns every execution.
     </p>
   ) : null
@@ -167,6 +200,7 @@ const Group = ({
   runId,
   note,
   collapsed = false,
+  open = false,
 }: {
   title: string
   tests: RunTest[]
@@ -174,6 +208,7 @@ const Group = ({
   runId: string
   note?: ReactNode
   collapsed?: boolean
+  open?: boolean
 }) => {
   if (tests.length === 0) return null
   const shown = tests.slice(0, TESTS_SHOWN_PER_GROUP)
@@ -196,7 +231,7 @@ const Group = ({
   return (
     <section className="card run-group" aria-labelledby={`run-group-${title}`}>
       {collapsed ? (
-        <details>
+        <details open={open}>
           <summary>{heading}</summary>
           {body}
         </details>
@@ -206,6 +241,79 @@ const Group = ({
           {body}
         </>
       )}
+    </section>
+  )
+}
+
+const Cluster = ({ cluster, view }: { cluster: FailureCluster; view: View }) => {
+  const [first] = cluster.tests
+  if (!first) return null
+  const { errorMessage } = first.shown
+  const setAside = cluster.tests.every((test) => test.shown.setAside === 'shared')
+  const title = `${cluster.total.toLocaleString('en')} tests failed with the same error`
+  return (
+    <div className="run-cluster" role="group" aria-label={title}>
+      <h3 className="run-cluster-title">{title}</h3>
+      <ErrorText message={errorMessage} />
+      {setAside ? <SetAsideNote kind="shared" /> : null}
+      <ul className="run-tests">
+        {cluster.tests.map((test) => (
+          <TestRow
+            key={test.testIdentityId}
+            test={test}
+            view={view}
+            saidAlready={{ error: errorHead(errorMessage), setAside }}
+          />
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+const FailedGroup = ({
+  clusters,
+  total,
+  view,
+  runId,
+  note,
+}: {
+  clusters: FailureCluster[]
+  total: number
+  view: View
+  runId: string
+  note?: ReactNode
+}) => {
+  if (total === 0) return null
+  const shared = clusters.filter((cluster) => cluster.total > 1)
+  const alone = clusters.filter((cluster) => cluster.total === 1).flatMap(({ tests }) => tests)
+  const shown = clusters.reduce((sum, { tests }) => sum + tests.length, 0)
+  return (
+    <section className="card run-group" aria-labelledby="run-group-Failed">
+      <h2 className="run-group-title" id="run-group-Failed">
+        Failed <span className="muted">{total.toLocaleString('en')}</span>
+      </h2>
+      {note}
+      {shared.map((cluster) => (
+        <Cluster key={cluster.key} cluster={cluster} view={view} />
+      ))}
+      {alone.length > 0 ? (
+        <div className="run-cluster">
+          {shared.length > 0 ? (
+            <h3 className="run-cluster-title">Each with an error of its own</h3>
+          ) : null}
+          <ul className={shared.length > 0 ? 'run-tests' : 'run-tests run-tests-only'}>
+            {alone.map((test) => (
+              <TestRow key={test.testIdentityId} test={test} view={view} />
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      <Bound
+        shown={shown}
+        total={total}
+        order={shared.length > 0 ? 'the most common errors first' : undefined}
+        runId={runId}
+      />
     </section>
   )
 }
@@ -226,10 +334,15 @@ const ciLabel = (run: RunDetail) => CI_PROVIDERS[run.ciProvider] ?? run.ciProvid
 
 export default async function RunPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ projectId: string; runId: string }>
+  searchParams: Promise<Record<string, string | string[] | undefined>>
 }) {
   const { projectId, runId } = await params
+  const query = await searchParams
+  const text = typeof query.q === 'string' ? query.q.trim().slice(0, 200) : ''
+  const show = KINDS.find(({ key }) => key === query.show)?.key
   await requireProjectViewer(projectId)
 
   const run = isId(runId) ? await getRun(prisma, projectId, runId) : null
@@ -239,7 +352,16 @@ export default async function RunPage({
   const verdict = explainVerdict(run, tests)
   const counts = describeCounts(run.counts, tests)
   const missing = missingExecutions(run.counts, tests)
-  const shown = rendered([tests.failed, tests.flaky, tests.skipped, tests.passed])
+  const found = findTests(tests, text)
+  const wanted = (kind: RunTestOutcome): RunTest[] => (show && show !== kind ? [] : found[kind])
+  const failedTests = wanted('failed')
+  const clusters = firstOfClusters(clusterFailures(failedTests))
+  const shown = rendered([
+    clusters.flatMap((cluster) => cluster.tests),
+    wanted('flaky'),
+    wanted('skipped'),
+    wanted('passed'),
+  ])
   const [listed, labels] = await Promise.all([
     inTestHistory(prisma, projectId, shown, TEST_HISTORY_LIMIT),
     paramLabels(
@@ -260,6 +382,21 @@ export default async function RunPage({
     ),
   }
   const massSetAside = run.executions.filter((execution) => execution.setAside === 'mass').length
+  const runHref = (over: { show?: string }): string => {
+    const next = new URLSearchParams({ ...(text ? { q: text } : {}), ...over }).toString()
+    return next ? `${base}/runs/${run.id}?${next}` : `${base}/runs/${run.id}`
+  }
+  const present = KINDS.filter(({ key }) => tests[key].length > 0)
+  const tabs: FilterTab[] = [
+    { key: 'all', label: 'All', href: runHref({}) },
+    ...present.map(({ key, label }) => ({
+      key,
+      label,
+      count: found[key].length,
+      href: runHref({ show: key }),
+    })),
+  ]
+  const nothingFound = present.length > 0 && KINDS.every(({ key }) => wanted(key).length === 0)
   const sharedSetAside = run.executions.filter(
     (execution) => execution.setAside === 'shared',
   ).length
@@ -267,9 +404,9 @@ export default async function RunPage({
   return (
     <>
       <p className="page-subtitle" style={{ marginBottom: '0.25rem' }}>
-        <a href={`${base}/runs`} style={{ color: 'var(--accent)' }}>
+        <AppLink href={`${base}/runs`} style={{ color: 'var(--accent)' }}>
           ← Runs
-        </a>
+        </AppLink>
       </p>
       <div className="run-head">
         <h1 className="page-title">
@@ -282,85 +419,9 @@ export default async function RunPage({
         </p>
       </div>
 
-      <div className="card run-card">
-        <dl className="run-facts">
-          <Fact label="Status">
-            <span className="status">
-              <span className={`dot ${runStatusDot(run.status)}`} />
-              {run.status}
-            </span>
-          </Fact>
-          <Fact label="Commit">
-            <span className="mono" title={run.commitSha}>
-              {run.commitSha.slice(0, 7)}
-            </span>
-          </Fact>
-          <Fact label="Branch">
-            <a href={`${base}/runs?branch=${encodeURIComponent(run.branch)}`} className="mono">
-              {run.branch}
-            </a>
-            {run.prNumber ? <span className="muted"> #{run.prNumber}</span> : null}
-          </Fact>
-          {run.variant ? <Fact label="Variant">{run.variant}</Fact> : null}
-          <Fact label="CI">
-            {ciLabel(run)}
-            {run.ciRunId ? (
-              <>
-                {' · '}
-                {run.ciRunUrl ? (
-                  <a href={run.ciRunUrl} className="run-action" rel="noreferrer">
-                    run {run.ciRunId}
-                  </a>
-                ) : (
-                  <span className="mono">run {run.ciRunId}</span>
-                )}
-              </>
-            ) : null}
-          </Fact>
-          <Fact label="Trigger">{run.trigger.replace(/_/g, ' ')}</Fact>
-          {run.shardIndex ? (
-            <Fact label="Shard">
-              {run.shardIndex}
-              {run.shardTotal ? ` of ${run.shardTotal}` : ''}
-            </Fact>
-          ) : null}
-          <Fact label="Started (UTC)">{formatWhen(run.startedAt)}</Fact>
-          <Fact label="Duration">
-            {run.durationEstimated ? (
-              <span title={ESTIMATED_DURATION_HINT}>~{formatRunDuration(run.durationMs)}</span>
-            ) : (
-              formatRunDuration(run.durationMs)
-            )}
-          </Fact>
-        </dl>
-      </div>
-
       <div className="run-verdict" data-tone={verdict.tone}>
         <strong>{verdict.headline}.</strong> {verdict.reason}
       </div>
-
-      {run.counts.total > 0 ? (
-        <section className="card run-card" aria-labelledby="run-counts">
-          <h2 className="run-group-title" id="run-counts">
-            What the counts mean
-          </h2>
-          <ul className="run-counts">
-            {counts.map((entry) => (
-              <li key={entry.key} className="run-count">
-                <span className={`run-count-value ${COUNT_TONE[entry.key]}`}>
-                  {entry.value.toLocaleString('en')}
-                </span>
-                <span className="run-count-label">{entry.label}</span>
-                <span className="muted run-count-meaning">{entry.meaning}</span>
-              </li>
-            ))}
-          </ul>
-          <p className="muted run-bound" style={{ marginBottom: 0 }}>
-            Each number counts attempts, as the runs list does, so a test retried twice counts three
-            times.
-          </p>
-        </section>
-      ) : null}
 
       {massSetAside > 0 ? (
         <div className="run-set-aside-box">
@@ -382,28 +443,142 @@ export default async function RunPage({
         </div>
       ) : null}
 
-      <Group
-        title="Failed"
-        tests={tests.failed}
-        view={view}
-        runId={run.id}
-        note={
-          sharedSetAside > 0 ? (
-            <p className="run-set-aside run-group-note">
-              <span className="reason-code">{SET_ASIDE_REASON.shared.code}</span>
-              <span>
-                {sharedSetAside === 1
-                  ? '1 of these failures is'
-                  : `${sharedSetAside.toLocaleString('en')} of these failures are`}{' '}
-                not counted towards a flaky score. Each says why.
-              </span>
-            </p>
-          ) : undefined
-        }
-      />
-      <Group title="Flaky" tests={tests.flaky} view={view} runId={run.id} />
-      <Group title="Skipped" tests={tests.skipped} view={view} runId={run.id} />
-      <Group title="Passed" tests={tests.passed} view={view} runId={run.id} collapsed />
+      <div className="run-layout">
+        <div className="run-aside">
+          {run.counts.total > 0 ? (
+            <section className="card run-card" aria-labelledby="run-counts">
+              <h2 className="run-group-title" id="run-counts">
+                What the counts mean
+              </h2>
+              <OutcomeBar counts={run.counts} />
+              <ul className="run-counts">
+                {counts.map((entry) => (
+                  <li key={entry.key} className="run-count">
+                    <span className={`run-count-value ${COUNT_TONE[entry.key]}`}>
+                      {entry.value.toLocaleString('en')}
+                    </span>
+                    <span className="run-count-label">{entry.label}</span>
+                    <span className="muted run-count-meaning">{entry.meaning}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="muted run-bound" style={{ marginBottom: 0 }}>
+                Each number counts attempts, as the runs list does, so a test retried twice counts
+                three times.
+              </p>
+            </section>
+          ) : null}
+
+          <div className="card run-card">
+            <dl className="run-facts">
+              <Fact label="Status">
+                <span className="status">
+                  <span className={`dot ${runStatusDot(run.status)}`} />
+                  {run.status}
+                </span>
+              </Fact>
+              <Fact label="Commit">
+                <span className="mono" title={run.commitSha}>
+                  {run.commitSha.slice(0, 7)}
+                </span>
+              </Fact>
+              <Fact label="Branch">
+                <AppLink
+                  href={`${base}/runs?branch=${encodeURIComponent(run.branch)}`}
+                  className="mono"
+                >
+                  {run.branch}
+                </AppLink>
+                {run.prNumber ? <span className="muted"> #{run.prNumber}</span> : null}
+              </Fact>
+              {run.variant ? <Fact label="Variant">{run.variant}</Fact> : null}
+              <Fact label="CI">
+                {ciLabel(run)}
+                {run.ciRunId ? (
+                  <>
+                    {' · '}
+                    {run.ciRunUrl ? (
+                      <a href={run.ciRunUrl} className="run-action" rel="noreferrer">
+                        run {run.ciRunId}
+                      </a>
+                    ) : (
+                      <span className="mono">run {run.ciRunId}</span>
+                    )}
+                  </>
+                ) : null}
+              </Fact>
+              <Fact label="Trigger">{run.trigger.replace(/_/g, ' ')}</Fact>
+              {run.shardIndex ? (
+                <Fact label="Shard">
+                  {run.shardIndex}
+                  {run.shardTotal ? ` of ${run.shardTotal}` : ''}
+                </Fact>
+              ) : null}
+              <Fact label="Started (UTC)">{formatWhen(run.startedAt)}</Fact>
+              <Fact label="Duration">
+                {run.durationEstimated ? (
+                  <span title={ESTIMATED_DURATION_HINT}>~{formatRunDuration(run.durationMs)}</span>
+                ) : (
+                  formatRunDuration(run.durationMs)
+                )}
+              </Fact>
+            </dl>
+          </div>
+        </div>
+        <div className="run-main">
+          {present.length > 0 ? (
+            <div className="toolbar" data-live="">
+              <FilterTabs label="Outcome of the test" tabs={tabs} chosen={show ?? 'all'} />
+              <SearchField
+                label="Find a test or an error"
+                value={text}
+                keep={show ? { show } : {}}
+              />
+            </div>
+          ) : null}
+          {nothingFound ? (
+            <div className="card">
+              <div className="empty">
+                <p>No test of this run matches.</p>
+                <p>
+                  <AppLink href={`${base}/runs/${run.id}`} className="link">
+                    Show every test
+                  </AppLink>
+                </p>
+              </div>
+            </div>
+          ) : null}
+          <FailedGroup
+            clusters={clusters}
+            total={failedTests.length}
+            view={view}
+            runId={run.id}
+            note={
+              sharedSetAside > 0 ? (
+                <p className="run-set-aside run-group-note">
+                  <span className="reason-code">{SET_ASIDE_REASON.shared.code}</span>
+                  <span>
+                    {sharedSetAside === 1
+                      ? '1 of these failures is'
+                      : `${sharedSetAside.toLocaleString('en')} of these failures are`}{' '}
+                    not counted towards a flaky score. Each says why.
+                  </span>
+                </p>
+              ) : undefined
+            }
+          />
+          <Group title="Flaky" tests={wanted('flaky')} view={view} runId={run.id} />
+          <Group title="Skipped" tests={wanted('skipped')} view={view} runId={run.id} />
+          <Group
+            title="Passed"
+            tests={wanted('passed')}
+            view={view}
+            runId={run.id}
+            collapsed
+            open={show === 'passed' || text !== ''}
+          />
+        </div>
+      </div>
     </>
   )
 }

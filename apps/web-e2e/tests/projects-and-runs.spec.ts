@@ -68,7 +68,54 @@ test('a branch filters the runs to that branch and can be cleared', async ({ pag
   await expect(runs.getByRole('link', { name: /^feat\// }).first()).toBeVisible()
 })
 
-for (const query of ['cursor=foo', 'cursor=a&cursor=b', 'branch=a&branch=b', 'branch=%00']) {
+test('a status filters the runs, keeps the branch and has a page of its own', async ({
+  page,
+  seeded,
+}) => {
+  await page.goto(`${seeded.project}/runs?branch=main`)
+  const statuses = page.getByRole('group', { name: 'Status of the run' })
+
+  await statuses.getByRole('link', { name: 'Failed' }).click()
+
+  await expect(page).toHaveURL(/\?branch=main&status=failed$/)
+  await expect(page.getByText('Filtered to main')).toBeVisible()
+  await expect(statuses.getByRole('link', { name: 'Failed' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  )
+  const table = page.getByRole('table')
+  await expect(table.getByRole('cell', { name: 'failed', exact: true }).first()).toBeVisible()
+  await expect(table.getByRole('cell', { name: 'passed', exact: true })).toHaveCount(0)
+
+  await statuses.getByRole('link', { name: 'Running' }).click()
+  await expect(page.getByText('No running runs of main.')).toBeVisible()
+  await page.getByRole('link', { name: 'Show every run' }).click()
+  await expect(page).toHaveURL(`${seeded.project}/runs`)
+})
+
+test('a bar of the chart opens its run', async ({ page, seeded }) => {
+  await page.goto(`${seeded.project}/runs`)
+  const bars = page.getByRole('group', { name: /^Last \d+ runs, oldest first$/ }).getByRole('link')
+  const newest = await page
+    .getByRole('table')
+    .getByRole('link', { name: /^[0-9a-f]{7}$/ })
+    .first()
+    .getAttribute('href')
+
+  await expect(bars.last()).toHaveAccessibleName(/^(passed|failed), .+ on .+, \w{3} \d+, [\d:]+$/)
+  await bars.last().focus()
+  await page.keyboard.press('Enter')
+
+  await expect(page).toHaveURL(newest ?? '')
+})
+
+for (const query of [
+  'status=foo',
+  'cursor=foo',
+  'cursor=a&cursor=b',
+  'branch=a&branch=b',
+  'branch=%00',
+]) {
   test(`the runs page shows the newest runs when the address has ${query}`, async ({
     page,
     seeded,

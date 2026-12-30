@@ -12,6 +12,7 @@ export interface Column {
   detail: string
   height: number | null
   tone?: string
+  marked?: boolean
   href?: string
 }
 
@@ -51,9 +52,10 @@ export const Columns = ({
       <div className="readout">{summary}</div>
       <div
         className="columns-track"
+        data-marks={columns.some(({ marked }) => marked !== undefined)}
         style={{ '--slots': Math.max(slots, columns.length) } as CSSProperties}
       >
-        {columns.map(({ key, value, detail, height, tone, href }, index) => {
+        {columns.map(({ key, value, detail, height, tone, marked, href }, index) => {
           const shared = {
             className: 'column',
             tabIndex: index === reachable ? 0 : -1,
@@ -70,6 +72,7 @@ export const Columns = ({
                   style={{ height: `${height * 100}%`, '--tone': tone } as CSSProperties}
                 />
               )}
+              {marked ? <span className="column-mark" /> : null}
               <Readout value={value} detail={detail} />
             </>
           )

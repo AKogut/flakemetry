@@ -1,6 +1,7 @@
 import './styles/tokens.css'
 import './globals.css'
 import './styles/charts.css'
+import './styles/pages.css'
 
 import type { Metadata, Viewport } from 'next'
 import type { ReactNode } from 'react'
