@@ -152,7 +152,7 @@ describe.skipIf(!hasDb)('teams', () => {
     const teamId = await created(a.orgId, 'QA')
     await addTeamMember(prisma, { orgId: a.orgId, teamId, userId: a.userId })
 
-    await removeMember(prisma, a.orgId, a.userId)
+    await removeMember(prisma, { orgId: a.orgId, userId: a.userId, actorRole: 'owner' })
 
     expect(await prisma.teamMember.count({ where: { teamId } })).toBe(0)
   })

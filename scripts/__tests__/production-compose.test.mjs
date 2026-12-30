@@ -146,3 +146,25 @@ describe('the logs of deploy/compose/docker-compose.yml', () => {
     }
   })
 })
+
+describe('the retention of deploy/compose/docker-compose.yml', () => {
+  const daysFor = (settings) => {
+    const { environment } = render({ ...BASE, ...BUNDLED, ...settings }).services.worker
+    return [
+      environment.FLAKEMETRY_EXECUTION_RETENTION_DAYS,
+      environment.FLAKEMETRY_ARTIFACT_RETENTION_DAYS,
+    ]
+  }
+
+  it('is 90 days for the executions and for their artifacts when nothing is set', () => {
+    assert.deepEqual(daysFor({}), ['90', '90'])
+  })
+
+  it('is off for both with 0', () => {
+    const off = {
+      FLAKEMETRY_EXECUTION_RETENTION_DAYS: '0',
+      FLAKEMETRY_ARTIFACT_RETENTION_DAYS: '0',
+    }
+    assert.deepEqual(daysFor(off), ['0', '0'])
+  })
+})

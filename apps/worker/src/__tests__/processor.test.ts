@@ -1,5 +1,6 @@
-import type { IngestRunBatch } from '@flakemetry/contracts'
-import { createPrismaClient } from '@flakemetry/db'
+import type { IngestRunBatch, JsonRecord } from '@flakemetry/contracts'
+import { hashParams } from '@flakemetry/core'
+import { createPrismaClient, scrubBatch } from '@flakemetry/db'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { createEventBus, type DomainEventMap } from '../events'
@@ -117,6 +118,37 @@ describe.skipIf(!hasDb)('processJob', () => {
     const scrubbed = 'GET https://[REDACTED]@example.com failed for a@example.com'
     expect(stored.errorMessage).toBe(scrubbed)
     expect(stored.spans).toMatchObject([{ error: { message: scrubbed } }])
+  })
+
+  it('keeps the history of a test whose parameters hold a credential', async () => {
+    const ctx = { ...(await seedProject()), now: NOW }
+    const report = (idempotencyKey: string, sets: JsonRecord[]) => {
+      const raw = greenBatch(idempotencyKey)
+      raw.executions = sets.map((params) => ({ ...raw.executions[0]!, params }))
+      return raw
+    }
+    const admin = { user: 'bob', password: 'hunter2' }
+    const guest = { user: 'bob', password: 'letmein' }
+    await processJob(prisma, report('run-of-monday', [admin]), ctx)
+    await prisma.testIdentity.updateMany({ data: { params: admin } })
+
+    await processJob(prisma, scrubBatch(report('run-of-tuesday', [admin, guest])), ctx)
+    await processJob(prisma, scrubBatch(report('run-of-friday', [guest, admin])), ctx)
+
+    const tests = await prisma.testIdentity.findMany({
+      include: { _count: { select: { executions: true } } },
+    })
+    expect(tests.map((test) => [test.paramsHash, test._count.executions]).sort()).toEqual(
+      [
+        [hashParams(admin), 3],
+        [hashParams(guest), 2],
+      ].sort(),
+    )
+    expect(tests.find((test) => test.paramsHash === hashParams(guest))?.params).toEqual({
+      user: 'bob',
+      password: '[REDACTED]',
+      'test.params_hash': hashParams(guest),
+    })
   })
 
   it('materializes a run, executions, one identity and a flaky score', async () => {

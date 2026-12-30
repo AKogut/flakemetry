@@ -1,7 +1,7 @@
 import { redirect } from 'next/navigation'
 
 import { auth } from './auth'
-import type { SessionUser } from './session'
+import { goToSignIn, type SessionUser } from './session'
 import { type ProjectViewer, resolveProjectViewer } from './tenant'
 
 export interface ProjectVisitor extends ProjectViewer {
@@ -21,6 +21,6 @@ export const requireProjectViewer = async (projectId: string): Promise<ProjectVi
     : null
 
   const viewer = await resolveProjectViewer(user?.id ?? null, projectId)
-  if (!viewer) redirect(user ? '/' : '/sign-in')
+  if (!viewer) return user ? redirect('/') : goToSignIn()
   return { ...viewer, user }
 }

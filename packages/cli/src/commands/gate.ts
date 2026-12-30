@@ -1,6 +1,7 @@
 import { type JsonRecord, testLabel } from '@flakemetry/contracts'
 import { describeAnswer, detectCi } from '@flakemetry/sdk'
 
+import { printable, printableJson, printableLines } from '../printable'
 import type { CommandModule } from '../registry'
 import { askServer, NOT_FROM_FLAKEMETRY, readAnswer } from '../server-request'
 
@@ -181,10 +182,10 @@ const verdictOf = (gate: Gate): string => {
 export const renderGate = (gate: Gate): string => {
   const verdict = verdictOf(gate)
   const counts = `${gate.newFailures} new failure(s), ${gate.knownFlakes} known flake(s)`
-  const summary = `flakemetry: gate ${verdict} against ${gate.baseBranch} — ${counts}`
+  const summary = `flakemetry: gate ${verdict} against ${printable(gate.baseBranch)} — ${counts}`
   const rows = gate.tests.map((test) => {
     const score = typeof test.score === 'number' ? test.score.toFixed(2) : ' n/a'
-    return `  ${labelOf(test)}  ${score}  ${testLabel(test)}  ${test.filePath}`
+    return printable(`  ${labelOf(test)}  ${score}  ${testLabel(test)}  ${test.filePath}`)
   })
   return [summary, ...rows].join('\n')
 }
@@ -222,7 +223,7 @@ const refused = (message: string): GateResult => ({
 const incomplete = (gate: Gate, missing: string): string => {
   const subject = gate.verdict === 'block' ? 'the verdict is incomplete' : 'no gate verdict'
   const hint = gate.progress?.waiting ? ' (raise --retries to wait longer)' : ''
-  return `flakemetry: ${subject} — ${missing}${hint}\n`
+  return `flakemetry: ${subject} — ${printable(missing)}${hint}\n`
 }
 
 export const runGate = async (params: GateParams): Promise<GateResult> => {
@@ -242,7 +243,7 @@ export const runGate = async (params: GateParams): Promise<GateResult> => {
   const noVerdict = (reason: string, hint?: string): GateResult => ({
     exitCode: params.failOnError ? 1 : 0,
     stdout: '',
-    stderr: `flakemetry: no gate verdict — ${reason}${hint ? ` (${hint})` : ''}\n`,
+    stderr: `flakemetry: no gate verdict — ${printable(reason)}${hint ? ` (${hint})` : ''}\n`,
   })
 
   if (!params.endpoint || !params.token) {
@@ -276,9 +277,9 @@ export const runGate = async (params: GateParams): Promise<GateResult> => {
   if (!outcome.ok) return noVerdict(outcome.reason, outcome.hint)
 
   const stdout = params.json
-    ? JSON.stringify(outcome.gate, null, 2)
+    ? printableJson(outcome.gate, 2)
     : params.markdown
-      ? outcome.markdown
+      ? printableLines(outcome.markdown)
       : renderGate(outcome.gate)
   const isBlocked = outcome.gate.verdict === 'block'
   const missing = missingFrom(outcome.gate)

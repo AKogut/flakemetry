@@ -5,6 +5,7 @@ import type { ReactNode } from 'react'
 import { Brand } from '@/components/brand'
 import { ProjectNav, type ProjectSection } from '@/components/project-nav'
 import { QuickSearch } from '@/components/quick-search'
+import { SignInLink } from '@/components/sign-in-link'
 import { SignOutButton } from '@/components/sign-out-button'
 import { ThemeSwitch } from '@/components/theme-switch'
 import { sectionPath } from '@/lib/open-section'
@@ -93,7 +94,7 @@ export default async function ProjectLayout({
           <div className="user">
             <div>Public project, read only</div>
             <ThemeSwitch stored={theme} />
-            <a href="/sign-in">Sign in</a>
+            <SignInLink />
           </div>
         )}
       </aside>

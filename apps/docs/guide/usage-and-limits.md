@@ -12,7 +12,8 @@ Flakemetry costs money in two places: model tokens for root-cause analysis, and 
 | Limit | Value | What happens past it |
 | --- | --- | --- |
 | One request, counted after decompression | 8 MB | The server answers `413`. The reporters and the CLI [cut a larger run](/guide/reporters#large-runs) into several requests |
-| Executions in one stored run | 5,000 | A longer run is stored in parts that share one CI run |
+| The time one request takes to arrive | 2 minutes | The server ends it, over HTTP with `408`. The reporters and the CLI give up earlier, after 30 seconds |
+| Executions in one stored run | 5,000 | A longer run from a reporter, the CLI, a JUnit report or an OpenTelemetry exporter is stored in parts that share one CI run. One test may have at most 5,000 attempts in a run. A longer batch sent to `/v1/ingest` directly is answered `400` |
 | Spans in one OpenTelemetry trace | 100,000 | The reporters and the CLI store a larger run in parts. From any other exporter the spans past the limit are refused |
 | Steps kept for one test | 500 | The rest are left out, the deepest first |
 | The name of a test, its suite and its file | 1,000 bytes each | A longer name is stored cut, with `…` and eight characters that tell it from others with the same start. The history of the test is not affected |
@@ -41,7 +42,7 @@ Trends, suite health and the cost-of-flakiness panel read the rollups, so trimmi
 
 | Policy field | Environment variable | Effect |
 | --- | --- | --- |
-| Daily LLM token budget | `FLAKEMETRY_AI_DAILY_TOKEN_BUDGET` | Root-cause analysis pauses for the rest of the UTC day once it is spent. Every answer counts, also one that cannot be read. `0` turns analysis off. The `ai_budget_spent` notification says so when it happens |
+| Daily LLM token budget | `FLAKEMETRY_AI_DAILY_TOKEN_BUDGET` | Root-cause analysis pauses for the rest of the UTC day once it is spent, or once the next request needs more than what is left. Every answer counts, also one that cannot be read. A request larger than the whole budget is [never sent](/concepts/ai-rca#budget-gated-and-provider-agnostic). `0` turns analysis off. The `ai_budget_spent` notification says so when it happens |
 | Most executions to keep | `FLAKEMETRY_STORAGE_MAX_EXECUTIONS` | The worker deletes the oldest raw executions beyond the cap. `0` means no cap |
 | Most artifact storage (MB) | `FLAKEMETRY_STORAGE_MAX_ARTIFACT_MB` | The worker deletes the oldest artifacts beyond the cap. `0` means no cap |
 

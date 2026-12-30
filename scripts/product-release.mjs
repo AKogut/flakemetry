@@ -19,6 +19,9 @@ const newestFirst = (a, b) => {
   return position === -1 ? 0 : right[position] - left[position]
 }
 
+export const productReleases = (tags) =>
+  tags.filter(({ name }) => PRODUCT_TAG.test(name)).sort(newestFirst)
+
 const freeName = (day, taken) => {
   const base = `v${day.toISOString().slice(0, 10).replaceAll('-', '.')}`
   let name = base
@@ -27,7 +30,7 @@ const freeName = (day, taken) => {
 }
 
 export const planRelease = ({ commit, tags, day, requested, isAncestor, versionsAt }) => {
-  const releases = tags.filter(({ name }) => PRODUCT_TAG.test(name)).sort(newestFirst)
+  const releases = productReleases(tags)
   const existing = releases.find((release) => release.commit === commit)
   const others = releases.filter((release) => release.commit !== commit)
   const previous = others.find((release) => isAncestor(release.commit, commit))
@@ -78,6 +81,7 @@ export const gitRepository = (cwd) => {
   const git = (...args) =>
     execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] })
   return {
+    head: () => git('rev-parse', 'HEAD').trim(),
     tags: () =>
       git('for-each-ref', '--format=%(refname:strip=2) %(objectname) %(*objectname)', 'refs/tags')
         .split('\n')

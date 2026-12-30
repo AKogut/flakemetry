@@ -49,6 +49,9 @@ const gitlab = (response?: unknown) => {
   return { calls, tracker: gitlabWith(fetchImpl) }
 }
 
+const github = (fetchImpl?: typeof fetch) =>
+  createGithubTracker({ repository: 'acme/web', token: 'ghp_x', fetchImpl })
+
 describe('the GitLab tracker', () => {
   it('creates an issue, addressing the project by its encoded path', async () => {
     const { calls, tracker } = gitlab({ iid: 42, id: 9001, web_url: 'https://gitlab.com/i/42' })
@@ -129,9 +132,6 @@ describe('the GitLab tracker', () => {
 })
 
 describe('whose an issue is', () => {
-  const github = (fetchImpl?: typeof fetch) =>
-    createGithubTracker({ repository: 'acme/web', token: 'ghp_x', fetchImpl })
-
   it.each([
     ['https://github.com/acme/web/issues/12', true],
     ['https://github.com/Acme/Web/issues/12', true],
@@ -266,6 +266,64 @@ describe('a tracker that does not answer', () => {
     } finally {
       timeout.mockRestore()
     }
+  })
+})
+
+describe('a tracker that answers with a redirect', () => {
+  const redirecting = (hops: Record<string, string>, status: number) => {
+    const calls: { url: string; init: RequestInit }[] = []
+    const fetchImpl = (async (url: string, init: RequestInit) => {
+      calls.push({ url, init })
+      const location = hops[url]
+      return location
+        ? new Response('{}', { status, headers: { location } })
+        : new Response(JSON.stringify({ number: 7, html_url: 'https://github.com/i/7' }))
+    }) as unknown as typeof fetch
+    return { calls, fetchImpl }
+  }
+  const ISSUES = 'https://api.github.com/repos/acme/web/issues'
+
+  it('files the issue in a repository that was renamed', async () => {
+    const renamed = 'https://api.github.com/repositories/70107786/issues'
+    const { calls, fetchImpl } = redirecting({ [ISSUES]: renamed }, 307)
+
+    const issue = await github(fetchImpl).create({ title: 'flaky', body: 'why', labels: [] })
+
+    expect(issue.externalId).toBe('7')
+    expect(calls.map(({ url }) => url)).toEqual([ISSUES, renamed])
+    expect(calls[1]?.init).toEqual(calls[0]?.init)
+    expect(calls[1]?.init).toMatchObject({ method: 'POST', redirect: 'manual' })
+  })
+
+  it.each([301, 302, 307, 308])('reads from there too, after a %i', async (status) => {
+    const { calls, fetchImpl } = redirecting(
+      { [`${ISSUES}/7`]: '/repositories/70107786/issues/7' },
+      status,
+    )
+
+    expect(await github(fetchImpl).find('7')).toMatchObject({ externalId: '7' })
+    expect(calls[1]?.url).toBe('https://api.github.com/repositories/70107786/issues/7')
+  })
+
+  it.each([
+    ['GitHub', `${ISSUES}/7`, (fetchImpl: typeof fetch) => github(fetchImpl)],
+    ['GitLab', `${PROJECT}/issues/7`, (fetchImpl: typeof fetch) => gitlabWith(fetchImpl)],
+  ])('keeps the token of %s to its server, and says so', async (_name, url, trackerOf) => {
+    for (const location of ['https://login.example.com/x', url.replace('https:', 'http:')]) {
+      const { calls, fetchImpl } = redirecting({ [url]: location }, 307)
+
+      await expect(trackerOf(fetchImpl).find('7')).rejects.toThrow(
+        `307, the server sends to ${new URL(location).origin}, and the token is not sent`,
+      )
+      expect(calls).toHaveLength(1)
+    }
+  })
+
+  it('stops after three', async () => {
+    const { calls, fetchImpl } = redirecting({ [`${ISSUES}/7`]: `${ISSUES}/7` }, 301)
+
+    await expect(github(fetchImpl).find('7')).rejects.toThrow('301, more than 3 redirects')
+    expect(calls).toHaveLength(4)
   })
 })
 

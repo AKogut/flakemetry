@@ -24,6 +24,7 @@ const describe = (violation: Violation): string =>
     .join(', ')}`
 
 export const expectNoBlockingViolations = async (page: Page, pageName: string): Promise<void> => {
+  await expect(page).toHaveTitle(/\S/)
   const { violations } = await new AxeBuilder({ page }).analyze()
   const blocking = violations.filter((violation) => BLOCKING_IMPACTS.has(violation.impact ?? ''))
   const known = KNOWN_VIOLATIONS.filter((entry) => entry.page === pageName)

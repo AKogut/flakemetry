@@ -4,9 +4,11 @@ import {
   ciProviderSchema,
   commitShaSchema,
   jsonRecordSchema,
+  LAST_STORED_DATE,
   runStatusSchema,
   runTriggerSchema,
   semverSchema,
+  storableDateSchema,
   storableTextSchema,
   testStatusSchema,
   timestampSchema,
@@ -22,21 +24,9 @@ export const MAX_DURATION_MS = MAX_STORED_INTEGER
 
 const DURATION_LIMIT = `a duration can be at most ${MAX_DURATION_MS} ms, about 24.8 days`
 
-const storedInteger = z
-  .number()
-  .int()
-  .max(MAX_STORED_INTEGER, `a number can be at most ${MAX_STORED_INTEGER}`)
+export const NUMBER_LIMIT = `a number can be at most ${MAX_STORED_INTEGER}`
 
-const FIRST_STORED_DATE = Date.parse('0001-01-01T00:00:00.000Z')
-const LAST_STORED_DATE = Date.parse('9999-12-31T23:59:59.999Z')
-
-export const isStorableDate = (date: Date): boolean =>
-  date.getTime() >= FIRST_STORED_DATE && date.getTime() <= LAST_STORED_DATE
-
-const storedDate = timestampSchema.refine(
-  isStorableDate,
-  'a date has to be between the years 1 and 9999',
-)
+const storedInteger = z.number().int().max(MAX_STORED_INTEGER, NUMBER_LIMIT)
 
 const FIRST_REAL_DATE = Date.parse('2000-01-01T00:00:00.000Z')
 const CLOCK_ERROR_MS = 24 * 60 * 60 * 1000
@@ -186,7 +176,7 @@ const acceptedExecutionSchema = z.object({
   status: testStatusSchema,
   attempt: storedInteger.min(1).default(1),
   retryOfIndex: z.number().int().nonnegative().nullish(),
-  startedAt: storedDate,
+  startedAt: storableDateSchema,
   durationMs: z.number().int().nonnegative().max(MAX_DURATION_MS, DURATION_LIMIT),
   error: ingestErrorSchema.nullish(),
   artifacts: z.array(artifactRefSchema).nullish(),
@@ -200,8 +190,8 @@ export const ingestExecutionSchema = acceptedExecutionSchema.extend({ startedAt:
 
 const acceptedRunFields = z.object({
   status: runStatusSchema,
-  startedAt: storedDate,
-  finishedAt: storedDate.nullish(),
+  startedAt: storableDateSchema,
+  finishedAt: storableDateSchema.nullish(),
   traceId: z.string().min(1).nullish(),
 })
 
@@ -228,6 +218,10 @@ export const acceptedRunBatchSchema = z.object({
   resource: ingestResourceSchema,
   run: withStorablePeriod(acceptedRunFields),
   executions: z.array(acceptedExecutionSchema).max(MAX_EXECUTIONS_PER_BATCH),
+})
+
+export const assembledRunSchema = acceptedRunBatchSchema.extend({
+  executions: z.array(acceptedExecutionSchema),
 })
 
 export const ingestRunBatchSchema = acceptedRunBatchSchema.extend({

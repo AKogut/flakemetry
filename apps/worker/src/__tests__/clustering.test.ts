@@ -4,7 +4,11 @@ import { errorTokens } from '@flakemetry/core'
 import { createPrismaClient } from '@flakemetry/db'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 
-import { backfillSignatureClusters, findClusterCandidates } from '../clustering'
+import {
+  backfillSignatureClusters,
+  findClusterCandidates,
+  refreshAsciiOnlyTokens,
+} from '../clustering'
 
 const hasDb = Boolean(process.env.DATABASE_URL)
 const prisma = createPrismaClient()
@@ -198,6 +202,48 @@ describe.skipIf(!hasDb)('backfillSignatureClusters', () => {
       select: { tokens: true },
     })
     expect([...stored.tokens].sort()).toEqual([...errorTokens(message)].sort())
+  })
+
+  it('reads the words of old signatures again when their letters were left out', async () => {
+    const tenant = await seed()
+    const stale = async (hash: string, message: string, tokens: string[]) => {
+      const { id } = await signature(tenant, hash, message)
+      await prisma.errorSignature.update({ where: { id }, data: { tokens } })
+      return id
+    }
+    const ukrainian = 'Error: кнопку оплати не знайдено'
+    const german = 'Schaltfläche für Überweisung nicht verfügbar'
+    const ids = [
+      await stale('uk', ukrainian, ['error']),
+      await stale('de', german, ['schaltfl', 'che', 'berweisung', 'nicht', 'verf', 'gbar']),
+    ]
+    const english = await stale('en', 'suite › “pay” is not visible…', ['kept', 'untouched'])
+    expect(await refreshAsciiOnlyTokens(prisma)).toBe(2)
+
+    const tokensOf = async (id: string) =>
+      (await prisma.errorSignature.findUniqueOrThrow({ where: { id } })).tokens.sort()
+    expect(await tokensOf(ids[0]!)).toEqual([...errorTokens(ukrainian)].sort())
+    expect(await tokensOf(ids[1]!)).toEqual([...errorTokens(german)].sort())
+    expect(await tokensOf(english)).toEqual(['kept', 'untouched'])
+    expect(await refreshAsciiOnlyTokens(prisma)).toBe(0)
+  })
+
+  it('leaves the group of an old signature as it is when it reads the words again', async () => {
+    const tenant = await seed()
+    const cluster = await prisma.errorCluster.create({
+      data: { ...tenant, label: 'pay', firstSeenAt: NOW, lastSeenAt: NOW },
+    })
+    const { id } = await signature(tenant, 'uk', 'Error: кнопку оплати не знайдено')
+    await prisma.errorSignature.update({
+      where: { id },
+      data: { tokens: ['error'], clusterId: cluster.id },
+    })
+
+    expect(await backfillSignatureClusters(prisma, { now: NOW })).toBe(0)
+    expect(await prisma.errorSignature.findUniqueOrThrow({ where: { id } })).toMatchObject({
+      clusterId: cluster.id,
+      tokens: ['error', 'кнопку', 'оплати', 'знайдено'],
+    })
   })
 
   it('is idempotent — a second pass assigns nothing and creates no extra clusters', async () => {

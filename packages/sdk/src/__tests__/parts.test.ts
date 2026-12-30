@@ -1,7 +1,13 @@
 import { type IngestRunBatch, MAX_EXECUTIONS_PER_BATCH } from '@flakemetry/contracts'
 import { describe, expect, it } from 'vitest'
 
-import { fitIdempotencyKey, planParts, splitBatch, type SplittableRun } from '../parts'
+import {
+  fitIdempotencyKey,
+  planParts,
+  splitBatch,
+  splitForStorage,
+  type SplittableRun,
+} from '../parts'
 
 type Attempt = SplittableRun['executions'][number]
 
@@ -122,30 +128,30 @@ describe('planParts', () => {
   })
 })
 
-describe('splitBatch', () => {
-  const batch = (executions: readonly Attempt[]): IngestRunBatch => ({
-    contractVersion: '0.1.0',
-    idempotencyKey: 'gh-9000001-1',
-    resource: {
-      ciProvider: 'github_actions',
-      commitSha: 'a1b2c3d',
-      branch: 'main',
-      trigger: 'push',
-      shardIndex: 2,
-      shardTotal: 4,
-    },
-    run: { status: 'passed', startedAt: new Date(0) },
-    executions: executions.map((execution, index) => ({
-      filePath: 'a.spec.ts',
-      suite: '',
-      title: `test ${index}`,
-      attempt: 1,
-      startedAt: new Date(0),
-      durationMs: 1,
-      ...execution,
-    })),
-  })
+const batch = (executions: readonly Attempt[]): IngestRunBatch => ({
+  contractVersion: '0.1.0',
+  idempotencyKey: 'gh-9000001-1',
+  resource: {
+    ciProvider: 'github_actions',
+    commitSha: 'a1b2c3d',
+    branch: 'main',
+    trigger: 'push',
+    shardIndex: 2,
+    shardTotal: 4,
+  },
+  run: { status: 'passed', startedAt: new Date(0) },
+  executions: executions.map((execution, index) => ({
+    filePath: 'a.spec.ts',
+    suite: '',
+    title: `test ${index}`,
+    attempt: 1,
+    startedAt: new Date(0),
+    durationMs: 1,
+    ...execution,
+  })),
+})
 
+describe('splitBatch', () => {
   it('points a retry at its first attempt by the place it has in the part', () => {
     const { parts } = splitBatch(
       batch([passed, passed, { status: 'fail' }, { status: 'flaky', retryOfIndex: 2 }]),
@@ -166,6 +172,37 @@ describe('splitBatch', () => {
       [2, 4],
       [2, 4],
     ])
+  })
+})
+
+describe('splitForStorage', () => {
+  it('leaves a run within the limit as it is', () => {
+    const whole = batch(Array.from({ length: MAX_EXECUTIONS_PER_BATCH }, () => passed))
+    expect(splitForStorage(whole)).toEqual([whole])
+  })
+
+  it('cuts a larger run into parts of one CI run that can all be stored', () => {
+    const parts = splitForStorage(
+      batch(Array.from({ length: MAX_EXECUTIONS_PER_BATCH * 2 + 1 }, () => passed)),
+    )
+    expect(parts.map(({ executions }) => executions.length)).toEqual([
+      MAX_EXECUTIONS_PER_BATCH,
+      MAX_EXECUTIONS_PER_BATCH,
+      1,
+    ])
+    expect(new Set(parts.map(({ resource }) => resource.ciRunId))).toEqual(
+      new Set(['gh-9000001-1']),
+    )
+  })
+
+  it('refuses one test with more attempts than can be stored', () => {
+    const retries = Array.from({ length: MAX_EXECUTIONS_PER_BATCH }, () => ({
+      ...passed,
+      retryOfIndex: 0,
+    }))
+    expect(() => splitForStorage(batch([passed, ...retries]))).toThrow(
+      'one test has more than 5000 attempts, which is the most that can be stored',
+    )
   })
 })
 

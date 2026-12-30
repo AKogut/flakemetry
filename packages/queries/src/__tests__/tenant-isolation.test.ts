@@ -25,7 +25,13 @@ import { getParamBuckets } from '../params'
 import { listPluginSignals } from '../plugins'
 import { getEffectiveProjectPolicy, listPolicyChanges } from '../policy'
 import { setQuarantine } from '../quarantine'
-import { analysedExecutionIds, getExecutionRca, getRca, shownReportIds } from '../rca'
+import {
+  analysedExecutionIds,
+  getExecutionRca,
+  getMissingAnalysis,
+  getRca,
+  shownReportIds,
+} from '../rca'
 import { planHistoricalRestitch } from '../restitch'
 import { loadPassedElsewhere, loadRunFailures } from '../run-failures'
 import { getRun, listRuns } from '../runs'
@@ -485,6 +491,39 @@ describe.skipIf(!hasDb)('tenant isolation', { timeout: 180_000 }, () => {
       expect((await getExecutionRca(prisma, c.projectId, c.executionId, 50))?.report.id).toBe(
         c.reportId,
       )
+    })
+
+    it('the reason for a missing analysis is found only inside the same project', async () => {
+      const e = await seedTenant('e')
+      const refused = await prisma.errorSignature.create({
+        data: {
+          orgId: e.orgId,
+          projectId: e.projectId,
+          normalizedHash: 'refused',
+          sampleMessage: 'too long',
+          stackTemplate: '',
+          refusedRequests: 1,
+          refusedBy: 'their-model',
+        },
+      })
+      const failed = await prisma.testExecution.create({
+        data: {
+          orgId: e.orgId,
+          projectId: e.projectId,
+          runId: e.runId,
+          testIdentityId: e.identityId,
+          errorSignatureId: refused.id,
+          ordinal: 1,
+          status: 'fail',
+          attempt: 1,
+          durationMs: 100,
+          startedAt: NOW,
+          errorMessage: 'too long',
+        },
+      })
+
+      expect(await getMissingAnalysis(prisma, e.projectId, failed.id)).not.toBeNull()
+      expect(await getMissingAnalysis(prisma, a.projectId, failed.id)).toBeNull()
     })
 
     it('a tracker candidate takes no analysis from another project', async () => {

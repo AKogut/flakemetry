@@ -5,11 +5,13 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 
 import {
   acceptInvitation,
+  changeMemberRole,
   createInvitation,
   findInvitationByHash,
   INVITATION_TTL_MS,
-  listInvitations,
   listMembers,
+  listPendingInvitations,
+  removeMember,
   revokeInvitation,
 } from '../members'
 
@@ -37,6 +39,10 @@ const invite = async (orgId: string, invitedBy: string, role: 'admin' | 'member'
   return { raw, id }
 }
 
+afterAll(async () => {
+  await prisma.$disconnect()
+})
+
 describe.skipIf(!hasDb)('invitations', () => {
   beforeEach(async () => {
     await prisma.membership.deleteMany()
@@ -44,10 +50,6 @@ describe.skipIf(!hasDb)('invitations', () => {
     await prisma.project.deleteMany()
     await prisma.org.deleteMany()
     await prisma.user.deleteMany()
-  })
-
-  afterAll(async () => {
-    await prisma.$disconnect()
   })
 
   it('stores only the hash, never the link', async () => {
@@ -125,18 +127,47 @@ describe.skipIf(!hasDb)('invitations', () => {
     expect(outcome).toMatchObject({ status: 'rejected', reason: 'unknown' })
   })
 
-  it('does not add a second membership for someone already in the workspace', async () => {
-    const { orgId, ownerId } = await seed()
+  it('is not used up by someone already in the workspace', async () => {
+    const { orgId, ownerId, inviteeId } = await seed()
     const { raw } = await invite(orgId, ownerId)
 
     const outcome = await acceptInvitation(prisma, { tokenHash: hashToken(raw), userId: ownerId })
 
     expect(outcome).toMatchObject({ status: 'already-a-member' })
     expect(await listMembers(prisma, orgId)).toHaveLength(1)
-    // Consumed anyway: it was meant for this person, and leaving it live would let it be
-    // reused by whoever else has the link.
-    const invitations = await listInvitations(prisma, orgId)
-    expect(invitations[0]?.state).toBe('accepted')
+    expect(await listPendingInvitations(prisma, orgId)).toHaveLength(1)
+    expect(
+      await acceptInvitation(prisma, { tokenHash: hashToken(raw), userId: inviteeId }),
+    ).toMatchObject({ status: 'joined' })
+  })
+
+  it('lets one of several people in when they join at the same time', async () => {
+    const { orgId, ownerId } = await seed()
+    const { raw } = await invite(orgId, ownerId)
+    const people = await Promise.all(
+      Array.from({ length: 5 }, () => prisma.user.create({ data: { name: 'Someone' } })),
+    )
+
+    const outcomes = await Promise.all(
+      people.map(({ id }) => acceptInvitation(prisma, { tokenHash: hashToken(raw), userId: id })),
+    )
+
+    expect(outcomes.filter(({ status }) => status === 'joined')).toHaveLength(1)
+    expect(await listMembers(prisma, orgId)).toHaveLength(2)
+  })
+
+  it('is listed while it waits, however many came after it', async () => {
+    const { orgId, ownerId } = await seed()
+    const { id } = await invite(orgId, ownerId)
+    for (let index = 0; index < 50; index += 1) {
+      const newer = await invite(orgId, ownerId)
+      await revokeInvitation(prisma, orgId, newer.id)
+    }
+
+    expect((await listPendingInvitations(prisma, orgId)).map((row) => row.id)).toEqual([id])
+    expect(
+      await listPendingInvitations(prisma, orgId, new Date(Date.now() + INVITATION_TTL_MS + 1000)),
+    ).toEqual([])
   })
 
   it('cancelling an already accepted invitation changes nothing', async () => {
@@ -163,5 +194,50 @@ describe.skipIf(!hasDb)('invitations', () => {
     const found = await findInvitationByHash(prisma, hashToken(raw))
 
     expect(found).toMatchObject({ orgName: 'Acme', role: 'admin', state: 'pending' })
+  })
+})
+
+describe.skipIf(!hasDb)('the owners of a workspace', () => {
+  const OWNERS = 6
+
+  const seedOwners = async () => {
+    const org = await prisma.org.create({
+      data: {
+        name: 'Acme',
+        slug: `owners-${randomUUID().slice(0, 8)}`,
+        memberships: {
+          create: Array.from({ length: OWNERS }, () => ({
+            role: 'owner' as const,
+            user: { create: { name: 'Owner' } },
+          })),
+        },
+      },
+      select: { id: true, memberships: { select: { userId: true } } },
+    })
+    await Promise.all(
+      Array.from({ length: OWNERS }, () => prisma.$executeRaw`SELECT pg_sleep(0.05)`),
+    )
+    return { orgId: org.id, userIds: org.memberships.map(({ userId }) => userId) }
+  }
+
+  it.each([
+    ['leave', removeMember],
+    [
+      'step down',
+      (client: typeof prisma, target: Parameters<typeof removeMember>[1]) =>
+        changeMemberRole(client, { ...target, newRole: 'member' }),
+    ],
+  ])('keep one of them when all %s at the same time', async (_what, act) => {
+    const { orgId, userIds } = await seedOwners()
+
+    const outcomes = await Promise.all(
+      userIds.map((userId) => act(prisma, { orgId, userId, actorRole: 'owner' })),
+    )
+
+    expect(outcomes.filter(({ status }) => status === 'changed')).toHaveLength(OWNERS - 1)
+    expect(outcomes.filter(({ status }) => status === 'refused')).toEqual([
+      { status: 'refused', reason: 'last-owner' },
+    ])
+    expect(await prisma.membership.count({ where: { orgId, role: 'owner' } })).toBe(1)
   })
 })

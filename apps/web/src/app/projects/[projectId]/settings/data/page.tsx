@@ -2,6 +2,7 @@ import type { RetentionWindow } from '@flakemetry/contracts'
 import { getPrismaClient } from '@flakemetry/db'
 import {
   canManage,
+  findQueuedErasure,
   formatBytes,
   getEffectiveProjectPolicy,
   getProjectUsage,
@@ -62,10 +63,11 @@ export default async function DataPage({
 
   const isOwner = project.role === 'owner'
   const showReason = canManage(project.role)
-  const pendingErasure = requests.some(
-    (request) =>
-      request.kind === 'erasure' && (request.status === 'pending' || request.status === 'running'),
-  )
+  const queuedErasure = await findQueuedErasure(prisma, {
+    kind: 'project',
+    id: project.id,
+    orgId: project.orgId,
+  })
 
   return (
     <>
@@ -74,7 +76,7 @@ export default async function DataPage({
         Export everything this project holds, see how long it is kept, and delete it for good.
       </p>
 
-      {requested === 'project' ? (
+      {requested === 'project' && queuedErasure ? (
         <div className="card" style={{ marginBottom: '1.25rem', borderColor: 'var(--accent)' }}>
           <strong>Deletion requested.</strong> The ingest tokens for this project are revoked
           already, so nothing new can arrive. The worker erases the rest within a minute and records
@@ -155,9 +157,9 @@ export default async function DataPage({
           </tbody>
         </table>
         <p className="muted" style={{ fontSize: '0.85rem', marginBottom: 0 }}>
-          The token budget stops root-cause analysis for the day when it runs out. Without this line
-          a project that quietly stopped analysing looks exactly like one that had nothing to
-          analyse.
+          The token budget stops root-cause analysis for the day when it runs out, or when the next
+          request needs more than what is left. Without this line a project that quietly stopped
+          analysing looks exactly like one that had nothing to analyse.
         </p>
       </div>
 
@@ -221,24 +223,34 @@ export default async function DataPage({
 
       <div className="card" style={{ borderColor: 'var(--danger, #b91c1c)' }}>
         <h2 style={{ marginTop: 0 }}>Delete</h2>
-        {pendingErasure ? (
-          <div className="error-box">A deletion is already queued for this project.</div>
+        {queuedErasure ? (
+          <div className="error-box">
+            A deletion is already queued for this{' '}
+            {queuedErasure.kind === 'org' ? 'workspace' : 'project'}.
+          </div>
         ) : null}
 
-        {isOwner ? (
+        {isOwner && queuedErasure?.kind !== 'org' ? (
           <>
-            <p className="muted">
-              Deleting removes every run, execution, score and stored artifact. It cannot be undone,
-              and the export above is the only copy you will have.
-            </p>
+            {queuedErasure ? null : (
+              <>
+                <p className="muted">
+                  Deleting removes every run, execution, score and stored artifact. It cannot be
+                  undone, and the export above is the only copy you will have.
+                </p>
 
-            <ActionForm action={requestProjectErasure} style={{ display: 'flex', gap: '0.75rem' }}>
-              <input type="hidden" name="projectId" value={projectId} />
-              <FormInput name="confirm" placeholder={`Type ${project.slug} to confirm`} />
-              <button className="btn btn-danger" type="submit" style={{ whiteSpace: 'nowrap' }}>
-                Delete this project
-              </button>
-            </ActionForm>
+                <ActionForm
+                  action={requestProjectErasure}
+                  style={{ display: 'flex', gap: '0.75rem' }}
+                >
+                  <input type="hidden" name="projectId" value={projectId} />
+                  <FormInput name="confirm" placeholder={`Type ${project.slug} to confirm`} />
+                  <button className="btn btn-danger" type="submit" style={{ whiteSpace: 'nowrap' }}>
+                    Delete this project
+                  </button>
+                </ActionForm>
+              </>
+            )}
 
             <p className="muted" style={{ marginTop: '1.5rem' }}>
               Deleting the workspace <strong>{project.orgName}</strong> removes every project in it,
@@ -256,7 +268,8 @@ export default async function DataPage({
               </button>
             </ActionForm>
           </>
-        ) : (
+        ) : null}
+        {isOwner ? null : (
           <p className="muted" style={{ marginBottom: 0 }}>
             Only the workspace owner can delete a project.
           </p>

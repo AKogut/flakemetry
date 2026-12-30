@@ -14,3 +14,10 @@ export const safeNextPath = (value: unknown, fallback = '/'): string => {
   if (CONTROL.test(value)) return fallback
   return value
 }
+
+export const OPEN_PATH_HEADER = 'x-flakemetry-path'
+
+export const signInPath = (path: string | null): string => {
+  const next = safeNextPath(path)
+  return next === '/' ? '/sign-in' : `/sign-in?next=${encodeURIComponent(next)}`
+}

@@ -91,8 +91,9 @@ describe.skipIf(!hasDb)('a run that stops the worker', () => {
     const broken = await enqueue({ broken: true })
     for (let attempt = 1; attempt < MAX_ATTEMPTS; attempt += 1) {
       vi.spyOn(process.stderr, 'write').mockReturnValue(true)
-      await queue.dequeue(1)
-      expect(await queue.fail(broken, 'not a run')).toBe('retry')
+      const [job] = await queue.dequeue(1)
+      expect(job?.id).toBe(broken)
+      expect(await queue.fail(job!, 'not a run')).toBe('retry')
     }
     const byFail = await counted(() => worker.tick())
 
@@ -143,9 +144,9 @@ describe.skipIf(!hasDb)('a run that stops the worker', () => {
     const fail = queue.fail.bind(queue)
 
     const seen = await counted(() => {
-      vi.spyOn(queue, 'fail').mockImplementation(async (id, error) => {
-        await queue.complete(id)
-        return fail(id, error)
+      vi.spyOn(queue, 'fail').mockImplementation(async (claimed, error) => {
+        await queue.complete(claimed)
+        return fail(claimed, error)
       })
       return worker.tick()
     })

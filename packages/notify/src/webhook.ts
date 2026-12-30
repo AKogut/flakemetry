@@ -2,7 +2,20 @@ import { BlockList, isIP } from 'node:net'
 
 export const WEBHOOK_TIMEOUT_MS = 8_000
 
-const PRIVATE_V4 = [
+const REACHABLE_V6 = [
+  ['2000::', 3],
+  ['::ffff:0:0', 96],
+  ['64:ff9b::', 96],
+] as const
+
+const RESERVED_V6 = [
+  ['2001::', 23],
+  ['2001:db8::', 32],
+  ['2002::', 16],
+  ['3fff::', 20],
+] as const
+
+const RESERVED_V4 = [
   ['0.0.0.0', 8],
   ['10.0.0.0', 8],
   ['100.64.0.0', 10],
@@ -10,31 +23,36 @@ const PRIVATE_V4 = [
   ['169.254.0.0', 16],
   ['172.16.0.0', 12],
   ['192.0.0.0', 24],
+  ['192.0.2.0', 24],
+  ['192.88.99.0', 24],
   ['192.168.0.0', 16],
+  ['198.18.0.0', 15],
+  ['198.51.100.0', 24],
+  ['203.0.113.0', 24],
+  ['224.0.0.0', 4],
+  ['240.0.0.0', 4],
 ] as const
 
-const PRIVATE_V6 = [
-  ['fc00::', 7],
-  ['fe80::', 10],
-  ['fec0::', 10],
-] as const
-
-const V6_PREFIXES_WITH_V4_INSIDE = ['::', '::ffff:', '64:ff9b::']
+const V6_PREFIXES_WITH_V4_INSIDE = ['::ffff:', '64:ff9b::']
 
 const PRIVATE_NAMES = ['localhost', 'local', 'internal']
 
-const privateAddresses = new BlockList()
-for (const [network, bits] of PRIVATE_V4) {
-  privateAddresses.addSubnet(network, bits, 'ipv4')
+const reachable = new BlockList()
+for (const [network, bits] of REACHABLE_V6) reachable.addSubnet(network, bits, 'ipv6')
+
+const reserved = new BlockList()
+for (const [network, bits] of RESERVED_V6) reserved.addSubnet(network, bits, 'ipv6')
+for (const [network, bits] of RESERVED_V4) {
+  reserved.addSubnet(network, bits, 'ipv4')
   for (const prefix of V6_PREFIXES_WITH_V4_INSIDE) {
-    privateAddresses.addSubnet(`${prefix}${network}`, 96 + bits, 'ipv6')
+    reserved.addSubnet(`${prefix}${network}`, 96 + bits, 'ipv6')
   }
 }
-for (const [network, bits] of PRIVATE_V6) privateAddresses.addSubnet(network, bits, 'ipv6')
 
 export const isPublicAddress = (address: string): boolean => {
   const version = isIP(address)
-  return version !== 0 && !privateAddresses.check(address, version === 6 ? 'ipv6' : 'ipv4')
+  if (version === 4) return !reserved.check(address, 'ipv4')
+  return version === 6 && reachable.check(address, 'ipv6') && !reserved.check(address, 'ipv6')
 }
 
 export const addressInHost = (hostname: string): string | null => {

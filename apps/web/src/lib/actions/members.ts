@@ -7,12 +7,9 @@ import {
   canManage,
   changeMemberRole,
   checkInvite,
-  checkRemoval,
-  checkRoleChange,
-  countOwners,
   createInvitation,
-  type MemberRefusal,
   type MemberRole,
+  type MembershipRefusal,
   recordAudit,
   removeMember,
   revokeInvitation,
@@ -28,7 +25,7 @@ import { requireProjectAccess } from '../tenant'
 
 const prisma = getPrismaClient()
 
-const FORBIDDEN: Partial<Record<MemberRefusal, string>> = {
+const FORBIDDEN: Partial<Record<MembershipRefusal, string>> = {
   'not-a-manager': 'only owners and admins can manage members',
   'owner-only': 'only the workspace owner can do that',
   'unknown-role': 'unknown role',
@@ -36,10 +33,12 @@ const FORBIDDEN: Partial<Record<MemberRefusal, string>> = {
 
 const LAST_OWNER = 'A workspace has to keep at least one owner. Make somebody else an owner first.'
 const NOT_IN_WORKSPACE = 'That person is no longer in this workspace.'
+const NOT_PENDING =
+  'This invitation is no longer pending. Somebody used it, or it was cancelled. Reload the page to see the members.'
 
-const refuseChange = (formData: FormData, refusal: MemberRefusal | null): Refusal | null => {
-  if (refusal === null) return null
+const refuseChange = (formData: FormData, refusal: MembershipRefusal): Refusal => {
   if (refusal === 'last-owner') return refuse(formData, LAST_OWNER)
+  if (refusal === 'not-a-member') return refuse(formData, NOT_IN_WORKSPACE)
   throw new Error(FORBIDDEN[refusal])
 }
 
@@ -63,7 +62,8 @@ export const inviteMember = async (
   const role = String(formData.get('role') ?? 'member')
   const project = await requireProjectAccess(user.id, projectId)
 
-  refuseChange(formData, checkInvite({ actorRole: project.orgRole, invitedRole: role }))
+  const forbidden = checkInvite({ actorRole: project.orgRole, invitedRole: role })
+  if (forbidden) throw new Error(FORBIDDEN[forbidden])
   if (!isEmailAddress(email)) {
     return {
       link: previous.link,
@@ -91,14 +91,19 @@ export const inviteMember = async (
   return { link: await inviteUrl(raw), refusal: null }
 }
 
-export const cancelInvitation = async (formData: FormData): Promise<void> => {
+export const cancelInvitation = async (
+  _previous: FormState,
+  formData: FormData,
+): Promise<FormState> => {
   const user = await requireUser()
   const projectId = String(formData.get('projectId') ?? '')
   const invitationId = String(formData.get('invitationId') ?? '')
   const project = await requireProjectAccess(user.id, projectId)
   if (!canManage(project.orgRole)) throw new Error('only owners and admins can manage members')
 
-  await revokeInvitation(prisma, project.orgId, invitationId)
+  const isCancelled = await revokeInvitation(prisma, project.orgId, invitationId)
+  if (!isCancelled) return refuse(formData, NOT_PENDING)
+
   await recordAudit(prisma, {
     orgId: project.orgId,
     actorId: user.id,
@@ -107,6 +112,7 @@ export const cancelInvitation = async (formData: FormData): Promise<void> => {
   })
 
   revalidatePath(`/projects/${projectId}/settings/members`)
+  return null
 }
 
 export const updateMemberRole = async (
@@ -119,30 +125,20 @@ export const updateMemberRole = async (
   const newRole = String(formData.get('role') ?? '')
   const project = await requireProjectAccess(user.id, projectId)
 
-  const target = await prisma.membership.findFirst({
-    where: { orgId: project.orgId, userId },
-    select: { role: true },
+  const outcome = await changeMemberRole(prisma, {
+    orgId: project.orgId,
+    userId,
+    actorRole: project.orgRole,
+    newRole,
   })
-  if (!target) return refuse(formData, NOT_IN_WORKSPACE)
+  if (outcome.status === 'refused') return refuseChange(formData, outcome.reason)
 
-  const refusal = refuseChange(
-    formData,
-    checkRoleChange({
-      actorRole: project.orgRole,
-      targetRole: target.role,
-      newRole,
-      ownerCount: await countOwners(prisma, project.orgId),
-    }),
-  )
-  if (refusal) return refusal
-
-  await changeMemberRole(prisma, project.orgId, userId, newRole as MemberRole)
   await recordAudit(prisma, {
     orgId: project.orgId,
     actorId: user.id,
     action: 'member.role_changed',
     target: userId,
-    details: { from: target.role, to: newRole },
+    details: { from: outcome.from, to: newRole },
   })
 
   revalidatePath(`/projects/${projectId}/settings/members`)
@@ -158,30 +154,20 @@ export const removeMemberFromWorkspace = async (
   const userId = String(formData.get('userId') ?? '')
   const project = await requireProjectAccess(user.id, projectId)
 
-  const target = await prisma.membership.findFirst({
-    where: { orgId: project.orgId, userId },
-    select: { role: true },
+  const outcome = await removeMember(prisma, {
+    orgId: project.orgId,
+    userId,
+    actorRole: project.orgRole,
   })
-  if (!target) return refuse(formData, NOT_IN_WORKSPACE)
+  if (outcome.status === 'refused') return refuseChange(formData, outcome.reason)
 
-  const refusal = refuseChange(
-    formData,
-    checkRemoval({
-      actorRole: project.orgRole,
-      targetRole: target.role,
-      ownerCount: await countOwners(prisma, project.orgId),
-    }),
-  )
-  if (refusal) return refusal
-
-  await removeMember(prisma, project.orgId, userId)
   await prisma.projectGrant.deleteMany({ where: { orgId: project.orgId, userId } })
   await recordAudit(prisma, {
     orgId: project.orgId,
     actorId: user.id,
     action: 'member.removed',
     target: userId,
-    details: { role: target.role },
+    details: { role: outcome.from },
   })
 
   // Removing themselves means they can no longer read this page.

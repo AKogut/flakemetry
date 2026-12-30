@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs'
 
 import { parseXcresultTests, type XcresultTests } from '@flakemetry/contracts'
 
+import { printable } from '../printable'
 import type { CommandModule } from '../registry'
 import { uploadParsedRun } from './junit'
 import { describeUpload, type UploadOutcome } from './upload'
@@ -83,7 +84,9 @@ export const xcresultCommand: CommandModule = {
             return
           }
 
-          process.stderr.write(`flakemetry: xcresult ${outcome.status} — ${outcome.reason}\n`)
+          process.stderr.write(
+            `flakemetry: xcresult ${outcome.status} — ${printable(outcome.reason ?? '')}\n`,
+          )
           if (options.failOnError) process.exitCode = 1
         },
       )

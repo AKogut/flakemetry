@@ -16,8 +16,6 @@ export interface PrGateOptions {
   now?: Date
 }
 
-const isBad = (status: string): boolean => status === 'fail' || status === 'flaky'
-
 export const getPrGate = async (
   prisma: PrismaClient,
   projectId: string,
@@ -36,22 +34,16 @@ export const getPrGate = async (
   const ids = summary.tests.map((test) => test.testIdentityId)
   const baseByIdentity = new Map<string, { total: number; bad: number }>()
   if (ids.length > 0) {
-    const grouped = await prisma.testExecution.groupBy({
-      by: ['testIdentityId', 'status'],
-      where: {
-        projectId,
-        testIdentityId: { in: ids },
-        startedAt: { gte: since },
-        run: { branch: storedName(options.baseBranch) },
-      },
-      _count: { _all: true },
-    })
-    for (const row of grouped) {
-      const entry = baseByIdentity.get(row.testIdentityId) ?? { total: 0, bad: 0 }
-      entry.total += row._count._all
-      if (isBad(row.status)) entry.bad += row._count._all
-      baseByIdentity.set(row.testIdentityId, entry)
-    }
+    const grouped = await prisma.$queryRaw<{ id: string; total: number; bad: number }[]>`
+      SELECT e.test_identity_id::text AS id, count(*)::int AS total,
+             (count(*) FILTER (WHERE e.status IN ('fail', 'flaky')))::int AS bad
+      FROM test_execution e
+      JOIN run r ON r.id = e.run_id
+      WHERE e.project_id = ${projectId}::uuid AND e.test_identity_id = ANY(${ids}::uuid[])
+        AND e.started_at >= ${since}::timestamp(3) AND r.branch = ${storedName(options.baseBranch)}
+      GROUP BY e.test_identity_id
+    `
+    for (const { id, total, bad } of grouped) baseByIdentity.set(id, { total, bad })
   }
 
   const tests: GateTest[] = summary.tests.map((test) => {

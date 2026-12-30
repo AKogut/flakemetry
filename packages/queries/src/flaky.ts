@@ -10,6 +10,7 @@ import { Prisma, type PrismaClient } from '@flakemetry/db'
 import { variantOf } from './params'
 
 const TREND_EPSILON = 0.15
+const MOST_RISING_TESTS = 30_000
 
 const scoreSelect = Prisma.validator<Prisma.FlakyScoreSelect>()({
   testIdentityId: true,
@@ -25,46 +26,57 @@ const scoreSelect = Prisma.validator<Prisma.FlakyScoreSelect>()({
 
 type ScoreRow = Prisma.FlakyScoreGetPayload<{ select: typeof scoreSelect }>
 
-const mean = (values: number[]): number =>
-  values.length === 0 ? 0 : values.reduce((sum, value) => sum + value, 0) / values.length
-
-const computeTrend = (dailyBadness: number[]): FlakyTrend => {
-  if (dailyBadness.length < 2) return 'stable'
-  const mid = Math.floor(dailyBadness.length / 2)
-  const older = mean(dailyBadness.slice(0, mid))
-  const recent = mean(dailyBadness.slice(mid))
-  if (recent - older > TREND_EPSILON) return 'rising'
-  if (older - recent > TREND_EPSILON) return 'falling'
+const trendOf = (change: number | undefined): FlakyTrend => {
+  if (change === undefined) return 'stable'
+  if (change > TREND_EPSILON) return 'rising'
+  if (change < -TREND_EPSILON) return 'falling'
   return 'stable'
 }
+
+const changeByTest = (projectId: string, tests: Prisma.Sql): Prisma.Sql => Prisma.sql`
+  SELECT test_identity_id,
+         avg(badness) FILTER (WHERE position > days / 2)
+           - avg(badness) FILTER (WHERE position <= days / 2) AS change
+  FROM (
+    SELECT test_identity_id,
+           CASE WHEN total > skipped
+                THEN (failed + flaky)::float8 / (total - skipped)
+                ELSE 0 END AS badness,
+           row_number() OVER (PARTITION BY test_identity_id ORDER BY day) AS position,
+           count(*) OVER (PARTITION BY test_identity_id) AS days
+    FROM daily_test_stats
+    WHERE project_id = ${projectId}::uuid AND test_identity_id IN (${tests})
+  ) per_day
+  WHERE days > 1
+  GROUP BY test_identity_id
+`
 
 const trendByIdentity = async (
   prisma: PrismaClient,
   projectId: string,
   identityIds: string[],
 ): Promise<Map<string, FlakyTrend>> => {
-  const result = new Map<string, FlakyTrend>()
-  if (identityIds.length === 0) return result
+  if (identityIds.length === 0) return new Map()
+  const rows = await prisma.$queryRaw<{ test_identity_id: string; change: number }[]>(
+    changeByTest(projectId, Prisma.sql`SELECT unnest(${identityIds}::uuid[])`),
+  )
+  return new Map(rows.map((row) => [row.test_identity_id, trendOf(row.change)]))
+}
 
-  const rows = await prisma.dailyTestStats.findMany({
-    where: { projectId, testIdentityId: { in: identityIds } },
-    orderBy: { day: 'asc' },
-    select: { testIdentityId: true, total: true, skipped: true, failed: true, flaky: true },
-  })
-
-  const grouped = new Map<string, number[]>()
-  for (const row of rows) {
-    const ran = row.total - row.skipped
-    const badness = ran > 0 ? (row.failed + row.flaky) / ran : 0
-    const list = grouped.get(row.testIdentityId) ?? []
-    list.push(badness)
-    grouped.set(row.testIdentityId, list)
-  }
-
-  for (const id of identityIds) {
-    result.set(id, computeTrend(grouped.get(id) ?? []))
-  }
-  return result
+const risingTests = async (prisma: PrismaClient, projectId: string): Promise<string[]> => {
+  const scored = Prisma.sql`
+    SELECT test_identity_id FROM flaky_score
+    WHERE project_id = ${projectId}::uuid AND last_flaked_at IS NOT NULL
+  `
+  const rows = await prisma.$queryRaw<{ test_identity_id: string }[]>`
+    SELECT changes.test_identity_id
+    FROM (${changeByTest(projectId, scored)}) changes
+    JOIN flaky_score score ON score.test_identity_id = changes.test_identity_id
+    WHERE changes.change > ${TREND_EPSILON}
+    ORDER BY score.score DESC, score.last_flaked_at DESC, score.test_identity_id
+    LIMIT ${MOST_RISING_TESTS}
+  `
+  return rows.map((row) => row.test_identity_id)
 }
 
 const quarantineFilter = (input: FlakyBoardInput): Prisma.FlakyScoreWhereInput => {
@@ -76,10 +88,13 @@ const quarantineFilter = (input: FlakyBoardInput): Prisma.FlakyScoreWhereInput =
 export const countTestsWithoutSignal = (prisma: PrismaClient, projectId: string): Promise<number> =>
   prisma.flakyScore.count({ where: { projectId, lastFlakedAt: null } })
 
+export type FlakyBoardFilter = 'candidates' | 'rising'
+
 export const flakyBoard = async (
   prisma: PrismaClient,
   projectId: string,
   input: FlakyBoardInput,
+  filter?: FlakyBoardFilter,
 ): Promise<FlakyBoardResult> => {
   const project = await prisma.project.findUnique({
     where: { id: projectId },
@@ -92,6 +107,10 @@ export const flakyBoard = async (
     score: { gte: input.minScore },
     ...(input.withSignalOnly ? { lastFlakedAt: { not: null } } : {}),
     ...quarantineFilter(input),
+    ...(filter === 'candidates' ? { quarantineCandidate: true } : {}),
+    ...(filter === 'rising'
+      ? { testIdentityId: { in: await risingTests(prisma, projectId) } }
+      : {}),
   }
   const orderBy: Prisma.FlakyScoreOrderByWithRelationInput[] = input.withSignalOnly
     ? [{ score: 'desc' }, { lastFlakedAt: 'desc' }, { testIdentityId: 'asc' }]
