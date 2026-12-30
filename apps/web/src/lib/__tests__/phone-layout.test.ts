@@ -3,6 +3,8 @@ import { join } from 'node:path'
 
 import { describe, expect, it } from 'vitest'
 
+import { type SortKey, SORTS } from '../flaky-sort'
+
 const APP = join(__dirname, '..', '..', 'app')
 const css = [join(APP, 'globals.css'), join(APP, 'styles', 'charts.css')]
   .map((file) => readFileSync(file, 'utf8'))
@@ -40,9 +42,12 @@ describe('the dashboard on a phone', () => {
 
   it('labels a stacked cell with the heading of its own column', () => {
     for (const { table } of stackedTables) {
-      const headings = [...table.matchAll(/<th\b[^>]*>([^<{]+)<\/th>/g)].map(([, text]) =>
-        text!.trim(),
-      )
+      const headings = [
+        ...[...table.matchAll(/<th\b[^>]*>([^<{]+)<\/th>/g)].map(([, text]) => text!.trim()),
+        ...[...table.matchAll(/\{sorted\('(\w+)'\)\}/g)].map(
+          ([, key]) => SORTS[key as SortKey].label,
+        ),
+      ]
       const labels = [...table.matchAll(/data-label="([^"]+)"/g)].map(([, label]) => label)
       for (const label of labels) expect(headings).toContain(label)
     }

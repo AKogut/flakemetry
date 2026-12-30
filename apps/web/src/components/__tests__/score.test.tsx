@@ -4,7 +4,6 @@ import { join } from 'node:path'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 
-import { FailurePanel } from '../failure-panel'
 import { ScoreBadge } from '../score'
 
 const bandOf = (score: number, threshold: number): string | undefined =>
@@ -56,29 +55,5 @@ describe('ScoreBadge', () => {
 
   it('shows a dash when there is no score', () => {
     expect(renderToStaticMarkup(<ScoreBadge score={null} threshold={0.8} />)).toContain('—')
-  })
-})
-
-describe('FailurePanel', () => {
-  const failure = {
-    attempt: 2,
-    commitSha: 'abcdef1234567890',
-    startedAt: new Date('2026-11-03T14:30:00Z'),
-    errorMessage: 'Failed to synthesize event',
-  }
-
-  it('labels a failure as a failure, not as an analysis', () => {
-    const markup = renderToStaticMarkup(<FailurePanel failure={failure} />)
-
-    expect(markup).toContain('<strong>Failure</strong>')
-    expect(markup).not.toMatch(/root cause|analysis/i)
-    expect(markup).toContain('Failed to synthesize event')
-    expect(markup).toContain('abcdef1')
-  })
-
-  it('says so when the execution recorded no error', () => {
-    expect(
-      renderToStaticMarkup(<FailurePanel failure={{ ...failure, errorMessage: null }} />),
-    ).toContain('This execution recorded no error message.')
   })
 })

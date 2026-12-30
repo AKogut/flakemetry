@@ -46,3 +46,42 @@ test('a test on the flaky board opens on its own page', async ({ page, seeded })
   await expect(page).toHaveURL(seeded.tests.flaky.path)
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(seeded.tests.flaky.title)
 })
+
+test('the flaky board sorts by a column, finds a test and keeps both in the address', async ({
+  page,
+  seeded,
+}) => {
+  await page.goto(`${seeded.project}/flaky`)
+  const titles = page.getByRole('table').getByRole('row').getByRole('link', { name: / · / })
+  const header = page.getByRole('columnheader', { name: /^Test/ })
+  await expect(page.getByRole('columnheader', { name: /^Score/ })).toHaveAttribute(
+    'aria-sort',
+    'descending',
+  )
+
+  await header.getByRole('link').click()
+  await expect(page).toHaveURL(/\?sort=test$/)
+  await expect(header).toHaveAttribute('aria-sort', 'ascending')
+  const upwards = await titles.allTextContents()
+  await header.getByRole('link').click()
+  await expect(header).toHaveAttribute('aria-sort', 'descending')
+  expect(await titles.allTextContents()).toEqual([...upwards].reverse())
+
+  await page
+    .getByRole('searchbox', { name: 'Find a test, a file or an owner' })
+    .fill(seeded.tests.flaky.title)
+  await expect(page).toHaveURL(/sort=-test&q=|q=.*sort=-test/)
+  await expect(titles).toHaveCount(1)
+  await page.reload()
+  await expect(titles).toHaveCount(1)
+  await expect(header).toHaveAttribute('aria-sort', 'descending')
+})
+
+test('the flaky board shows the last tries of each test', async ({ page, seeded }) => {
+  await page.goto(`${seeded.project}/flaky`)
+  const row = page.getByRole('row').filter({ hasText: seeded.tests.quarantined.title })
+
+  await expect(
+    row.getByRole('img', { name: /^Last \d+ tries, oldest first: .*failed.*passed on a retry/ }),
+  ).toBeVisible()
+})

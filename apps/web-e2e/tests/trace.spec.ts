@@ -4,7 +4,7 @@ import { BROWSER_TEST_MS, browserStartSpans, FAILING_REQUEST, spannedMs } from '
 test('a trace opens from the execution that recorded it', async ({ page, seeded }) => {
   await page.goto(seeded.tests.regression.path)
 
-  await page.getByRole('link', { name: 'Trace' }).click()
+  await page.getByRole('link', { name: 'Trace', exact: true }).click()
 
   await expect(page).toHaveURL(seeded.trace.path)
   await expect(page.getByRole('heading', { name: 'Trace', level: 1 })).toBeVisible()

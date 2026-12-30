@@ -63,8 +63,9 @@ describe('what a visitor can reach', () => {
 
   it('shows the analysis block only where a report exists', () => {
     const page = source(join(PROJECT, 'tests/[testId]/page.tsx'))
-    expect(page).toMatch(/\{rcaReport \? \(\s*<div[^>]*>\s*<RcaPanel\s+report=\{rcaReport\}/)
-    expect(page).toMatch(/\{selected \? \(\s*<div[^>]*>\s*<FailurePanel failure=\{selected\} \/>/)
+    expect(page).toMatch(/\{rcaReport \? \(\s*<RcaPanel\s+report=\{rcaReport\}/)
+    expect(page).toMatch(/const rcaReport = rca\?\.report \?\? null/)
+    expect(page).toMatch(/= selected\s*\? await Promise\.all\(\[\s*getExecutionRca\(/)
   })
 
   it('finds the analysis of the selected failure by its signature, against its own history', () => {
