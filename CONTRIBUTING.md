@@ -22,6 +22,8 @@ git clone https://github.com/AKogut/flakemetry.git
 cd flakemetry
 pnpm install
 pnpm build
+cp .env.example .env
+echo "AUTH_SECRET=$(openssl rand -base64 32)" >> .env
 docker compose up -d postgres
 ```
 
@@ -82,7 +84,7 @@ before pushing.
 
 Every PR that touches a published package must include a changeset. The published ones are:
 
-`@flakemetry/contracts` · `core` · `sdk` · `cli` · `playwright-reporter` · `vitest-reporter` · `jest-reporter` · `wdio-reporter`
+`@flakemetry/contracts` · `core` · `sdk` · `cli` · `playwright-reporter` · `vitest-reporter` · `jest-reporter` · `wdio-reporter` · `html-reporter`
 
 A test in `apps/api` checks this list against the workspace, so it cannot drift from what is
 actually published.
@@ -98,9 +100,15 @@ Merged changesets accumulate on `main` until someone cuts a release:
 ```bash
 git switch -c release/$(date +%F) origin/main
 pnpm changeset version
+node scripts/release-examples.mjs --write
 git commit -am "chore: version packages"
 gh pr create --title "chore: version packages" --fill
 ```
+
+`release-examples.mjs` puts the name of the newest product release into the examples that people copy:
+the values of the chart, the runbook and two guides. CI fails on a pull request in which they name a
+release older than the last but one. A pull request that bumps a package counts as a release already,
+so a version pull request without this step does not pass.
 
 Merging that pull request publishes every bumped package to npm with provenance, tags it, and
 creates its GitHub release. The `release` workflow does this with the built-in `GITHUB_TOKEN`

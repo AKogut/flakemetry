@@ -24,6 +24,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Configure the environment
         run: |
@@ -60,6 +62,11 @@ jobs:
         env:
           FLAKEMETRY_BACKUP_MIRROR: ./backups/artifacts
         run: sh deploy/backup/backup.sh ./backups
+
+      - name: Only the account that took the backup can read it
+        run: |
+          stat -c '%a %n' ./backups ./backups/*
+          test -z "$(find ./backups -maxdepth 1 -perm /077)"
 
       - name: The artifact mirror holds the stored artifact
         run: grep -qx "drill-${{ github.run_id }}" ./backups/artifacts/org/drill/marker.txt
@@ -126,6 +133,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Restore the previous release, and one from before otlp_trace referred to project
         env:

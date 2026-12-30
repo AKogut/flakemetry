@@ -1,5 +1,71 @@
 # @flakemetry/cli
 
+## 1.6.3
+
+### Patch Changes
+
+- 805dbb7: A file in a hidden folder is neither uploaded nor copied into the HTML report, as a hidden file was not
+  before. The folders a test runner writes to stay allowed: `.playwright`, `.vitest` and
+  `.vitest-attachments`.
+- 805dbb7: Every command prints the name of a test, a file, a suite or an error as plain text on one line. Line
+  breaks and tabs in it become spaces, control characters a `�`, and what a CI would read as a command of
+  its own (`::name::`, `##[name]`, `##vso[name]`) is written apart. `--json` still gives the exact values.
+- Updated dependencies [d108850]
+- Updated dependencies [d108850]
+- Updated dependencies [d7b23f0]
+- Updated dependencies [d108850]
+  - @flakemetry/core@1.6.0
+  - @flakemetry/contracts@1.6.2
+  - @flakemetry/html-reporter@0.1.2
+  - @flakemetry/sdk@1.4.5
+
+## 1.6.2
+
+### Patch Changes
+
+- 0bd3701: `flaky`, `gate`, `quarantine` and `doctor` keep the path of `FLAKEMETRY_ENDPOINT`. With an endpoint like `https://tools.example.com/flakemetry` the uploads worked, while these commands asked `https://tools.example.com`. `doctor` also says so when the endpoint is not an http or https address.
+- 47ce69b: `flakemetry report` and `flakemetry discord` read a results file with more than 100,000 tests. Before, they stopped with `Maximum call stack size exceeded`.
+  
+  When attached files are outside the workspace, `flakemetry report` says how many it did not copy, and the report gives the reason.
+- 6cc9e5f: `flakemetry report` and `flakemetry discord` say that a run did not pass when its results file has a name such as `results-1-4.json` or `results-2026-12-28.json`. Before, such a file was taken for one of a WebdriverIO worker, and a run that failed only because of flaky tests was shown as passed.
+  
+  `flakemetry report --history` counts earlier runs as they were. Results without a CI run id in files named by date or build number are runs of their own, shards without one are joined, and JUnit files of one run count once however many suites or folders they are in. JUnit files beside reporter files are read, as the guide shows. A run that lies in its own history is not counted, and a test that a suite has twice does not get the results of the other one.
+  
+  Paths in JUnit XML are taken from the folder the command runs in, and earlier results from another checkout are matched too.
+- Updated dependencies [76c2eb1]
+- Updated dependencies [47ce69b]
+- Updated dependencies [6cc9e5f]
+- Updated dependencies [34203b5]
+- Updated dependencies [e7ccb12]
+- Updated dependencies [cc29e29]
+- Updated dependencies [0c5b5dd]
+- Updated dependencies [fe71b95]
+- Updated dependencies [ec6cdc7]
+  - @flakemetry/core@1.5.1
+  - @flakemetry/html-reporter@0.1.1
+  - @flakemetry/contracts@1.6.1
+  - @flakemetry/sdk@1.4.4
+
+## 1.6.1
+
+### Patch Changes
+
+- f3483d9: `flakemetry report --history` puts JUnit XML and `xcresulttool` JSON into the run they came from when each earlier run has a folder of its own with a reporter file in it. Before, every such file counted as one more run, so the other suites seemed to have missed it, and `xcresulttool` files, which have no date, were left out.
+
+## 1.6.0
+
+### Minor Changes
+
+- 575117f: `flakemetry report` reads the result files of one run and writes an interactive HTML report that opens with no server. It merges shards, browsers and suites, reads what the reporters write, JUnit XML and `xcresulttool` JSON, and with `--history` shows how each test did in earlier runs.
+
+### Patch Changes
+
+- Updated dependencies [575117f]
+- Updated dependencies [575117f]
+  - @flakemetry/html-reporter@0.1.0
+  - @flakemetry/core@1.5.0
+  - @flakemetry/sdk@1.4.3
+
 ## 1.5.1
 
 ### Patch Changes

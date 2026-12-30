@@ -123,7 +123,7 @@ describe('the upload action', () => {
     expect(output.split('\n')).toEqual([
       'flakemetry: uploaded 1 artifact(s)',
       'flakemetry: 2 artifact(s) refused by the storage, which answered 403: SignatureDoesNotMatch: The signature we calculated does not match. Check your key.',
-      'flakemetry: 1 artifact(s) not sent, missing, outside the workspace or over 50 MB',
+      'flakemetry: 1 artifact(s) not sent, missing, hidden, outside the workspace or over 50 MB',
       'flakemetry: uploaded 1 execution(s) (receipt r-1)',
       '',
     ])

@@ -2,14 +2,10 @@ import type { HealthEventKind, TestHealthResult } from '@flakemetry/contracts'
 import { matchCodeowners, parseCodeowners } from '@flakemetry/core'
 import type { PrismaClient } from '@flakemetry/db'
 
+import { startOfWindow } from './window'
+
 const DAY_MS = 24 * 60 * 60 * 1000
 const WEEK_MS = 7 * DAY_MS
-
-const since = (days: number): Date => {
-  const date = new Date(Date.now() - days * DAY_MS)
-  date.setUTCHours(0, 0, 0, 0)
-  return date
-}
 
 export const dayStartUtc = (date: Date): Date => {
   const start = new Date(date)
@@ -141,17 +137,15 @@ export const quarantineTrendFromEvents = (
   events: readonly HealthEventPoint[],
   windowStart: Date,
 ): TestHealthResult['quarantine']['trend'] => {
-  const byTest = new Map<string, boolean>()
+  const held = new Set<string>()
   const byDay = new Map<number, number>()
 
   for (const event of [...events].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())) {
-    if (event.kind === 'quarantined') byTest.set(event.testIdentityId, true)
-    else if (event.kind === 'unquarantined') byTest.set(event.testIdentityId, false)
+    if (event.kind === 'quarantined') held.add(event.testIdentityId)
+    else if (event.kind === 'unquarantined') held.delete(event.testIdentityId)
     else continue
     if (event.createdAt < windowStart) continue
-    let held = 0
-    for (const quarantined of byTest.values()) if (quarantined) held += 1
-    byDay.set(dayStartUtc(event.createdAt).getTime(), held)
+    byDay.set(dayStartUtc(event.createdAt).getTime(), held.size)
   }
 
   return [...byDay.entries()]
@@ -180,13 +174,87 @@ const ownedIdentityIds = async (
     .map((identity) => identity.id)
 }
 
+const byTime = (a: HealthEventPoint, b: HealthEventPoint): number =>
+  a.createdAt.getTime() - b.createdAt.getTime()
+
+const ownedTotals = async (
+  prisma: PrismaClient,
+  projectId: string,
+  testIds: readonly string[],
+): Promise<{ currentlyFlaky: number; currentBacklog: number; highestScore: number | null }> => {
+  const [totals] = await prisma.$queryRaw<
+    { currentlyFlaky: number; currentBacklog: number; highestScore: number | null }[]
+  >`
+    SELECT count(*) FILTER (WHERE score.quarantine_candidate)::int AS "currentlyFlaky",
+           count(*) FILTER (WHERE identity.quarantined)::int AS "currentBacklog",
+           max(score.score) AS "highestScore"
+    FROM test_identity identity
+    LEFT JOIN flaky_score score ON score.test_identity_id = identity.id
+    WHERE identity.project_id = ${projectId}::uuid AND identity.id = ANY(${[...testIds]}::uuid[])
+  `
+  return totals!
+}
+
+const projectTotals = async (
+  prisma: PrismaClient,
+  projectId: string,
+): Promise<{ currentlyFlaky: number; currentBacklog: number; highestScore: number | null }> => {
+  const [currentlyFlaky, currentBacklog, highest] = await Promise.all([
+    prisma.flakyScore.count({ where: { projectId, quarantineCandidate: true } }),
+    prisma.testIdentity.count({ where: { projectId, quarantined: true } }),
+    prisma.flakyScore.aggregate({ where: { projectId }, _max: { score: true } }),
+  ])
+  return { currentlyFlaky, currentBacklog, highestScore: highest._max.score }
+}
+
+interface DayTotals {
+  day: Date
+  total: number
+  passed: number
+  skipped: number
+}
+
+const ownedDays = (
+  prisma: PrismaClient,
+  projectId: string,
+  testIds: readonly string[],
+  windowStart: Date,
+): Promise<DayTotals[]> => prisma.$queryRaw<DayTotals[]>`
+  SELECT day, sum(total)::float8 AS total, sum(passed)::float8 AS passed,
+         sum(skipped)::float8 AS skipped
+  FROM daily_test_stats
+  WHERE project_id = ${projectId}::uuid AND day >= ${windowStart.toISOString().slice(0, 10)}::date
+    AND test_identity_id = ANY(${[...testIds]}::uuid[])
+  GROUP BY day
+  ORDER BY day
+`
+
+const projectDays = async (
+  prisma: PrismaClient,
+  projectId: string,
+  windowStart: Date,
+): Promise<DayTotals[]> => {
+  const rows = await prisma.suiteDaily.groupBy({
+    by: ['day'],
+    where: { projectId, day: { gte: windowStart } },
+    _sum: { total: true, passed: true, skipped: true },
+    orderBy: { day: 'asc' },
+  })
+  return rows.map(({ day, _sum: { total, passed, skipped } }) => ({
+    day,
+    total: total ?? 0,
+    passed: passed ?? 0,
+    skipped: skipped ?? 0,
+  }))
+}
+
 export const getTestHealthMetrics = async (
   prisma: PrismaClient,
   projectId: string,
   days = 90,
   owner?: string | null,
 ): Promise<TestHealthResult> => {
-  const windowStart = since(days)
+  const windowStart = startOfWindow(days)
   const now = new Date()
 
   const scoped = owner ? await ownedIdentityIds(prisma, projectId, owner) : null
@@ -200,29 +268,15 @@ export const getTestHealthMetrics = async (
       passedOnRetry: 0,
       highestScore: null,
     }
-  const identityFilter = scoped ? { in: scoped } : undefined
+  const ownedOnly = scoped ? { testIdentityId: { in: scoped } } : {}
 
-  const [rawEvents, currentlyFlaky, currentBacklog, quarantineDaily, reliabilityDaily] =
+  const [rawEvents, totals, quarantineDaily, reliabilityDaily, passedOnRetryDays] =
     await Promise.all([
       prisma.testHealthEvent.findMany({
-        where: {
-          projectId,
-          createdAt: { gte: windowStart },
-          ...(identityFilter ? { testIdentityId: identityFilter } : {}),
-        },
+        where: { projectId, createdAt: { gte: windowStart }, ...ownedOnly },
         select: { testIdentityId: true, kind: true, createdAt: true },
-        orderBy: { createdAt: 'asc' },
       }),
-      prisma.flakyScore.count({
-        where: {
-          projectId,
-          quarantineCandidate: true,
-          ...(identityFilter ? { testIdentityId: identityFilter } : {}),
-        },
-      }),
-      prisma.testIdentity.count({
-        where: { projectId, quarantined: true, ...(identityFilter ? { id: identityFilter } : {}) },
-      }),
+      scoped ? ownedTotals(prisma, projectId, scoped) : projectTotals(prisma, projectId),
       scoped
         ? []
         : prisma.flakyTrends.findMany({
@@ -231,41 +285,17 @@ export const getTestHealthMetrics = async (
             orderBy: { day: 'asc' },
           }),
       scoped
-        ? prisma.dailyTestStats.groupBy({
-            by: ['day'],
-            where: { projectId, day: { gte: windowStart }, testIdentityId: identityFilter },
-            _sum: { total: true, passed: true, skipped: true },
-            orderBy: { day: 'asc' },
-          })
-        : prisma.suiteDaily.groupBy({
-            by: ['day'],
-            where: { projectId, day: { gte: windowStart } },
-            _sum: { total: true, passed: true, skipped: true },
-            orderBy: { day: 'asc' },
-          }),
+        ? ownedDays(prisma, projectId, scoped, windowStart)
+        : projectDays(prisma, projectId, windowStart),
+      prisma.dailyTestStats.findMany({
+        where: { projectId, day: { gte: windowStart }, flaky: { gt: 0 }, ...ownedOnly },
+        select: { testIdentityId: true, day: true },
+      }),
     ])
 
-  const [passedOnRetryDays, highest] = await Promise.all([
-    prisma.dailyTestStats.findMany({
-      where: {
-        projectId,
-        day: { gte: windowStart },
-        flaky: { gt: 0 },
-        ...(identityFilter ? { testIdentityId: identityFilter } : {}),
-      },
-      select: { testIdentityId: true, day: true },
-    }),
-    prisma.flakyScore.aggregate({
-      where: { projectId, ...(identityFilter ? { testIdentityId: identityFilter } : {}) },
-      _max: { score: true },
-    }),
-  ])
-
-  const events: HealthEventPoint[] = rawEvents.map((event) => ({
-    testIdentityId: event.testIdentityId,
-    kind: event.kind as HealthEventKind,
-    createdAt: event.createdAt,
-  }))
+  const events: HealthEventPoint[] = rawEvents
+    .map((event) => ({ ...event, kind: event.kind as HealthEventKind }))
+    .sort(byTime)
 
   // A flake resolved inside the window may have started long before it, so pairing
   // needs those tests' full history — but only theirs, rather than the whole log.
@@ -281,13 +311,8 @@ export const getTestHealthMetrics = async (
           await prisma.testHealthEvent.findMany({
             where: { projectId, testIdentityId: { in: resolvedInWindow } },
             select: { testIdentityId: true, kind: true, createdAt: true },
-            orderBy: { createdAt: 'asc' },
           })
-        ).map((event) => ({
-          testIdentityId: event.testIdentityId,
-          kind: event.kind as HealthEventKind,
-          createdAt: event.createdAt,
-        }))
+        ).map((event) => ({ ...event, kind: event.kind as HealthEventKind }))
 
   const paired = pairFlakeResolutions(pairingEvents)
 
@@ -297,41 +322,32 @@ export const getTestHealthMetrics = async (
   const quarantineEvents: HealthEventPoint[] = scoped
     ? (
         await prisma.testHealthEvent.findMany({
-          where: {
-            projectId,
-            kind: { in: ['quarantined', 'unquarantined'] },
-            ...(identityFilter ? { testIdentityId: identityFilter } : {}),
-          },
+          where: { projectId, kind: { in: ['quarantined', 'unquarantined'] }, ...ownedOnly },
           select: { testIdentityId: true, kind: true, createdAt: true },
-          orderBy: { createdAt: 'asc' },
         })
-      ).map((event) => ({
-        testIdentityId: event.testIdentityId,
-        kind: event.kind as HealthEventKind,
-        createdAt: event.createdAt,
-      }))
+      )
+        .map((event) => ({ ...event, kind: event.kind as HealthEventKind }))
+        .sort(byTime)
     : []
 
-  const reliabilityTrend = reliabilityDaily.flatMap((row) => {
-    const total = row._sum.total ?? 0
-    const ran = total - (row._sum.skipped ?? 0)
-    if (ran <= 0) return []
-    return [{ day: row.day, passRate: (row._sum.passed ?? 0) / ran, total }]
+  const reliabilityTrend = reliabilityDaily.flatMap(({ day, total, passed, skipped }) => {
+    const ran = total - skipped
+    return ran > 0 ? [{ day, passRate: passed / ran, total }] : []
   })
 
   return {
     rangeDays: days,
-    mttr: summarizeMttr(paired, windowStart, currentlyFlaky),
+    mttr: summarizeMttr(paired, windowStart, totals.currentlyFlaky),
     weekly: bucketWeekly(events, windowStart, now, passedOnRetryDays),
     quarantine: {
-      currentBacklog,
+      currentBacklog: totals.currentBacklog,
       trend: scoped
         ? quarantineTrendFromEvents(quarantineEvents, windowStart)
         : quarantineDaily.map((row) => ({ day: row.day, count: row.quarantinedCount })),
     },
     reliabilityTrend,
     passedOnRetry: new Set(passedOnRetryDays.map((row) => row.testIdentityId)).size,
-    highestScore: highest._max.score,
+    highestScore: totals.highestScore,
   }
 }
 
@@ -349,7 +365,7 @@ export const getTeamHealthLeaderboard = async (
   projectId: string,
   days = 90,
 ): Promise<TeamHealthRow[]> => {
-  const windowStart = since(days)
+  const windowStart = startOfWindow(days)
 
   const project = await prisma.project.findUnique({
     where: { id: projectId },

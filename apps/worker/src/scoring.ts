@@ -1,6 +1,6 @@
 import type { HealthEventKind, JsonRecord } from '@flakemetry/contracts'
 import type { Prisma, PrismaClient } from '@flakemetry/db'
-import type { ScoredIdentity } from '@flakemetry/queries'
+import { holdTests, type ScoredIdentity } from '@flakemetry/queries'
 
 import type { ProcessContext } from './processor'
 
@@ -147,6 +147,17 @@ const writeScores = async (
   `
 }
 
+const knownTests = async (
+  tx: Prisma.TransactionClient,
+  planned: readonly PlannedWrite[],
+): Promise<Set<string>> => {
+  const tests = await tx.testIdentity.findMany({
+    where: { id: { in: planned.map(({ identityId }) => identityId) } },
+    select: { id: true },
+  })
+  return new Set(tests.map(({ id }) => id))
+}
+
 const latestEventTimes = async (
   prisma: PrismaClient,
   planned: readonly PlannedWrite[],
@@ -179,26 +190,28 @@ export const applyScores = async (
 
   const latestEvents = await latestEventTimes(prisma, planned)
 
-  const quarantining = planned
-    .filter((p) => p.transition === 'quarantined')
-    .map((p) => p.identityId)
-  const releasing = planned.filter((p) => p.transition === 'unquarantined').map((p) => p.identityId)
-  const healthEvents = planned.flatMap(({ identityId, scored, healthEvents: kinds }) =>
-    kinds.map((kind) => ({
-      orgId: ctx.orgId,
-      projectId: ctx.projectId,
-      testIdentityId: identityId,
-      kind,
-      score: scored.result.score,
-      createdAt: afterLatestEvent(scored.asOf, latestEvents.get(identityId)),
-    })),
-  )
-
   // One transaction for the run rather than one per test. That is stronger than what it
   // replaces, not weaker: a quarantine transition and the health event recording it could
   // previously land for some tests and not others if the process died mid-loop.
-  await prisma.$transaction(async (tx) => {
-    await writeScores(tx, planned, ctx.now)
+  const written = await prisma.$transaction(async (tx) => {
+    await holdTests(tx, ctx.projectId)
+    const known = await knownTests(tx, planned)
+    const kept = planned.filter(({ identityId }) => known.has(identityId))
+    const changing = (kind: QuarantineTransition): string[] =>
+      kept.filter(({ transition }) => transition === kind).map(({ identityId }) => identityId)
+    const quarantining = changing('quarantined')
+    const releasing = changing('unquarantined')
+    const healthEvents = kept.flatMap(({ identityId, scored, healthEvents: kinds }) =>
+      kinds.map((kind) => ({
+        orgId: ctx.orgId,
+        projectId: ctx.projectId,
+        testIdentityId: identityId,
+        kind,
+        score: scored.result.score,
+        createdAt: afterLatestEvent(scored.asOf, latestEvents.get(identityId)),
+      })),
+    )
+    await writeScores(tx, kept, ctx.now)
 
     if (quarantining.length > 0) {
       await tx.testIdentity.updateMany({
@@ -213,9 +226,11 @@ export const applyScores = async (
       })
     }
     if (healthEvents.length > 0) await tx.testHealthEvent.createMany({ data: healthEvents })
+    await ctx.confirmLease?.(tx)
+    return kept
   }, limits)
 
-  for (const { identityId, scored, transition, becameFlaky } of planned) {
+  for (const { identityId, scored, transition, becameFlaky } of written) {
     const { identity, result } = scored
 
     if (identity && becameFlaky) {

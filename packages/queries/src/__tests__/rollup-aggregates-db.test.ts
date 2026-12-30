@@ -51,7 +51,7 @@ let projectId = ''
 
 const sum = (values: number[]): number => values.reduce((total, value) => total + value, 0)
 const round = (value: number): number => Math.round(value * 100) / 100
-const inWindow = (days: number) => (row: Row) => row.day >= utcDay(days)
+const inWindow = (days: number) => (row: Row) => row.day >= utcDay(days - 1)
 
 describe.skipIf(!hasDb)('rollup panels aggregated in SQL', () => {
   beforeAll(async () => {
@@ -257,9 +257,10 @@ describe.skipIf(!hasDb)('rollup panels aggregated in SQL', () => {
 
   it('costs the same, offenders and avoided spend included', async () => {
     const now = new Date()
-    const window = rows.filter(inWindow(29))
+    const window = rows.filter(inWindow(30))
     const rerunMs = sum(window.map((row) => row.rerunMs))
-    const flaky = sum(window.map((row) => row.flaky))
+    const spentOn = (row: Row): number => (row.quarantined ? 0 : row.flaky)
+    const flaky = sum(window.map(spentOn))
     const quarantined = window.filter((row) => row.quarantined)
 
     const cost = await getFlakinessCost(prisma, projectId, 30, rates, now)
@@ -288,7 +289,7 @@ describe.skipIf(!hasDb)('rollup panels aggregated in SQL', () => {
     const expected = [...byTest.values()]
       .map((own) => {
         const testRerunMs = sum(own.map((row) => row.rerunMs))
-        const testFlaky = sum(own.map((row) => row.flaky))
+        const testFlaky = sum(own.map(spentOn))
         return {
           testIdentityId: own[0]!.testIdentityId,
           rerunCount: sum(own.map((row) => row.rerunCount)),

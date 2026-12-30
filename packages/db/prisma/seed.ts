@@ -180,6 +180,13 @@ async function materializeRollups() {
 }
 
 async function main() {
+  if (!process.env.DATABASE_URL) {
+    throw new Error(
+      'DATABASE_URL is not set, so the seed does not know which database to fill. ' +
+        "For the one `docker compose up` starts: export DATABASE_URL='postgresql://flakemetry:flakemetry@localhost:5432/flakemetry?schema=public'",
+    )
+  }
+
   if (!forced && (await prisma.org.count()) > 0) {
     process.stdout.write(
       'Database already holds data — leaving it untouched. Run `pnpm demo` to reset it to the demo dataset.\n',
@@ -194,11 +201,18 @@ async function main() {
   await prisma.run.deleteMany()
   await prisma.testIdentity.deleteMany()
   await prisma.project.deleteMany()
-  await prisma.org.deleteMany()
 
-  const org = await prisma.org.create({
-    data: { name: 'Acme Inc', slug: 'acme' },
+  const members = await prisma.membership.findMany({
+    select: { userId: true, role: true },
+    distinct: ['userId'],
+    orderBy: { role: 'asc' },
   })
+  const [, org] = await prisma.$transaction([
+    prisma.org.deleteMany(),
+    prisma.org.create({
+      data: { name: 'Acme Inc', slug: 'acme', memberships: { createMany: { data: members } } },
+    }),
+  ])
 
   const project = await prisma.project.create({
     data: {

@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { after, beforeEach, describe, it } from 'node:test'
@@ -149,6 +157,21 @@ describe('deploy/backup/backup.sh', () => {
 
     assert.equal(status, 1)
     assert.equal(dumps().length, 2)
+  })
+
+  it('lets only the account that runs it read the dump and the mirror', () => {
+    const mode = (path) => (statSync(path).mode & 0o777).toString(8)
+    const mirror = join(root, 'private-mirror')
+    rmSync(destination, { recursive: true })
+    const umask = process.umask(0o022)
+    const { status } = backup({ FLAKEMETRY_BACKUP_MIRROR: mirror })
+    process.umask(umask)
+
+    assert.equal(status, 0)
+    const [dump] = dumps()
+    assert.equal(mode(join(destination, dump)), '600')
+    assert.equal(mode(destination), '700')
+    assert.equal(mode(mirror), '700')
   })
 
   it('dumps the database the stack was set up with', () => {

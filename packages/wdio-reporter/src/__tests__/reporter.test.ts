@@ -242,6 +242,21 @@ describe('a worker delivers through the events the runner sends', () => {
   })
 })
 
+describe('a dry run of Mocha', () => {
+  const config = { mochaOpts: { dryRun: true } }
+
+  it('sends nothing, because no test ran', async () => {
+    const events = mochaRun().filter(([event]) => event !== 'test:fail' && event !== 'test:retry')
+    await runWorker({ config, events, failures: 0 })
+    expect(existsSync(join(root, 'results-0-0.json'))).toBe(false)
+  })
+
+  it('still says that a spec file did not load', async () => {
+    await runWorker({ config, events: [], failures: 1 })
+    expect(batchOf().run.status).toBe('failed')
+  })
+})
+
 describe('the verdict WebdriverIO gives', () => {
   const withoutTheFailedTest = (): Event[] =>
     mochaRun().filter(([, { uid }]) => uid !== 'test-00-1')

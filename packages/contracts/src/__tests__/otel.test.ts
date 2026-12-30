@@ -516,6 +516,37 @@ describe('a run put back together from several exports', () => {
     expect(executions[2]!.retryOfIndex).toBe(1)
   })
 
+  it(
+    'maps a run over the limit of one batch as a whole, retries included',
+    { timeout: 20_000 },
+    () => {
+      const { resources, parts } = partsOf(withChildSpans())
+      const sample = parts.find(({ span }) => span.name === SPAN_NAMES.case)!
+      const others = parts.filter(({ span }) => span.name !== SPAN_NAMES.case)
+      const count = 6000
+      const cases = Array.from({ length: count }, (_, index) => ({
+        ...sample,
+        span: {
+          ...sample.span,
+          spanId: `c${index}`,
+          parentSpanId: undefined,
+          attributes: [
+            { key: SPAN_ATTR.fingerprint, value: s(`fp-${index >> 1}`) },
+            { key: SPAN_ATTR.title, value: s(`case ${index >> 1}`) },
+            { key: SPAN_ATTR.filePath, value: s('e2e/large.spec.ts') },
+            { key: SPAN_ATTR.status, value: s(index % 2 === 0 ? 'fail' : 'flaky') },
+            { key: SPAN_ATTR.attempt, value: { intValue: (index % 2) + 1 } },
+          ],
+        },
+      }))
+
+      const { executions } = assembleOtlpRun(resources, [...others, ...cases])
+
+      expect(executions).toHaveLength(count)
+      expect(executions.filter(({ retryOfIndex }) => retryOfIndex != null)).toHaveLength(count / 2)
+    },
+  )
+
   it('orders spans as a batch processor exports them, by end time, start time and span id', () => {
     const { resources, parts } = partsOf(withChildSpans())
     const assembled = assembleOtlpTrace(resources, [...parts].reverse())

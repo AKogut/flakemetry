@@ -1,0 +1,95 @@
+{
+  "name": "@flakemetry/html-reporter",
+  "version": "0.1.2",
+  "description": "An interactive HTML report of a test run, with every try of a flaky test, for Playwright, Vitest and Jest",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.15"
+  },
+  "author": "Andrii Kohut",
+  "homepage": "https://github.com/AKogut/flakemetry#readme",
+  "bugs": "https://github.com/AKogut/flakemetry/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AKogut/flakemetry.git",
+    "directory": "packages/html-reporter"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./playwright": {
+      "import": {
+        "types": "./dist/playwright.d.ts",
+        "default": "./dist/playwright.js"
+      },
+      "require": {
+        "types": "./dist/playwright.d.cts",
+        "default": "./dist/playwright.cjs"
+      }
+    },
+    "./vitest": {
+      "import": {
+        "types": "./dist/vitest.d.ts",
+        "default": "./dist/vitest.js"
+      },
+      "require": {
+        "types": "./dist/vitest.d.cts",
+        "default": "./dist/vitest.cjs"
+      }
+    },
+    "./jest": {
+      "import": {
+        "types": "./dist/jest.d.ts",
+        "default": "./dist/jest.js"
+      },
+      "require": {
+        "types": "./dist/jest.d.cts",
+        "default": "./dist/jest.cjs"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsdown --config-loader native",
+    "typecheck": "tsc -p tsconfig.json && tsc -p src/page/tsconfig.json",
+    "lint": "eslint .",
+    "clean": "rm -rf dist .turbo",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@flakemetry/build-config": "workspace:*",
+    "@flakemetry/eslint-config": "workspace:*",
+    "@flakemetry/jest-reporter": "workspace:*",
+    "@flakemetry/playwright-reporter": "workspace:*",
+    "@flakemetry/tsconfig": "workspace:*",
+    "@flakemetry/vitest-reporter": "workspace:*",
+    "@playwright/test": "^1.66.0",
+    "@types/node": "^22.20.8",
+    "@vitest/coverage-v8": "^5.1.2",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@flakemetry/contracts": "workspace:*",
+    "@flakemetry/core": "workspace:*",
+    "@flakemetry/sdk": "workspace:*"
+  }
+}

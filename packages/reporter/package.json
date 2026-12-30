@@ -1,6 +1,6 @@
 {
   "name": "@flakemetry/playwright-reporter",
-  "version": "1.2.5",
+  "version": "1.2.8",
   "description": "Playwright reporter emitting OpenTelemetry test spans",
   "license": "MIT",
   "engines": {

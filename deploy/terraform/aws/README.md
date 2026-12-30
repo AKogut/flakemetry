@@ -51,7 +51,7 @@ a repository.
 
 `kubernetes_namespace` and `kubernetes_service_account` must match the release: the chart
 names its service account after the release, `flakemetry` for a release called
-`flakemetry`.
+`flakemetry` and `qa-flakemetry` for one called `qa`.
 
 ## TLS to the database
 

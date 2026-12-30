@@ -38,7 +38,13 @@ runs:
   using: composite
   steps:
     - shell: bash
-      run: node "$GITHUB_ACTION_PATH/gate.mjs"
+      run: |
+        if node -e fetch 2> /dev/null; then
+          node "$GITHUB_ACTION_PATH/gate.mjs"
+        else
+          echo "::error title=Flakemetry — nothing was gated::the gate needs Node.js 18 or later on the runner"
+          [[ "$FLAKEMETRY_FAIL_ON_GATE" == false ]]
+        fi
       env:
         FLAKEMETRY_TOKEN: ${{ inputs.token }}
         FLAKEMETRY_ENDPOINT: ${{ inputs.endpoint }}

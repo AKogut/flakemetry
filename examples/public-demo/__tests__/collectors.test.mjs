@@ -8,15 +8,24 @@ import {
   candidatesOf,
   COLLECTORS,
   conclusionOf,
+  isOwnRun,
   JOBS,
   takeFirstPerSource,
 } from '../lib/collectors.mjs'
+
+const REPOSITORY = 1241609465
+const FORK = 1300000001
 
 const artifact = (id, name, runId, overrides = {}) => ({
   id,
   name,
   expired: false,
-  workflow_run: { id: runId, head_branch: 'main' },
+  workflow_run: {
+    id: runId,
+    repository_id: REPOSITORY,
+    head_repository_id: REPOSITORY,
+    head_branch: 'main',
+  },
   ...overrides,
 })
 
@@ -91,9 +100,31 @@ describe('the Appium collectors', () => {
     const taken = collect([
       artifact(1, 'flakemetry-results-android', 200, { expired: true }),
       artifact(2, 'flakemetry-results-ios', 200, {
-        workflow_run: { id: 200, head_branch: 'ci/try' },
+        workflow_run: {
+          id: 200,
+          repository_id: REPOSITORY,
+          head_repository_id: REPOSITORY,
+          head_branch: 'ci/try',
+        },
       }),
       artifact(3, 'allure-results-android', 200),
+    ])
+
+    expect(taken).toEqual(['r200-appium-android from allure-results-android'])
+  })
+
+  it('skip artifacts of a fork, whatever its branch is called', () => {
+    const from = (run) => ({ workflow_run: { id: 300, head_branch: 'main', ...run } })
+    const taken = collect([
+      artifact(
+        1,
+        'flakemetry-results-android',
+        300,
+        from({ repository_id: REPOSITORY, head_repository_id: FORK }),
+      ),
+      artifact(2, 'flakemetry-results-ios', 300, from({ repository_id: REPOSITORY })),
+      artifact(3, 'espresso-results', 300, from({})),
+      artifact(4, 'allure-results-android', 200),
     ])
 
     expect(taken).toEqual(['r200-appium-android from allure-results-android'])
@@ -203,6 +234,16 @@ describe('the Appium collectors', () => {
 
       expect(collector.collector.build(directory, meta, 'appium-ios', collector.source)).toBeNull()
     })
+  })
+})
+
+describe('the runs without tests', () => {
+  it('are taken from the repository itself and not from its forks', () => {
+    const repository = { id: REPOSITORY }
+    expect(isOwnRun({ repository, head_repository: { id: REPOSITORY } })).toBe(true)
+    expect(isOwnRun({ repository, head_repository: { id: FORK } })).toBe(false)
+    expect(isOwnRun({ repository, head_repository: null })).toBe(false)
+    expect(isOwnRun({})).toBe(false)
   })
 })
 

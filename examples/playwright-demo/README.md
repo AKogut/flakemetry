@@ -12,10 +12,14 @@ A four-test Playwright suite that produces one of every outcome Flakemetry is bu
 ## Run it
 
 ```bash
-pnpm install
+pnpm install --ignore-workspace
 pnpm exec playwright install chromium
 pnpm test
 ```
+
+This folder is not part of the workspace of the repository, so that the reporter comes from npm.
+Without `--ignore-workspace` pnpm installs the workspace instead, and nothing here. In a copy of the
+folder elsewhere, plain `pnpm install` is enough.
 
 That runs the suite locally and prints the flaky/failed results. Nothing is sent anywhere yet.
 

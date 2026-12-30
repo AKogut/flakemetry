@@ -2,7 +2,14 @@ import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 
 import { computeFingerprint, hashParams, normalizeFilePath } from '../fingerprint'
-import { type ExistingIdentity, resolveIdentities, resolveIdentity } from '../identity'
+import {
+  type ExistingIdentity,
+  RENAME_AMBIGUITY_MARGIN,
+  RENAME_CONFIDENCE_THRESHOLD,
+  resolveIdentities,
+  resolveIdentity,
+  titleSimilarity,
+} from '../identity'
 
 const nonEmpty = fc.string({ minLength: 1, maxLength: 40 }).filter((s) => s.trim().length > 0)
 const filePath = fc
@@ -154,6 +161,49 @@ describe('identity properties', () => {
           existing.map(({ id }) => ({ kind: 'moved', identityId: id })),
         )
       }),
+    )
+  })
+
+  it('finds the renames that comparing every title with every other one finds', () => {
+    const words = fc.constantFrom('pays', 'by', 'card', 'cash', 'shows', 'the', 'cart', 'again')
+    const title = fc.array(words, { minLength: 1, maxLength: 6 }).map((all) => all.join(' '))
+    const titles = fc.uniqueArray(title, { maxLength: 12 })
+    const inFile = (each: string) => placed({ filePath: 'src/shop.spec.ts', title: each })
+
+    fc.assert(
+      fc.property(titles, titles, (arriving, known) => {
+        const existing = knownAs(
+          known.map((each) => ({ filePath: 'src/shop.spec.ts', title: each })),
+        )
+        const resolutions = resolveIdentities(arriving.map(inFile), existing)
+
+        const taken = new Set(arriving.filter((each) => known.includes(each)))
+        for (const each of arriving) {
+          if (known.includes(each)) continue
+          const ranked = known
+            .filter((old) => !taken.has(old))
+            .map((old) => ({ old, confidence: titleSimilarity(each, old) }))
+            .sort((a, b) => b.confidence - a.confidence)
+          const [best, runnerUp = { confidence: 0 }] = ranked
+          const isRenamed =
+            best !== undefined &&
+            best.confidence >= RENAME_CONFIDENCE_THRESHOLD &&
+            (runnerUp.confidence < RENAME_CONFIDENCE_THRESHOLD ||
+              best.confidence - runnerUp.confidence >= RENAME_AMBIGUITY_MARGIN)
+          if (isRenamed) taken.add(best.old)
+
+          expect(resolutions.get(inFile(each).fingerprint)).toMatchObject(
+            isRenamed
+              ? {
+                  kind: 'renamed',
+                  identityId: `identity-${known.indexOf(best.old)}`,
+                  confidence: best.confidence,
+                }
+              : { kind: 'new' },
+          )
+        }
+      }),
+      { numRuns: 1000 },
     )
   })
 

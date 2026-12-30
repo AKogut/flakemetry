@@ -9,10 +9,31 @@ const read = (path: string): string => readFileSync(join(root, path), 'utf8')
 
 describe('published images', () => {
   const dockerfile = read('Dockerfile')
+  const stages = new Map(
+    dockerfile
+      .split(/^(?=FROM )/m)
+      .map((stage) => [/ AS (\w+)$/m.exec(stage)?.[1] ?? '', stage] as const),
+  )
+  const lineage = (target: string): string => {
+    const stage = stages.get(target) ?? ''
+    const parent = /^FROM (\w+) AS /.exec(stage)?.[1]
+    return parent ? `${lineage(parent)}${stage}` : stage
+  }
 
   it.each(['api', 'worker', 'migrate'])('start %s from pruned output, not the build', (target) => {
-    expect(dockerfile).toContain(`FROM base AS ${target}\n`)
-    expect(dockerfile).not.toContain(`FROM build AS ${target}\n`)
+    expect(dockerfile).toContain(`FROM runtime AS ${target}\n`)
+    expect(lineage(target)).not.toContain('pnpm install')
+  })
+
+  it.each(['api', 'worker', 'web', 'migrate'])('run %s as a user without privileges', (target) => {
+    const users = lineage(target).match(/^USER .*$/gm) ?? []
+
+    expect(users.at(-1)).toBe('USER 1000:1000')
+  })
+
+  it.each(['api', 'worker', 'web', 'migrate'])('leave package managers out of %s', (target) => {
+    expect(lineage(target)).toContain('RUN rm -r /usr/local/lib/node_modules/npm')
+    expect(lineage(target)).not.toContain('npm install')
   })
 
   it('keep the build-time auth placeholder out of image config', () => {
@@ -31,11 +52,8 @@ describe('published images', () => {
     expect(dockerfile).toContain('@flakemetry/db deploy --legacy --prod /prod/migrate')
   })
 
-  it('let the migrate image run corepack pnpm without a download', () => {
-    const migrate = dockerfile.slice(dockerfile.indexOf('AS migrate'), dockerfile.indexOf('AS api'))
-
-    expect(migrate).toContain('COPY --from=pruned /usr/local/share/corepack')
-    expect(migrate).toContain('COPY package.json ./')
+  it('let the migrate image take the command of older compose files and charts', () => {
+    expect(stages.get('migrate')).toContain('deploy/migrate/corepack /usr/local/bin/corepack')
   })
 })
 
@@ -44,14 +62,14 @@ describe('production deployments', () => {
     const compose = read('deploy/compose/docker-compose.yml')
     const service = compose.slice(compose.indexOf('\n  migrate:'), compose.indexOf('\n  api:'))
 
-    expect(service).toContain('prisma migrate deploy')
+    expect(service).toContain('node_modules/.bin/prisma migrate deploy')
     expect(service).not.toContain('seed')
   })
 
   it('migrate the Helm release without loading demo data', () => {
     const job = read('deploy/helm/flakemetry/templates/migrate-job.yaml')
 
-    expect(job).toContain('prisma migrate deploy')
+    expect(job).toContain('node_modules/.bin/prisma migrate deploy')
     expect(job).not.toContain('seed')
   })
 

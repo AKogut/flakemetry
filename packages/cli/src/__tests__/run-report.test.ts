@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path'
 
 import { describe, expect, it } from 'vitest'
 
+import { readSuiteFiles } from '../read-results'
 import { needsAttention, readRunReport, type RunReport } from '../run-report'
 
 const read = (files: Record<string, string>, ...paths: string[]): RunReport => {
@@ -30,9 +31,15 @@ const failing = (title: string, message = 'boom', more: object = {}) =>
   execution(title, 'fail', { error: { message }, ...more })
 
 const batch = (status: string, ...executions: object[]): string =>
+  batchOf('local-1-1', status, ...executions)
+
+const workerBatch = (id: string, status: string, ...executions: object[]): string =>
+  batchOf(`local-1-1-w${id}`, status, ...executions)
+
+const batchOf = (idempotencyKey: string, status: string, ...executions: object[]): string =>
   JSON.stringify({
     contractVersion: '0.1.0',
-    idempotencyKey: 'local-1-1',
+    idempotencyKey,
     resource: { ciProvider: 'local', commitSha: 'deadbeef', branch: 'main', trigger: 'schedule' },
     run: { status, startedAt: '2026-12-16T03:00:00Z', finishedAt: '2026-12-16T03:02:05Z' },
     executions,
@@ -96,6 +103,21 @@ describe('a run with more executions than one batch takes', () => {
     expect(report.suites[0]).toMatchObject({ passed: 5400, unreadableFiles: 0 })
     expect(report.notices).toEqual([])
   })
+
+  it('has its time when there are 150,000 of them', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'flakemetry-discord-'))
+    const executions = Array.from({ length: 150_000 }, () => passing)
+    executions[0] = execution('sets up', 'pass', { startedAt: '2026-12-16T02:59:00Z' })
+    executions.push(execution('cleans up', 'pass', { startedAt: '2026-12-16T03:09:59Z' }))
+    const run = { ...(JSON.parse(BATCH) as object), executions }
+    writeFileSync(join(folder, 'run.json'), JSON.stringify(run))
+
+    const [file] = readSuiteFiles(['run.json'], folder, []).read.values()
+    expect(file!.clock).toEqual({
+      startedAt: Date.parse('2026-12-16T02:59:00Z'),
+      finishedAt: Date.parse('2026-12-16T03:10:00Z'),
+    })
+  })
 })
 
 describe('the last attempt', () => {
@@ -116,9 +138,15 @@ describe('the last attempt', () => {
 
   it('is taken from the last try when WebdriverIO ran a spec file again', () => {
     const files = {
-      'results-0-0.json': batch('failed', failing('adds'), failing('pays'), failing('before all')),
-      'results-0-0-retry1.json': batch('passed', passing, execution('pays', 'pass')),
-      'results-0-1.json': batch('passed', execution('ships', 'pass')),
+      'results-0-0.json': workerBatch(
+        '0-0',
+        'failed',
+        failing('adds'),
+        failing('pays'),
+        failing('before all'),
+      ),
+      'results-0-0-retry1.json': workerBatch('0-0', 'passed', passing, execution('pays', 'pass')),
+      'results-0-1.json': workerBatch('0-1', 'passed', execution('ships', 'pass')),
     }
 
     expect(read(files, '.').suites[0]).toMatchObject({ passed: 1, failed: 0, flaky: 3 })
@@ -189,11 +217,7 @@ describe('the last attempt', () => {
 })
 
 describe('a run that did not pass although no test failed', () => {
-  const retried = batch(
-    'failed',
-    failing('adds'),
-    execution('adds', 'flaky', { attempt: 2, retryOfIndex: 0 }),
-  )
+  const tries = [failing('adds'), execution('adds', 'flaky', { attempt: 2, retryOfIndex: 0 })]
 
   it('is reported, so a global timeout does not look like a good night', () => {
     const report = read({ 'run.json': batch('failed', passing) }, 'run.json')
@@ -203,9 +227,17 @@ describe('a run that did not pass although no test failed', () => {
   })
 
   it('is not read into a WebdriverIO batch, whose status counts failures a retry settled', () => {
-    expect(read({ 'run-0-0.json': retried }, '.').suites[0]?.failedWithoutTest).toBe(false)
-    expect(read({ 'run.json': retried }, '.').suites[0]?.failedWithoutTest).toBe(true)
+    const files = { 'run-0-0.json': workerBatch('0-0', 'failed', ...tries) }
+    expect(read(files, '.').suites[0]?.failedWithoutTest).toBe(false)
   })
+
+  it.each(['run.json', 'results-1-4.json', 'results-2026-12-28.json'])(
+    'is reported from %s, whatever its name looks like',
+    (name) => {
+      const files = { [name]: batch('failed', ...tries) }
+      expect(read(files, '.').suites[0]).toMatchObject({ flaky: 1, failedWithoutTest: true })
+    },
+  )
 })
 
 describe('the files it picks', () => {
@@ -218,6 +250,16 @@ describe('the files it picks', () => {
     expect(report.notices).toEqual([
       `left out out/junit.xml: ${path} also holds files a Flakemetry reporter wrote`,
     ])
+  })
+
+  it('takes this folder off the paths in JUnit XML', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'flakemetry-paths-'))
+    const file = join(folder, 'tests', 'cart.test.js')
+    const xml = `<testsuite><testcase name="adds" file="${file}" classname="${file}" /></testsuite>`
+    writeFileSync(join(folder, 'junit.xml'), xml)
+    const { read: files } = readSuiteFiles(['junit.xml'], folder, [])
+    const [result] = files.values()
+    expect(result!.attempts.map(({ filePath }) => filePath)).toEqual(['tests/cart.test.js'])
   })
 
   it('reads every file that is named', () => {

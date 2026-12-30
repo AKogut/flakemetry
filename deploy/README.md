@@ -91,6 +91,11 @@ CI runners and browsers reach the store by another address, and `storage.forcePa
 Without path style, uploads go to `https://<bucket>.<host>/`, which needs a DNS name and a
 certificate of its own.
 
+An HTML report runs its scripts on the host of the store. Never serve the store on the host of the
+dashboard, and set `auth.url` to the `https://` address of the dashboard: its sign-in cookies then
+belong to that host alone. If other applications of yours use cookies for all of your domain, give
+the store a name under another one, such as `flakemetry-artifacts.example.net`.
+
 `ai.enabled` connects the worker to a model. It does not force the analysis on: every project can
 turn it off on its Policy page, where it is on by default. To decide for all projects, set
 `FLAKEMETRY_AI_RCA` to `true` or `false` in both `worker.extraEnv` and `web.extraEnv`. The
@@ -151,6 +156,17 @@ TLS, so give the host a certificate in `ingress.tls` or `ingress.otlpGrpc.tls`, 
 connects to `<host>:443`. ingress-nginx passes `X-Forwarded-For` to a gRPC backend as it does to
 an HTTP one, so `api.trustProxy` covers both. Another controller needs its own annotation in
 `ingress.otlpGrpc.annotations` in place of that one.
+
+The pods run as user 1000 without extra rights, with the seccomp profile `RuntimeDefault` and a
+read-only root file system, so they fit a namespace that enforces the `restricted` Pod Security
+Standard. They write only to `emptyDir` volumes: `/tmp`, and for the dashboard the two caches of
+Next.js. `podSecurityContext` and `securityContext` change that for every component, the migration
+job included. Where the platform chooses the user, as OpenShift does, set
+`podSecurityContext.runAsUser` and `podSecurityContext.fsGroup` to `null`.
+
+`api`, `worker` and `web` get no token of their service account, because Flakemetry does not call the
+Kubernetes API. An IAM role on the service account works without it. A sidecar that logs in with
+that token, such as the one Vault injects, needs `serviceAccount.automount: true`.
 
 A drain of a node takes one pod of each component at a time. The chart has a PodDisruptionBudget for
 `api`, `worker` and `web`, each rendered only when at least two replicas are guaranteed, so a

@@ -105,9 +105,9 @@ Outbound webhooks therefore:
   channel without one;
 - give up after eight seconds, and keep at most 200 characters of a response, unparsed.
 
-DNS rebinding, where the answer changes between the check and the connection, is not fully
-closed. [Webhooks](/guide/webhooks) says so and tells operators to egress-filter the worker.
-Disabling the resolution check or the redirect rule fails a test of its own.
+The request goes to the address that was checked, so an answer of the name server that changes
+between the check and the connection (DNS rebinding) has no effect. Disabling the resolution check,
+the pinned address or the redirect rule fails a test of its own.
 
 Slack and Discord messages took a shorter path at first and skipped the resolution check. They go
 through the same one now ([#653](https://github.com/AKogut/flakemetry/pull/653)).
@@ -149,10 +149,10 @@ had a leak test.
 
 The suite seeds two tenants that are structurally identical: same commit sha, same file path,
 same suite and title. Between two tenants that look the same, only the id tells them apart, and
-the id is what every assertion looks for. 27 list queries must not mention the other tenant's
-ids anywhere in their output. 14 queries that take a second id are called with a foreign one and
-must find nothing without throwing. 3 write paths must refuse, and the other tenant's row must be
-untouched afterwards. A further test checks that each tenant still sees its own data, because a
+the id is what every assertion looks for. A query that lists must not mention the other tenant's
+ids anywhere in its output. A query that takes a second id is called with a foreign one and must
+find nothing without throwing. A write must refuse, and the other tenant's row must be untouched
+afterwards. A further test checks that each tenant still sees its own data, because a
 suite whose queries all return nothing passes perfectly.
 
 A coverage guard parses the query package for exported functions that take a `projectId` and

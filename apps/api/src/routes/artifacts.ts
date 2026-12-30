@@ -3,6 +3,7 @@ import {
   distinctArtifactNames,
   isAllowedArtifactContentType,
 } from '@flakemetry/contracts'
+import { scrubSecrets } from '@flakemetry/db'
 import { artifactKey } from '@flakemetry/storage'
 import type { FastifyInstance } from 'fastify'
 
@@ -52,7 +53,9 @@ export const registerArtifactRoutes = (app: FastifyInstance, deps: RouteDeps): v
         .send({ error: 'unsupported_content_type', contentType: rejected.contentType })
     }
 
-    const objectNames = distinctArtifactNames(parsed.data.artifacts)
+    const objectNames = distinctArtifactNames(
+      parsed.data.artifacts.map((artifact) => ({ ...artifact, name: scrubSecrets(artifact.name) })),
+    )
     const items = await Promise.all(
       parsed.data.artifacts.map(async (artifact, index) => {
         const key = artifactKey({

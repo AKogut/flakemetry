@@ -1,4 +1,4 @@
-import { runGateInputSchema } from '@flakemetry/contracts'
+import { runGateInputSchema, runSummaryInputSchema } from '@flakemetry/contracts'
 import {
   getPrGate,
   getProgressWithoutRun,
@@ -6,10 +6,13 @@ import {
   renderGateComment,
   renderPrComment,
 } from '@flakemetry/queries'
-import type { FastifyInstance } from 'fastify'
+import type { FastifyInstance, FastifyRequest } from 'fastify'
 
 import { authenticateProject, hasScope } from '../auth'
 import type { RouteDeps } from './deps'
+
+const commitShaOf = (request: FastifyRequest): string | undefined =>
+  runSummaryInputSchema.safeParse(request.query).data?.commitSha
 
 export const registerRunRoutes = (app: FastifyInstance, deps: RouteDeps): void => {
   const { prisma, rateLimited } = deps
@@ -29,10 +32,8 @@ export const registerRunRoutes = (app: FastifyInstance, deps: RouteDeps): void =
       return reply.code(429).send({ error: 'rate_limited' })
     }
 
-    const commitSha = (request.query as { commitSha?: string }).commitSha
-    if (!commitSha || !/^[0-9a-f]{7,40}$/i.test(commitSha)) {
-      return reply.code(400).send({ error: 'invalid_commit_sha' })
-    }
+    const commitSha = commitShaOf(request)
+    if (!commitSha) return reply.code(400).send({ error: 'invalid_commit_sha' })
 
     const summary = await getRunSummaryByCommit(prisma, project.projectId, commitSha)
     if (!summary) {
@@ -56,10 +57,9 @@ export const registerRunRoutes = (app: FastifyInstance, deps: RouteDeps): void =
       return reply.code(429).send({ error: 'rate_limited' })
     }
 
-    const query = request.query as { commitSha?: string; baseBranch?: string; strictness?: string }
-    if (!query.commitSha || !/^[0-9a-f]{7,40}$/i.test(query.commitSha)) {
-      return reply.code(400).send({ error: 'invalid_commit_sha' })
-    }
+    const query = request.query as { baseBranch?: string; strictness?: string }
+    const commitSha = commitShaOf(request)
+    if (!commitSha) return reply.code(400).send({ error: 'invalid_commit_sha' })
     const baseBranch = runGateInputSchema.shape.baseBranch.safeParse(query.baseBranch)
     if (!baseBranch.success) {
       return reply.code(400).send({ error: 'invalid_base_branch' })
@@ -71,12 +71,12 @@ export const registerRunRoutes = (app: FastifyInstance, deps: RouteDeps): void =
         .send({ error: 'invalid_strictness', message: 'strictness must be off, new or any' })
     }
 
-    const gate = await getPrGate(prisma, project.projectId, query.commitSha, {
+    const gate = await getPrGate(prisma, project.projectId, commitSha, {
       baseBranch: baseBranch.data,
       strictness: strictness.data,
     })
     if (!gate) {
-      const progress = await getProgressWithoutRun(prisma, project.projectId, query.commitSha)
+      const progress = await getProgressWithoutRun(prisma, project.projectId, commitSha)
       return reply.code(200).send({ found: false, progress })
     }
 

@@ -1,6 +1,6 @@
 {
   "name": "flakemetry-public-demo",
-  "version": "0.0.14",
+  "version": "0.0.17",
   "private": true,
   "description": "Builds the public demo from the real CI results of public test suites.",
   "type": "module",
@@ -20,7 +20,7 @@
     "@flakemetry/core": "workspace:*",
     "@flakemetry/db": "workspace:*",
     "@flakemetry/queries": "workspace:*",
-    "jsdom": "^29.1.1"
+    "jsdom": "^31.3.0"
   },
   "devDependencies": {
     "@flakemetry/build-config": "workspace:*",

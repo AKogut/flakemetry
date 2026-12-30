@@ -1,14 +1,9 @@
 import type { PrismaClient } from '@flakemetry/db'
 
 import { variantOf } from './params'
+import { startOfWindow } from './window'
 
 const dayString = (date: Date): string => date.toISOString().slice(0, 10)
-
-const since = (days: number): Date => {
-  const date = new Date(Date.now() - days * 24 * 60 * 60 * 1000)
-  date.setUTCHours(0, 0, 0, 0)
-  return date
-}
 
 export const HOOK_TITLE = '^"(before|after)( all| each)?" hook'
 const MIN_RANKED_RUNS = 3
@@ -88,7 +83,7 @@ export const getSuiteHealth = async (
   days = 14,
 ): Promise<SuiteHealthRow[]> => {
   const rows = await prisma.suiteDaily.findMany({
-    where: { projectId, day: { gte: since(days) } },
+    where: { projectId, day: { gte: startOfWindow(days) } },
     orderBy: { day: 'asc' },
     select: {
       suite: true,
@@ -166,7 +161,7 @@ export const getFlakyTrend = async (
   days = 30,
 ): Promise<FlakyTrendPoint[]> => {
   const rows = await prisma.flakyTrends.findMany({
-    where: { projectId, day: { gte: since(days) } },
+    where: { projectId, day: { gte: startOfWindow(days) } },
     orderBy: { day: 'asc' },
     select: { day: true, flakyCount: true, quarantinedCount: true, avgScore: true },
   })
@@ -213,7 +208,7 @@ export const getProjectHealthKpis = async (
            sum(duration_samples)::bigint AS samples,
            sum(avg_duration_ms::bigint * duration_samples)::bigint AS duration
     FROM daily_test_stats
-    WHERE project_id = ${projectId}::uuid AND day >= ${dayString(since(days))}::date
+    WHERE project_id = ${projectId}::uuid AND day >= ${dayString(startOfWindow(days))}::date
   `
 
   const total = Number(row?.total ?? 0)
@@ -267,7 +262,7 @@ export const getDailyTrend = async (
            sum(duration_samples)::bigint AS samples,
            sum(avg_duration_ms::bigint * duration_samples)::bigint AS duration
     FROM daily_test_stats
-    WHERE project_id = ${projectId}::uuid AND day >= ${dayString(since(days))}::date
+    WHERE project_id = ${projectId}::uuid AND day >= ${dayString(startOfWindow(days))}::date
     GROUP BY day
     ORDER BY day
   `
@@ -322,7 +317,7 @@ export const getTestLeaderboards = async (
   days = 14,
   limit = 8,
 ): Promise<Leaderboards> => {
-  const from = dayString(since(days))
+  const from = dayString(startOfWindow(days))
   const [rows, hooks] = await Promise.all([
     prisma.$queryRaw<LeaderboardRow[]>`
     WITH per_test AS (

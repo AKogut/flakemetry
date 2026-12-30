@@ -103,18 +103,40 @@ app.kubernetes.io/instance: {{ .Release.Name }}
   value: /etc/flakemetry/database-ca/ca.pem
 {{- end -}}
 
-{{- define "flakemetry.databaseCaMount" -}}
+{{/* the folders a component writes to. Next.js keeps two caches next to its build. */}}
+{{- define "flakemetry.writablePaths" -}}
+tmp: /tmp
+{{- if eq .component "web" }}
+next-cache: /app/apps/web/.next/cache
+route-cache: /app/apps/web/.next/server/route-cache
+{{- end }}
+{{- end -}}
+
+{{/* (dict "root" $ "component" "api"), and the same for the volumes below */}}
+{{- define "flakemetry.volumeMounts" -}}
 volumeMounts:
+  {{- range $name, $path := include "flakemetry.writablePaths" . | fromYaml }}
+  - name: {{ $name }}
+    mountPath: {{ $path }}
+  {{- end }}
+  {{- if .root.Values.database.caBundle }}
   - name: database-ca
     mountPath: /etc/flakemetry/database-ca
     readOnly: true
+  {{- end }}
 {{- end -}}
 
-{{- define "flakemetry.databaseCaVolume" -}}
+{{- define "flakemetry.volumes" -}}
 volumes:
+  {{- range $name, $path := include "flakemetry.writablePaths" . | fromYaml }}
+  - name: {{ $name }}
+    emptyDir: {}
+  {{- end }}
+  {{- if .root.Values.database.caBundle }}
   - name: database-ca
     configMap:
-      name: {{ .configMap }}
+      name: {{ include "flakemetry.fullname" .root }}-{{ ternary "migrate-database-ca" "database-ca" (eq .component "migrate") }}
+  {{- end }}
 {{- end -}}
 
 {{- define "flakemetry.secretData" -}}

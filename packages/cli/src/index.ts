@@ -9,6 +9,7 @@ import { gateCommand } from './commands/gate'
 import { importCommand } from './commands/import'
 import { junitCommand } from './commands/junit'
 import { quarantineCommand } from './commands/quarantine'
+import { reportCommand } from './commands/report'
 import { runCommand } from './commands/run'
 import { uploadCommand } from './commands/upload'
 import { xcresultCommand } from './commands/xcresult'
@@ -19,6 +20,7 @@ import {
   resolveToken,
   tryResolveConfig,
 } from './config-loader'
+import { printableLines } from './printable'
 import type { CommandContext } from './registry'
 import { CommandRegistry } from './registry'
 
@@ -38,6 +40,7 @@ export {
   discordCommand,
   importCommand,
   junitCommand,
+  reportCommand,
   uploadCommand,
   xcresultCommand,
 }
@@ -58,6 +61,7 @@ export const createDefaultRegistry = (): CommandRegistry =>
     .add(flakyCommand)
     .add(quarantineCommand)
     .add(gateCommand)
+    .add(reportCommand)
     .add(discordCommand)
     .add(doctorCommand)
 
@@ -75,7 +79,7 @@ export const buildProgram = (
     tryResolveConfig: () => tryResolveConfig(cwd, env),
     noticeKeysWithoutEffect: () => {
       const notice = describeKeysWithoutEffect(findKeysWithoutEffect(cwd))
-      if (notice) process.stderr.write(`flakemetry: ${notice}\n`)
+      if (notice) process.stderr.write(`flakemetry: ${printableLines(notice)}\n`)
     },
     token: resolveToken(env),
   }

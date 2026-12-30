@@ -121,7 +121,7 @@ variable "kubernetes_namespace" {
 }
 
 variable "kubernetes_service_account" {
-  description = "Service account the chart creates, <release>-flakemetry by default."
+  description = "Service account the chart creates: the name of the release when it contains flakemetry, <release>-flakemetry otherwise."
   type        = string
   default     = "flakemetry"
 }

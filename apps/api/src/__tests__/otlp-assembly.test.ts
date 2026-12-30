@@ -1,7 +1,14 @@
 import { randomUUID } from 'node:crypto'
 import type { AddressInfo } from 'node:net'
 
-import { assembleOtlpRun, OTLP_CONTENT_TYPES, SPAN_NAMES } from '@flakemetry/contracts'
+import {
+  acceptedRunBatchSchema,
+  assembleOtlpRun,
+  MAX_EXECUTIONS_PER_BATCH,
+  OTLP_CONTENT_TYPES,
+  SPAN_ATTR,
+  SPAN_NAMES,
+} from '@flakemetry/contracts'
 import {
   createPrismaClient,
   generateToken,
@@ -11,7 +18,7 @@ import {
   type StagedTrace,
 } from '@flakemetry/db'
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-proto'
-import { ProtobufTraceSerializer } from '@opentelemetry/otlp-transformer'
+import { JsonTraceSerializer, ProtobufTraceSerializer } from '@opentelemetry/otlp-transformer'
 import { BatchSpanProcessor, type ReadableSpan } from '@opentelemetry/sdk-trace'
 import type { FastifyInstance } from 'fastify'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
@@ -38,10 +45,9 @@ const KEY = 'otel-split-9000559-1'
 
 const build = (trace: StagedTrace) => {
   const batch = assembleOtlpRun(trace.resources, trace.spans)
-  return {
-    idempotencyKey: batch.idempotencyKey,
-    payload: JSON.parse(JSON.stringify(batch)) as Prisma.InputJsonValue,
-  }
+  const { idempotencyKey } = batch
+  const payload = JSON.parse(JSON.stringify(batch)) as Prisma.InputJsonValue
+  return { idempotencyKey, parts: [{ idempotencyKey, payload }] }
 }
 
 const assembleAll = async (graceMs = 0) => {
@@ -349,6 +355,53 @@ describe.skipIf(!hasDb)('a run exported in several OTLP requests', () => {
       await api.app.close()
     }
   })
+
+  it.each(['protobuf', 'json'] as const)(
+    'stores a %s run over the limit of one batch in parts of one CI run',
+    async (encoding) => {
+      const api = await startApi()
+      try {
+        const project = await seedProject()
+        const count = MAX_EXECUTIONS_PER_BATCH + 200
+        const spans = largeRunSpans(count, 0, KEY)
+        const run = spans.find(({ name }) => name === SPAN_NAMES.run)!
+        run.attributes[SPAN_ATTR.traceSpanCount] = spans.length
+        const send = () =>
+          encoding === 'protobuf'
+            ? post(api, project.raw, spans)
+            : fetch(api.url, {
+                method: 'POST',
+                headers: {
+                  authorization: `Bearer ${project.raw}`,
+                  'content-type': 'application/json',
+                },
+                body: Buffer.from(JsonTraceSerializer.serializeRequest(spans)!),
+              })
+
+        expect((await send()).status).toBe(200)
+        expect((await send()).status).toBe(200)
+        expect(await prisma.otlpStagedSpan.count()).toBe(0)
+
+        const jobs = await prisma.ingestionJob.findMany({
+          where: { projectId: project.projectId },
+          orderBy: { idempotencyKey: 'asc' },
+        })
+        const parts = jobs.map(({ payload }) => acceptedRunBatchSchema.parse(payload))
+        expect(parts.map(({ idempotencyKey }) => idempotencyKey)).toEqual([
+          `${KEY}-part1`,
+          `${KEY}-part2`,
+        ])
+        expect(parts.map(({ resource }) => resource.ciRunId)).toEqual(['9000559', '9000559'])
+        const executions = parts.flatMap((part) => part.executions)
+        expect(executions).toHaveLength(count)
+        expect(executions.filter(({ retryOfIndex }) => retryOfIndex != null)).toHaveLength(
+          Math.floor((count - 15) / 97) + 1,
+        )
+      } finally {
+        await api.app.close()
+      }
+    },
+  )
 
   it('refuses a span without a trace id in a partial success and keeps the rest', async () => {
     const project = await seedProject()

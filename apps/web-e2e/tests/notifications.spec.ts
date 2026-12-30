@@ -203,7 +203,7 @@ test('the channels and the form for a new one fit a screen of either size', asyn
     await channels.add({ kind: 'discord', source: 'config', lastAttemptAt }),
     await channels.add({
       lastAttemptAt,
-      lastFailure: 'the host does not resolve, or resolves to a private address',
+      lastFailure: 'the host does not resolve, or resolves to a private or reserved address',
     }),
     await channels.add({ testState: 'pending', testRequestedAt: new Date(0) }),
   ]

@@ -9,6 +9,7 @@ import {
   TestRunRecorder,
 } from '@flakemetry/sdk'
 
+import { printable } from '../printable'
 import type { CommandModule } from '../registry'
 import { reportFolders } from '../report-folder'
 import { describeUpload, type UploadOutcome } from './upload'
@@ -153,7 +154,9 @@ export const junitCommand: CommandModule = {
             return
           }
 
-          process.stderr.write(`flakemetry: junit ${outcome.status} — ${outcome.reason}\n`)
+          process.stderr.write(
+            `flakemetry: junit ${outcome.status} — ${printable(outcome.reason ?? '')}\n`,
+          )
           if (options.failOnError) process.exitCode = 1
         },
       )

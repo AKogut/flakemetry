@@ -125,7 +125,7 @@ export interface TrackerCause {
 
 export interface TrackerEvidence {
   reasonCodes: { code: string; message: string }[]
-  owner: string | null
+  owners: readonly string[]
   topError: string | null
   cause: TrackerCause | null
   history: { day: Date; flaky: number; total: number }[]
@@ -155,6 +155,12 @@ const inlineCode = (text: string): string => {
   const fence = '`'.repeat(longest + 1)
   return /^`|`$/.test(flat) ? `${fence} ${flat} ${fence}` : `${fence}${flat}${fence}`
 }
+
+const HANDLE = /^@{1,2}[\w.-]+(?:\/[\w.-]+)*$/
+const EMAIL = /^[\w.+-]+@[\w.-]+$/
+
+const ownerCell = (owner: string): string =>
+  HANDLE.test(owner) || EMAIL.test(owner) ? owner : insideCell(inlineCode(owner))
 
 const codeBlock = (text: string): string => {
   const longest = Math.max(2, ...[...text.matchAll(/`+/g)].map(([run]) => run.length))
@@ -245,7 +251,9 @@ export const renderTrackerIssue = (
     `| Suite | ${candidate.suite ? insideCell(inlineCode(candidate.suite)) : '—'} |`,
   ]
 
-  if (evidence.owner) lines.push(`| Owner | ${evidence.owner} |`)
+  if (evidence.owners.length > 0) {
+    lines.push(`| Owner | ${evidence.owners.map(ownerCell).join(', ')} |`)
+  }
   if (evidence.history.length > 0) {
     lines.push(
       `| Flake rate | \`${sparkline(evidence.history)}\` last ${evidence.history.length}d |`,
@@ -390,9 +398,9 @@ export const collectTrackerCandidates = async (
       testIdentityId: { in: identityIds },
       kind: { in: ['flaked', 'stabilized'] },
     },
-    orderBy: { createdAt: 'asc' },
     select: { testIdentityId: true, kind: true, createdAt: true },
   })
+  events.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
 
   const spells = new Map<string, { flakySince: Date | null; stableSince: Date | null }>()
   for (const event of events) {

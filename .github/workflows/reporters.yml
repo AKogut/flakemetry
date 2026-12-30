@@ -46,6 +46,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
@@ -256,6 +258,18 @@ jobs:
       - name: The stored status of a run must be the one its runner gave
         working-directory: examples/reporter-smoke
         run: pnpm verdicts
+
+      - name: Playwright with the config of the guides must print its failures
+        working-directory: examples/reporter-smoke
+        run: pnpm terminal
+
+      - name: Install Chromium
+        working-directory: examples/reporter-smoke
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: The HTML report of each runner, opened from the disk in a browser
+        working-directory: examples/reporter-smoke
+        run: pnpm html-report
 
       - name: Every reporter's run must have landed
         working-directory: examples/reporter-smoke
